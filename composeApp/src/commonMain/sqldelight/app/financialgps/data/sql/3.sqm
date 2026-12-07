@@ -1,0 +1,69 @@
+CREATE TABLE feature_flags (
+    key TEXT NOT NULL PRIMARY KEY,
+    is_enabled INTEGER NOT NULL CHECK (is_enabled IN (0, 1))
+);
+
+CREATE TABLE asset_preferences (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    auto_sync_gold_price INTEGER NOT NULL DEFAULT 0 CHECK (auto_sync_gold_price IN (0, 1)),
+    gold_price_base_url TEXT NOT NULL,
+    maturity_reminders INTEGER NOT NULL DEFAULT 1 CHECK (maturity_reminders IN (0, 1))
+);
+
+CREATE TABLE savings_investment_accounts (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    module_group TEXT NOT NULL CHECK (module_group IN ('SAVINGS', 'INVESTMENT')),
+    asset_type TEXT NOT NULL CHECK (asset_type IN ('SAVINGS_POCKET', 'TIME_DEPOSIT', 'UNIT_ASSET')),
+    institution_name TEXT,
+    icon_key TEXT NOT NULL,
+    color_hex TEXT NOT NULL,
+    principal_idr INTEGER NOT NULL CHECK (typeof(principal_idr) = 'integer' AND principal_idr >= 0),
+    target_idr INTEGER CHECK (target_idr IS NULL OR (target_idr > 0 AND typeof(target_idr) = 'integer')),
+    annual_rate_percent REAL CHECK (annual_rate_percent BETWEEN 0 AND 100),
+    tax_enabled INTEGER NOT NULL CHECK (tax_enabled IN (0, 1)),
+    start_date_epoch INTEGER NOT NULL,
+    maturity_date_epoch INTEGER,
+    unit_label TEXT CHECK (unit_label IN ('gram', 'unit', 'valas')),
+    unit_quantity_micro INTEGER CHECK (unit_quantity_micro IS NULL OR (unit_quantity_micro >= 0 AND typeof(unit_quantity_micro) = 'integer')),
+    unit_price_source TEXT,
+    manual_unit_price_idr INTEGER CHECK (manual_unit_price_idr IS NULL OR (manual_unit_price_idr > 0 AND typeof(manual_unit_price_idr) = 'integer')),
+    notes TEXT,
+    is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK ((asset_type = 'SAVINGS_POCKET') = (module_group = 'SAVINGS')),
+    CHECK ((asset_type = 'TIME_DEPOSIT') = (maturity_date_epoch IS NOT NULL)),
+    CHECK (maturity_date_epoch IS NULL OR maturity_date_epoch > start_date_epoch),
+    CHECK ((asset_type = 'UNIT_ASSET') = (unit_quantity_micro IS NOT NULL AND unit_label IS NOT NULL AND unit_price_source IS NOT NULL))
+);
+
+CREATE TABLE asset_ledger_entries (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    asset_id TEXT NOT NULL REFERENCES savings_investment_accounts(id),
+    kind TEXT NOT NULL CHECK (kind IN ('OPEN', 'ADD_FUNDS', 'WITHDRAW', 'DISBURSE', 'ROLLOVER', 'BUY', 'SELL', 'REVALUE')),
+    value_delta_idr INTEGER NOT NULL CHECK (typeof(value_delta_idr) = 'integer'),
+    wallet_delta_idr INTEGER NOT NULL CHECK (typeof(wallet_delta_idr) = 'integer'),
+    wallet_transaction_id INTEGER UNIQUE REFERENCES transactions(id),
+    profit_transaction_id INTEGER UNIQUE REFERENCES transactions(id),
+    profit_affects_wallet INTEGER NOT NULL CHECK (profit_affects_wallet IN (0, 1)),
+    event_at INTEGER NOT NULL,
+    CHECK ((wallet_transaction_id IS NULL) = (wallet_delta_idr = 0))
+);
+
+CREATE INDEX asset_ledger_account_date ON asset_ledger_entries(asset_id, event_at);
+
+CREATE TABLE gold_price_cache (
+    source_key TEXT NOT NULL PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    sell_price_idr INTEGER NOT NULL CHECK (sell_price_idr > 0 AND typeof(sell_price_idr) = 'integer'),
+    buyback_price_idr INTEGER NOT NULL CHECK (buyback_price_idr > 0 AND typeof(buyback_price_idr) = 'integer'),
+    recorded_date TEXT NOT NULL,
+    fetched_at_epoch INTEGER NOT NULL
+);
+
+CREATE TABLE gold_sync_attempts (
+    source_key TEXT NOT NULL PRIMARY KEY,
+    last_request_at INTEGER NOT NULL,
+    last_auto_at INTEGER
+);

@@ -1,0 +1,45 @@
+ALTER TABLE transactions ADD COLUMN raw_merchant TEXT;
+
+CREATE TABLE user_category_rules (
+    id TEXT NOT NULL PRIMARY KEY,
+    keyword TEXT NOT NULL CHECK (length(trim(keyword)) > 0),
+    normalized_keyword TEXT NOT NULL CHECK (length(trim(normalized_keyword)) > 0),
+    match_type TEXT NOT NULL DEFAULT 'CONTAINS' CHECK (match_type IN ('CONTAINS', 'EXACT')),
+    category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    wallet_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    min_amount INTEGER CHECK (min_amount IS NULL OR (typeof(min_amount) = 'integer' AND min_amount >= 0)),
+    max_amount INTEGER CHECK (max_amount IS NULL OR (typeof(max_amount) = 'integer' AND max_amount >= 0)),
+    is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK (min_amount IS NULL OR max_amount IS NULL OR min_amount <= max_amount)
+);
+
+CREATE TABLE learned_category_rules (
+    id TEXT NOT NULL PRIMARY KEY,
+    keyword TEXT NOT NULL CHECK (length(trim(keyword)) > 0),
+    normalized_keyword TEXT NOT NULL UNIQUE CHECK (length(trim(normalized_keyword)) > 0),
+    category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    source_type TEXT NOT NULL CHECK (source_type IN ('OCR', 'MANUAL')),
+    match_count INTEGER NOT NULL DEFAULT 1 CHECK (typeof(match_count) = 'integer' AND match_count >= 1),
+    last_matched_at INTEGER NOT NULL
+);
+
+CREATE TABLE learned_rule_candidates (
+    normalized_keyword TEXT NOT NULL,
+    category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    hit_count INTEGER NOT NULL DEFAULT 1 CHECK (typeof(hit_count) = 'integer' AND hit_count >= 1),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (normalized_keyword, category_id)
+);
+
+CREATE TABLE suppressed_learned_keywords (
+    normalized_keyword TEXT NOT NULL PRIMARY KEY,
+    suppressed_at INTEGER NOT NULL
+);
+
+CREATE INDEX user_category_rules_category ON user_category_rules(category_id);
+CREATE INDEX user_category_rules_wallet ON user_category_rules(wallet_id);
+CREATE INDEX user_category_rules_keyword ON user_category_rules(normalized_keyword, is_enabled);
+CREATE INDEX learned_category_rules_category ON learned_category_rules(category_id);
+CREATE INDEX learned_rule_candidates_category ON learned_rule_candidates(category_id);

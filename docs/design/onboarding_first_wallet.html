@@ -1,0 +1,215 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BudgetBuddy — First Wallet Setup</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-accent': '#7287FD',
+        'primary': '#4F63D8',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#DEE0FF',
+        'on-primary-container': '#2038AE',
+        'surface': '#EFF1F5',
+        'on-surface': '#4C4F69',
+        'surface-container': '#FFFFFF',
+        'surface-container-low': '#F6F7FA',
+        'surface-container-high': '#E6E9EF',
+        'on-surface-variant': '#6C6F85',
+        'outline': '#DCE0E8',
+        'outline-variant': '#E6E9EF',
+        'success': '#40A02B',
+        'on-success': '#262626',
+        'success-container': '#E6F4E3',
+        'on-success-container': '#1E5C11',
+        'warning': '#DF8E1D',
+        'on-warning': '#373737',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#653E00',
+        'error': '#D20F39',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#93000A',
+        'transfer': '#1E66F5',
+        'on-transfer': '#FFFFFF',
+        'transfer-container': '#E8F0FE',
+        'on-transfer-container': '#1446A0',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-dvh max-w-[480px] mx-auto flex flex-col gap-md px-lg">
+    <header class="flex min-h-11 items-center pt-xs">
+      <a href="onboarding_welcome.html" aria-label="Back" class="grid min-w-11 min-h-11 place-items-center rounded-full border border-outline bg-surface-container"><i class="ph ph-arrow-left" aria-hidden="true"></i></a>
+      <span class="ml-auto text-label-md text-on-surface-variant tabular-nums">Step 2 of 3</span>
+    </header>
+    <main class="flex flex-col gap-md">
+      <div>
+        <h1 class="font-headline text-headline-md">Which wallets do you use?</h1>
+        <p class="text-body-md text-on-surface-variant">Pick your accounts now—you can edit or add more anytime.</p>
+      </div>
+      <div class="flex flex-wrap gap-xs" id="wallets">
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="true" data-wallet="Cash" data-icon="money" style="--wallet-accent:#40A02B"><i class="ph ph-money text-[var(--wallet-accent)]" aria-hidden="true"></i> Cash</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="BCA" data-icon="bank" style="--wallet-accent:#1E66F5"><i class="ph ph-bank text-[var(--wallet-accent)]" aria-hidden="true"></i> BCA</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="Mandiri" data-icon="bank" style="--wallet-accent:#DF8E1D"><i class="ph ph-bank text-[var(--wallet-accent)]" aria-hidden="true"></i> Mandiri</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="BNI" data-icon="bank" style="--wallet-accent:#FE640B"><i class="ph ph-bank text-[var(--wallet-accent)]" aria-hidden="true"></i> BNI</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="BRI" data-icon="bank" style="--wallet-accent:#209FB5"><i class="ph ph-bank text-[var(--wallet-accent)]" aria-hidden="true"></i> BRI</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="SeaBank" data-icon="bank" style="--wallet-accent:#E64553"><i class="ph ph-bank text-[var(--wallet-accent)]" aria-hidden="true"></i> SeaBank</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="Jago" data-icon="bank" style="--wallet-accent:#8839EF"><i class="ph ph-bank text-[var(--wallet-accent)]" aria-hidden="true"></i> Jago</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="blu" data-icon="bank" style="--wallet-accent:#04A5E5"><i class="ph ph-bank text-[var(--wallet-accent)]" aria-hidden="true"></i> blu</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="GoPay" data-icon="wallet" style="--wallet-accent:#179299"><i class="ph ph-wallet text-[var(--wallet-accent)]" aria-hidden="true"></i> GoPay</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="OVO" data-icon="wallet" style="--wallet-accent:#8839EF"><i class="ph ph-wallet text-[var(--wallet-accent)]" aria-hidden="true"></i> OVO</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="DANA" data-icon="wallet" style="--wallet-accent:#1E66F5"><i class="ph ph-wallet text-[var(--wallet-accent)]" aria-hidden="true"></i> DANA</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md aria-pressed:bg-primary-container" aria-pressed="false" data-wallet="ShopeePay" data-icon="wallet" style="--wallet-accent:#FE640B"><i class="ph ph-wallet text-[var(--wallet-accent)]" aria-hidden="true"></i> ShopeePay</button>
+        <button type="button" class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md" id="custom-wallet"><i class="ph ph-plus text-primary" aria-hidden="true"></i> Custom Wallet</button>
+      </div>
+      <form id="custom" class="hidden">
+        <label class="text-label-md" for="wallet-name">Wallet name</label>
+        <div class="flex items-center gap-sm">
+          <input id="wallet-name" class="min-w-0 grow min-h-11 border-0 rounded-md bg-surface-container-low text-body-md" placeholder="e.g., Savings, Credit Card">
+          <button class="min-h-11 rounded-md bg-surface-container-low px-sm whitespace-nowrap text-label-md" type="submit">Add</button>
+        </div>
+      </form>
+      <section id="selected-card" class="bg-surface-container border border-outline rounded-lg p-md">
+        <div class="flex justify-between gap-sm pb-sm text-label-md"><h2>Selected wallets</h2><span class="text-on-surface-variant">Starting balance</span></div>
+        <div id="selected" class="divide-y divide-outline-variant"></div>
+      </section>
+    </main>
+    <footer class="mt-auto pb-md flex flex-col gap-xs">
+      <button id="continue" type="button" class="flex items-center justify-center min-h-12 w-full rounded-md bg-primary text-on-primary text-label-lg disabled:bg-surface-container-high disabled:text-on-surface-variant">Continue</button>
+    </footer>
+    <script>
+      const chips = document.querySelector('#wallets');
+      const form = document.querySelector('#custom');
+      const selected = document.querySelector('#selected');
+      const continueButton = document.querySelector('#continue');
+      const wallets = new Map();
+      const accents = ['#7287FD', '#1E66F5', '#04A5E5', '#179299', '#40A02B', '#7E941A', '#DF8E1D', '#FE640B', '#D20F39', '#E64553', '#EA76CB', '#8839EF'];
+      function toggle(chip) {
+        const name = chip.dataset.wallet;
+        if (wallets.delete(name)) {
+          chip.setAttribute('aria-pressed', 'false');
+        } else {
+          chip.setAttribute('aria-pressed', 'true');
+          wallets.set(name, { icon: chip.dataset.icon, color: chip.style.getPropertyValue('--wallet-accent'), balance: '' });
+        }
+        render();
+      }
+      function render() {
+        selected.replaceChildren();
+        for (const [name, wallet] of wallets) {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-xs py-xs';
+          row.innerHTML = '<i class="ph ph-' + wallet.icon + ' w-8 text-center" aria-hidden="true"></i><span class="grow min-w-0 truncate text-label-lg"></span><label class="flex w-[116px] items-center rounded-md bg-surface-container-low px-sm text-label-md">Rp <input inputmode="numeric" placeholder="0" class="min-h-11 min-w-0 w-full border-0 bg-transparent tabular-nums text-body-md"></label>';
+          row.querySelector('span').textContent = name;
+          row.querySelector('i').style.color = wallet.color;
+          const balance = row.querySelector('input');
+          balance.setAttribute('aria-label', 'Starting balance for ' + name);
+          balance.value = wallet.balance;
+          balance.addEventListener('input', () => { wallet.balance = balance.value; });
+          if (wallets.size > 1) {
+            const remove = document.createElement('button');
+            remove.className = 'shrink-0 min-w-11 min-h-11 text-xl';
+            remove.textContent = '×';
+            remove.setAttribute('aria-label', 'Remove ' + name);
+            remove.addEventListener('click', () => {
+              const chip = Array.from(chips.querySelectorAll('[data-wallet]')).find(item => item.dataset.wallet === name);
+              if (chip) chip.setAttribute('aria-pressed', 'false');
+              wallets.delete(name);
+              render();
+            });
+            row.append(remove);
+          }
+          selected.append(row);
+        }
+        document.querySelector('#selected-card').hidden = !wallets.size;
+        continueButton.disabled = !wallets.size;
+      }
+      chips.querySelectorAll('[data-wallet]').forEach(chip => chip.addEventListener('click', () => toggle(chip)));
+      document.querySelector('#custom-wallet').addEventListener('click', () => {
+        form.classList.toggle('hidden');
+        if (!form.classList.contains('hidden')) document.querySelector('#wallet-name').focus();
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const input = document.querySelector('#wallet-name');
+        const name = input.value.trim();
+        if (!name || Array.from(wallets.keys()).some(wallet => wallet.toLowerCase() === name.toLowerCase())) return;
+        const available = accents.filter(color => !Array.from(wallets.values()).some(wallet => wallet.color === color));
+        const palette = available.length ? available : accents;
+        wallets.set(name, { icon: 'wallet', color: palette[Math.floor(Math.random() * palette.length)], balance: '' });
+        form.reset();
+        form.classList.add('hidden');
+        render();
+      });
+      continueButton.addEventListener('click', () => { location.href = 'onboarding_payday_cycle.html'; });
+      toggle(chips.querySelector('[data-wallet="Cash"]'));
+    </script>
+  </div>
+</body>
+</html>

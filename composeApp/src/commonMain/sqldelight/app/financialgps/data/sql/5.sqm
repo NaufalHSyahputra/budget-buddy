@@ -1,0 +1,3 @@
+ALTER TABLE app_settings ADD COLUMN selected_accent_theme TEXT NOT NULL DEFAULT 'classic_periwinkle';
+ALTER TABLE accounts ADD COLUMN wallet_card_style TEXT;
+ALTER TABLE transactions ADD COLUMN spending_tag TEXT CHECK (spending_tag IS NULL OR (type = 'EXPENSE' AND spending_tag IN ('needs', 'self_reward', 'treat_gift', 'impulse')));

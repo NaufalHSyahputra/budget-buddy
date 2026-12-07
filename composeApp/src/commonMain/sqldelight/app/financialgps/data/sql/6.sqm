@@ -1,0 +1,1 @@
+ALTER TABLE accounts ADD COLUMN credit_type TEXT CHECK (credit_type IS NULL OR (account_group = 'CREDIT_CARD' AND credit_type IN ('CREDIT_CARD', 'PAY_LATER')));

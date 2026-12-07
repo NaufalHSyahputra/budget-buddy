@@ -1,0 +1,218 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BudgetBuddy — Edit Transaction</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-accent': '#7287FD',
+        'primary': '#4F63D8',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#DEE0FF',
+        'on-primary-container': '#2038AE',
+        'surface': '#EFF1F5',
+        'on-surface': '#4C4F69',
+        'surface-container': '#FFFFFF',
+        'surface-container-low': '#F6F7FA',
+        'surface-container-high': '#E6E9EF',
+        'on-surface-variant': '#6C6F85',
+        'outline': '#DCE0E8',
+        'outline-variant': '#E6E9EF',
+        'success': '#40A02B',
+        'on-success': '#262626',
+        'success-container': '#E6F4E3',
+        'on-success-container': '#1E5C11',
+        'warning': '#DF8E1D',
+        'on-warning': '#373737',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#653E00',
+        'error': '#D20F39',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#93000A',
+        'transfer': '#1E66F5',
+        'on-transfer': '#FFFFFF',
+        'transfer-container': '#E8F0FE',
+        'on-transfer-container': '#1446A0',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="relative min-h-[844px] w-full max-w-[390px] mx-auto bg-surface overflow-hidden flex flex-col justify-end">
+
+    <!-- Background: Dimmed Transactions List Screen -->
+    <div class="absolute inset-0 pointer-events-none select-none opacity-45 px-lg pt-xl flex flex-col gap-md" aria-hidden="true">
+      <div class="flex items-center justify-between">
+        <span class="font-headline text-headline-md text-on-surface">Transactions</span>
+      </div>
+      <div class="w-full h-10 rounded-full bg-surface-container border border-outline px-md flex items-center gap-sm text-on-surface-variant">
+        <i class="ph ph-magnifying-glass text-[16px]"></i>
+        <span class="font-body text-body-md">Search notes, categories, or wallets...</span>
+      </div>
+      <div class="flex items-center gap-xs">
+        <span class="px-md py-xs rounded-full bg-primary text-on-primary font-label text-label-sm">All</span>
+        <span class="px-md py-xs rounded-full bg-surface-container border border-outline font-label text-label-sm text-on-surface-variant">Expense</span>
+        <span class="px-md py-xs rounded-full bg-surface-container border border-outline font-label text-label-sm text-on-surface-variant">Income</span>
+      </div>
+      <div class="bg-surface-container border border-outline rounded-lg px-lg py-md flex items-center justify-between">
+        <span class="font-label text-label-lg text-on-surface">Nasi Padang kantor</span>
+        <span class="font-label text-label-lg text-error tabular-nums">-Rp 45.000</span>
+      </div>
+    </div>
+
+    <!-- Dark Backdrop Scrim -->
+    <div class="absolute inset-0 bg-on-surface/40" aria-hidden="true"></div>
+
+    <!-- Foreground Bottom Sheet Modal -->
+    <section role="dialog" aria-modal="true" aria-labelledby="edit-tx-title" class="relative z-10 w-full bg-surface rounded-t-xl border-t border-outline px-lg pt-sm pb-lg flex flex-col gap-md">
+      <!-- Centered Top Drag Handle -->
+      <div class="flex justify-center pt-xs" aria-hidden="true">
+        <div class="w-10 h-1 rounded-full bg-outline"></div>
+      </div>
+
+      <!-- Header -->
+      <header class="flex items-center justify-between gap-sm">
+        <button type="button" aria-label="Close" class="w-10 h-10 rounded-full bg-surface-container border border-outline text-on-surface flex items-center justify-center shrink-0 transition-colors duration-state-change ease-state-change hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+          <i class="ph ph-x text-[18px]" aria-hidden="true"></i>
+        </button>
+        <h1 id="edit-tx-title" class="font-headline text-title-md text-on-surface truncate" data-design-text-token="title-md">Edit Transaction</h1>
+        <span class="inline-flex items-center px-md py-xs rounded-full bg-error-container text-on-error-container font-label text-label-sm shrink-0" data-design-text-token="label-sm">
+          Expense
+        </span>
+      </header>
+
+      <!-- Editable Form Card -->
+      <div class="w-full bg-surface-container border border-outline rounded-lg divide-y divide-outline-variant overflow-hidden">
+        <!-- Amount Input Row -->
+        <div class="px-lg py-md flex items-center justify-between gap-md">
+          <label for="edit-tx-amount" class="font-label text-label-md text-on-surface-variant shrink-0" data-design-text-token="label-md">Amount</label>
+          <div class="flex items-center gap-xs">
+            <span class="font-label text-label-lg text-on-surface-variant" data-design-text-token="label-lg">Rp</span>
+            <input id="edit-tx-amount" type="text" inputmode="numeric" value="45.000" class="w-28 text-right bg-transparent border-0 p-0 font-headline text-title-md text-on-surface tabular-nums focus:ring-0">
+          </div>
+        </div>
+
+        <!-- Wallet Selector Row -->
+        <button type="button" class="w-full px-lg py-md min-h-[56px] flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Wallet</span>
+          <span class="inline-flex items-center gap-sm">
+            <span class="w-7 h-7 rounded-sm flex items-center justify-center shrink-0" style="background-color: #E5F6FD; color: #04A5E5;">
+              <i class="ph ph-wallet text-[15px]" aria-hidden="true"></i>
+            </span>
+            <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">GoPay</span>
+            <i class="ph ph-caret-down text-[14px] text-on-surface-variant" aria-hidden="true"></i>
+          </span>
+        </button>
+
+        <!-- Category Selector Row -->
+        <button type="button" class="w-full px-lg py-md min-h-[56px] flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Category</span>
+          <span class="inline-flex items-center gap-sm">
+            <span class="w-7 h-7 rounded-sm flex items-center justify-center shrink-0" style="background-color: #FFEDE3; color: #FE640B;">
+              <i class="ph ph-fork-knife text-[15px]" aria-hidden="true"></i>
+            </span>
+            <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Food &amp; Drinks</span>
+            <i class="ph ph-caret-down text-[14px] text-on-surface-variant" aria-hidden="true"></i>
+          </span>
+        </button>
+
+        <!-- Date & Time Selector Row -->
+        <button type="button" class="w-full px-lg py-md min-h-[56px] flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="inline-flex items-center gap-xs font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">
+            <i class="ph ph-calendar-blank text-[16px]" aria-hidden="true"></i>
+            Date &amp; Time
+          </span>
+          <span class="inline-flex items-center gap-sm">
+            <span class="font-label text-label-lg text-on-surface tabular-nums" data-design-text-token="label-lg">Today, 12:30</span>
+            <i class="ph ph-caret-down text-[14px] text-on-surface-variant" aria-hidden="true"></i>
+          </span>
+        </button>
+
+        <!-- Description Input Row -->
+        <div class="px-lg py-md flex flex-col gap-xs">
+          <label for="edit-tx-note" class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Description</label>
+          <input id="edit-tx-note" type="text" value="Nasi Padang kantor" class="w-full bg-transparent border-0 p-0 font-body text-body-lg text-on-surface focus:ring-0">
+        </div>
+      </div>
+
+      <!-- Bottom Actions -->
+      <div class="flex flex-col gap-sm pt-xs">
+        <button type="button" class="w-full min-h-[44px] px-xl rounded-md bg-surface-container border border-outline text-error font-label text-label-lg flex items-center justify-center gap-xs transition-colors duration-state-change ease-state-change hover:bg-error-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error">
+          <i class="ph ph-trash text-[18px]" aria-hidden="true"></i>
+          <span data-design-text-token="label-lg">Delete Transaction</span>
+        </button>
+        <button type="button" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="w-full min-h-[48px] px-xl rounded-md bg-primary text-on-primary font-label text-label-lg flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+          <span data-design-text-token="label-lg">Save Changes</span>
+        </button>
+      </div>
+    </section>
+
+  </div>
+
+
+</body></html>

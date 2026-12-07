@@ -1,0 +1,1554 @@
+package app.financialgps.ui.navigation
+
+import app.financialgps.resources.*
+import app.financialgps.ui.budgets.BudgetWorkspace
+import app.financialgps.ui.reports.ReportsWorkspace
+import app.financialgps.ui.assets.PortfolioWorkspace
+import app.financialgps.ui.assets.PortfolioActions
+import app.financialgps.ui.assets.SavingsBalanceDialog
+import app.financialgps.ui.debts.DebtWorkspace
+import app.financialgps.ui.wallets.CreditWorkspace
+import app.financialgps.ui.categories.CategoryWorkspace
+import app.financialgps.ui.templates.TemplateWorkspace
+
+import app.financialgps.ui.theme.LocalAppTypography
+import app.financialgps.ui.rules.RuleEditorRequest
+import app.financialgps.ui.rules.CategoryRuleEditor
+import app.financialgps.ui.rules.RuleBuilderDialog
+import app.financialgps.ui.rules.CategoryRulesScreen
+import app.financialgps.ui.components.SingleLineText
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.Text
+import androidx.compose.material3.Snackbar
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.unit.dp
+import app.financialgps.data.FinanceStore
+import app.financialgps.data.SQLitePortabilityService
+import app.financialgps.data.RecurringPosted
+import app.financialgps.data.coveringSeries
+import app.financialgps.domain.RecurringAmountScope
+import app.financialgps.domain.RecurringItem
+import app.financialgps.domain.RecurringSeries
+import app.financialgps.domain.RecurringStatus
+import app.financialgps.domain.ThemePreference
+import app.financialgps.domain.categoryDisplayName
+import app.financialgps.domain.TransactionDetails
+import app.financialgps.domain.formatIdr
+import app.financialgps.ui.recurring.AddEditRecurringSheet
+import app.financialgps.ui.recurring.ConfirmEditOccurrenceSheet
+import app.financialgps.ui.recurring.RecurringEditRequest
+import app.financialgps.ui.recurring.RecurringScreen
+import app.financialgps.ui.recurring.RecurringWorkspace
+import app.financialgps.data.GoldPriceSyncService
+import app.financialgps.data.GoldRefreshResult
+import app.financialgps.reminders.ReminderPlatform
+import app.financialgps.reminders.notification
+import app.financialgps.quickactions.AppLaunchEvent
+import app.financialgps.quickactions.AppLaunchInbox
+import app.financialgps.quickactions.AppRoute
+import app.financialgps.receipts.LocalReceiptTextInputFocus
+import app.financialgps.receipts.ReceiptTextInputFocus
+import app.financialgps.receipts.ReceiptLoadingSheet
+import app.financialgps.receipts.ReceiptParserEngine
+import app.financialgps.receipts.ReceiptPlatform
+import app.financialgps.receipts.ReceiptReview
+import app.financialgps.ui.debts.DebtHub
+import app.financialgps.ui.debts.DebtSheet
+import androidx.compose.runtime.LaunchedEffect
+import app.financialgps.domain.AppSettings
+import app.financialgps.domain.AssetGroup
+import app.financialgps.domain.AssetType
+import app.financialgps.domain.FeatureFlag
+import app.financialgps.domain.GoldSource
+import app.financialgps.ui.assets.AssetAction
+import app.financialgps.ui.assets.AssetEditor
+import app.financialgps.ui.assets.AssetOperationSheet
+import app.financialgps.ui.assets.AssetsScreen
+import app.financialgps.ui.assets.OptionalFeaturesScreen
+import app.financialgps.domain.BudgetType
+import app.financialgps.domain.CategoryType
+import app.financialgps.domain.LedgerEntry
+import app.financialgps.domain.TransactionType
+import app.financialgps.ui.budgets.BudgetDetail
+import app.financialgps.ui.budgets.BudgetsScreen
+import app.financialgps.ui.budgets.BudgetTypeSheet
+import app.financialgps.ui.budgets.DeleteBudgetSheet
+import app.financialgps.ui.budgets.EditBudgetForm
+import app.financialgps.ui.budgets.NewBudgetForm
+import app.financialgps.ui.categories.CategoriesScreen
+import app.financialgps.ui.categories.CategoryDeleteSheet
+import app.financialgps.ui.categories.CategoryDetail
+import app.financialgps.ui.categories.CategoryForm
+import app.financialgps.ui.components.AdaptiveSheetOrDialog
+import app.financialgps.ui.components.ScreenHeader
+import app.financialgps.ui.components.displayLabel
+import app.financialgps.ui.files.ExportFormat
+import app.financialgps.ui.files.ExportResult
+import app.financialgps.ui.files.FileExport
+import app.financialgps.ui.files.rememberFileExporter
+import app.financialgps.ui.components.FinanceCard
+import app.financialgps.ui.components.PastelIconBubble
+import app.financialgps.ui.components.SecondaryAction
+import app.financialgps.ui.components.SelectionRow
+import app.financialgps.ui.home.HomeLanding
+import app.financialgps.ui.home.HomeWorkspaceActions
+import app.financialgps.ui.home.HomeWidgetActions
+import app.financialgps.ui.home.CustomizeHomeSheet
+import app.financialgps.domain.UpcomingKind
+import app.financialgps.ui.transactions.ReportLedgerFilter
+import app.financialgps.ui.onboarding.SetupError
+import app.financialgps.ui.reports.ReportsScreen
+import app.financialgps.ui.reports.ReportsSelection
+import app.financialgps.ui.settings.SettingsHub
+import app.financialgps.ui.templates.TemplateDeleteSheet
+import app.financialgps.ui.templates.TemplateForm
+import app.financialgps.ui.templates.TemplatesScreen
+import app.financialgps.ui.theme.AppSpacing
+import app.financialgps.ui.theme.LocalAppColors
+import app.financialgps.ui.theme.PresetColor
+import app.financialgps.ui.transactions.EntryRequest
+import app.financialgps.ui.transactions.HistoryFilters
+import app.financialgps.ui.transactions.TransactionWizard
+import app.financialgps.ui.transactions.TransactionsScreen
+import app.financialgps.ui.transactions.TransactionsWorkspace
+import app.financialgps.ui.transactions.LedgerWorkspaceActions
+import app.financialgps.ui.transactions.KeyboardTransactionDialog
+import app.financialgps.ui.transactions.useKeyboardForm
+import app.financialgps.ui.debts.ExpenseSplit
+import app.financialgps.domain.CategoryRuleDraft
+import app.financialgps.domain.SmartCategorizationEngine
+import app.financialgps.ui.wallets.AdjustBalanceSheet
+import app.financialgps.ui.wallets.WalletDetail
+import app.financialgps.ui.wallets.WalletForm
+import app.financialgps.ui.wallets.WalletsScreen
+import app.financialgps.ui.wallets.WalletWorkspace
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import org.jetbrains.compose.resources.ExperimentalResourceApi
+import org.jetbrains.compose.resources.decodeToImageBitmap
+import app.financialgps.data.storageDispatcher
+import app.financialgps.data.withDatabaseLock
+import app.financialgps.domain.clearedCreditBalance
+import app.financialgps.domain.reachedSavingsTarget
+import app.financialgps.domain.Account
+import app.financialgps.domain.AccountGroup
+import app.financialgps.ui.components.PastelConfettiOverlay
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+
+private sealed interface Page {
+    data object Wallets : Page
+    data object Credit : Page
+    data object Recurring : Page
+    data class RecurringDetail(val id: String) : Page
+    data object AssetOverview : Page
+    data class Assets(val group: AssetGroup, val id: String? = null) : Page
+    data class OptionalFeatures(val highlight: FeatureFlag? = null) : Page
+    data class Debts(val person: String? = null) : Page
+    data object Alerts : Page
+    data class Wallet(val id: Long) : Page
+    data class EditWallet(val id: Long?, val creditDefault: Boolean = false) : Page
+    data object Budgets : Page
+    data class Budget(val id: Long) : Page
+    data class NewBudget(val type: BudgetType, val categoryId: Long? = null) : Page
+    data class EditBudget(val id: Long) : Page
+    data object Categories : Page
+    data class Category(val id: Long) : Page
+    data class EditCategory(val id: Long?) : Page
+    data object CategoryRules : Page
+    data object Templates : Page
+    data class EditTemplate(val id: Long?) : Page
+}
+
+private data class OccurrenceRequest(val id: String, val payProjected: Boolean = false)
+
+private fun Page?.isEditor() = this is Page.EditWallet || this is Page.EditCategory || this is Page.EditTemplate ||
+    this is Page.EditBudget || this is Page.NewBudget
+
+private fun Page?.hasInspector() =
+    this == Page.Wallets || this == Page.Credit || this is Page.Wallet || this == Page.Recurring || this is Page.RecurringDetail ||
+        this == Page.Budgets || this == Page.AssetOverview || this is Page.Assets || this is Page.Debts ||
+        this == Page.Categories || this == Page.Templates
+
+private fun workspaceDestination(page: Page?, tab: MainTab) = when (page) {
+    Page.Wallets, is Page.Wallet, is Page.EditWallet -> WorkspaceDestination.WALLETS
+    Page.Credit, Page.Alerts -> WorkspaceDestination.CREDIT
+    Page.Recurring, is Page.RecurringDetail -> WorkspaceDestination.RECURRING
+    Page.AssetOverview, is Page.Assets -> WorkspaceDestination.ASSETS
+    is Page.Debts -> WorkspaceDestination.DEBTS
+    Page.Budgets, is Page.Budget, is Page.NewBudget, is Page.EditBudget -> WorkspaceDestination.BUDGETS
+    Page.Categories, is Page.Category, is Page.EditCategory -> WorkspaceDestination.CATEGORIES
+    Page.CategoryRules -> WorkspaceDestination.RULES
+    Page.Templates, is Page.EditTemplate -> WorkspaceDestination.TEMPLATES
+    is Page.OptionalFeatures -> WorkspaceDestination.SETTINGS
+    null -> when (tab) {
+        MainTab.HOME -> WorkspaceDestination.DASHBOARD
+        MainTab.TRANSACTIONS -> WorkspaceDestination.TRANSACTIONS
+        MainTab.REPORTS -> WorkspaceDestination.REPORTS
+        MainTab.MORE -> WorkspaceDestination.SETTINGS
+    }
+}
+
+private sealed interface MasterDataDeletion {
+    data class Category(val id: Long) : MasterDataDeletion
+    data class Template(val id: Long) : MasterDataDeletion
+    data class Budget(val id: Long) : MasterDataDeletion
+}
+
+private sealed interface AssetSheet {
+    data class Editor(val type: AssetType, val id: String? = null) : AssetSheet
+    data class Operation(val id: String, val action: AssetAction) : AssetSheet
+    data class Balance(val id: String) : AssetSheet
+}
+
+@Composable
+internal fun MainShell(
+    store: FinanceStore, settings: AppSettings, reminders: ReminderPlatform,
+    launchInbox: AppLaunchInbox?, receiptPlatform: ReceiptPlatform,
+    goldPrices: GoldPriceSyncService,
+) {
+    val platformTextFocus = LocalReceiptTextInputFocus.current
+    val textFocus = remember(platformTextFocus) { platformTextFocus ?: ReceiptTextInputFocus() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val window = AppWindowSizeClass.forWidth(maxWidth.value)
+        CompositionLocalProvider(LocalAppWindowSizeClass provides window, LocalReceiptTextInputFocus provides textFocus) {
+            MainShellContent(store, settings, reminders, launchInbox, receiptPlatform, goldPrices)
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalResourceApi::class)
+private fun MainShellContent(
+    store: FinanceStore, settings: AppSettings, reminders: ReminderPlatform,
+    launchInbox: AppLaunchInbox?, receiptPlatform: ReceiptPlatform,
+    goldPrices: GoldPriceSyncService,
+) {
+    val size = LocalAppWindowSizeClass.current
+    val wide = size.isWide
+    val colors = LocalAppColors.current
+    val revision by store.revision.collectAsState()
+    val zone = TimeZone.currentSystemDefault()
+    val today by produceState(Clock.System.now().toLocalDateTime(zone).date, zone) {
+        while (true) {
+            value = Clock.System.now().toLocalDateTime(zone).date
+            delay(30_000)
+        }
+    }
+    val dismissedReminders = remember(today) { mutableStateListOf<String>() }
+    val result by produceState<Result<FinanceScreenData>?>(null, store, revision, settings.paydayRule, today, zone) {
+        value = withContext(storageDispatcher) {
+            runCatching { FinanceScreenData(store.snapshot(), settings, today, zone) }
+        }
+    }
+    val data = result?.getOrNull()
+    var tab by remember { mutableStateOf(MainTab.HOME) }
+    val pages = remember { mutableStateListOf<Page>() }
+    val page = pages.lastOrNull()
+    var masked by remember(settings.defaultPrivacyMask) { mutableStateOf(settings.defaultPrivacyMask) }
+    val widgetConfigs by store.dashboardWidgets.widgets.collectAsState()
+    val showHeroSavingsRate by store.dashboardWidgets.showHeroSavingsRate.collectAsState()
+    var customizingHome by remember { mutableStateOf(false) }
+    var paletteOpen by remember { mutableStateOf(false) }
+    var selectedDebt by remember { mutableStateOf<String?>(null) }
+    var assetSheet by remember { mutableStateOf<AssetSheet?>(null) }
+    var refreshingGold by remember { mutableStateOf(false) }
+    var goldRefreshResults by remember { mutableStateOf<Map<GoldSource, GoldRefreshResult>>(emptyMap()) }
+    var celebrationId by remember { mutableIntStateOf(0) }
+    var celebrating by remember { mutableStateOf(false) }
+    fun celebrate() {
+        celebrationId++
+        celebrating = true
+    }
+    var goldRetryLimited by remember { mutableStateOf<Set<GoldSource>>(emptySet()) }
+    var ruleEditor by remember { mutableStateOf<RuleEditorRequest?>(null) }
+    var entry by remember { mutableStateOf<EntryRequest?>(null) }
+    var recurringEditor by remember { mutableStateOf<RecurringEditRequest?>(null) }
+    var recurringOccurrence by remember { mutableStateOf<OccurrenceRequest?>(null) }
+    var recurringRefresh by remember { mutableIntStateOf(0) }
+    var adjustWallet by remember { mutableStateOf<Long?>(null) }
+    var categoryType by remember { mutableStateOf(CategoryType.EXPENSE) }
+    var deletion by remember { mutableStateOf<MasterDataDeletion?>(null) }
+    var budgetType by remember { mutableStateOf(BudgetType.REPEATED) }
+    var choosingBudgetType by remember { mutableStateOf(false) }
+    var historyFilters by remember { mutableStateOf(HistoryFilters()) }
+    var reportSelection by remember { mutableStateOf(ReportsSelection()) }
+    var settingsBusy by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val homeScroll = rememberScrollState()
+    val homeState = rememberSaveableStateHolder()
+    var sheetEpoch by remember { mutableIntStateOf(0) }
+    var receiptJob by remember { mutableStateOf<Job?>(null) }
+    var loadingReceipt by remember { mutableStateOf<AppLaunchEvent.Receipt?>(null) }
+
+    fun open(target: Page) {
+        if (saving || settingsBusy) return
+        error = null
+        pages.add(target)
+    }
+
+    fun select(target: MainTab) {
+        if (saving || settingsBusy) return
+        error = null
+        pages.clear()
+        tab = target
+    }
+
+    fun back() {
+        if (saving || settingsBusy) return
+        error = null
+        if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex)
+        else tab = MainTab.HOME
+    }
+
+    fun showEntry(request: EntryRequest) {
+        if (saving || settingsBusy) return
+        error = null
+        entry = request
+    }
+
+    fun openAsset(group: AssetGroup, id: String? = null) {
+        val allowed = group == AssetGroup.SAVINGS || store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS)
+        open(if (allowed) Page.Assets(group, id) else Page.OptionalFeatures(FeatureFlag.INVESTMENTS))
+    }
+
+    fun openEntry(row: LedgerEntry) {
+        val asset = data?.snapshot?.assetBook?.holdings?.firstOrNull { it.id == row.assetId }
+        if (asset != null) openAsset(asset.group, asset.id)
+        else showEntry(EntryRequest(entry = row))
+    }
+
+    fun refreshGold(source: GoldSource?) {
+        if (refreshingGold) return
+        val sources = source?.let(::listOf) ?: data?.snapshot?.assetBook?.visible.orEmpty()
+            .mapNotNull { it.details.source }.filterNot { it == GoldSource.MANUAL }.distinct()
+        if (sources.isEmpty()) return
+        refreshingGold = true
+        goldRetryLimited = goldRetryLimited - sources.toSet()
+        scope.launch {
+            try {
+                for (provider in sources) {
+                    when (val result = goldPrices.refresh(provider)) {
+                        GoldRefreshResult.TRY_AGAIN_SOON -> goldRetryLimited = goldRetryLimited + provider
+                        GoldRefreshResult.SKIPPED -> Unit
+                        else -> goldRefreshResults = goldRefreshResults + (provider to result)
+                    }
+                }
+            } finally {
+                refreshingGold = false
+            }
+        }
+    }
+
+    fun cancelReceipt() {
+        loadingReceipt = null
+        receiptJob?.cancel()
+        receiptJob = null
+    }
+
+    fun dismissWorkspaceSheets() {
+        cancelReceipt()
+        entry = null
+        recurringEditor = null
+        recurringOccurrence = null
+        selectedDebt = null
+        assetSheet = null
+        ruleEditor = null
+        adjustWallet = null
+        deletion = null
+        choosingBudgetType = false
+        customizingHome = false
+        paletteOpen = false
+        sheetEpoch++
+        if (pages.lastOrNull().isEditor()) pages.removeAt(pages.lastIndex)
+        error = null
+    }
+
+    fun resetForLaunch() {
+        dismissWorkspaceSheets()
+        select(MainTab.HOME)
+    }
+
+    val pending = launchInbox?.pending?.collectAsState()?.value?.firstOrNull()
+    val sheetIsOpen = entry != null || selectedDebt != null || adjustWallet != null || deletion != null ||
+        choosingBudgetType || loadingReceipt != null || ruleEditor != null || assetSheet != null || customizingHome ||
+        recurringEditor != null || recurringOccurrence != null || page.isEditor()
+    val modalIsOpen = sheetIsOpen || paletteOpen
+    LaunchedEffect(pending, data != null, saving, settingsBusy, modalIsOpen) {
+        val delivery = pending ?: return@LaunchedEffect
+        val screen = data ?: return@LaunchedEffect
+        if (saving || settingsBusy || (delivery.waitForFreeSheet && modalIsOpen) ||
+            launchInbox?.take(delivery, settings.onboardingCompleted) != true) return@LaunchedEffect
+        val launch = delivery.event
+        resetForLaunch()
+        when (launch) {
+            is AppLaunchEvent.Route -> when (val route = launch.destination) {
+                is AppRoute.New -> showEntry(EntryRequest(
+                    type = route.type.transactionType ?: TransactionType.EXPENSE,
+                    startInDebt = route.type.transactionType == null,
+                ))
+                is AppRoute.Template -> {
+                    val template = screen.snapshot.templates.firstOrNull { it.id == route.id }
+                    showEntry(EntryRequest(template = template?.details))
+                    if (template == null) scope.launch { snackbar.showSnackbar("Template no longer exists") }
+                }
+                AppRoute.Scan -> showEntry(EntryRequest(openScanner = true))
+                AppRoute.Templates -> {
+                    select(MainTab.MORE)
+                    open(Page.Templates)
+                }
+                AppRoute.Investments -> {
+                    select(MainTab.MORE)
+                    openAsset(AssetGroup.INVESTMENT)
+                }
+            }
+            is AppLaunchEvent.ImageUnavailable -> showEntry(EntryRequest(imageUnavailable = true))
+            is AppLaunchEvent.Receipt -> {
+                loadingReceipt = launch
+                receiptJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        val normalized = try {
+                            receiptPlatform.prepareImage(launch.bytes)
+                        } finally {
+                            launch.bytes.fill(0)
+                        }
+                        try {
+                            val bitmap = withContext(storageDispatcher) { normalized.decodeToImageBitmap() }
+                            val lines = receiptPlatform.engine.recognizeText(normalized).getOrElse {
+                                if (it is CancellationException) throw it
+                                emptyList()
+                            }
+                            val parsed = withContext(storageDispatcher) {
+                                ReceiptParserEngine.parse(lines, screen.snapshot.accounts, screen.snapshot.categories,
+                                    screen.snapshot.ledger, screen.zone)
+                            }
+                            showEntry(EntryRequest(receipt = ReceiptReview(bitmap, parsed)))
+                        } finally {
+                            normalized.fill(0)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        showEntry(EntryRequest(imageUnavailable = true))
+                    } finally {
+                        if (loadingReceipt === launch) loadingReceipt = null
+                    }
+                }
+            }
+        }
+    }
+
+    val destination by reminders.destination.collectAsState()
+    LaunchedEffect(data, destination, saving, settingsBusy, pending) {
+        val target = destination ?: return@LaunchedEffect
+        if (data != null && !saving && !settingsBusy && pending == null) {
+            resetForLaunch()
+            if (target.recurringId != null) {
+                select(MainTab.MORE)
+                open(Page.Recurring)
+                recurringOccurrence = target.recurringId.takeIf { id -> data.openRecurring.any { it.occurrence.id == id } }
+                    ?.let { OccurrenceRequest(it) }
+            } else if (target.assetId != null) {
+                select(MainTab.MORE)
+                openAsset(AssetGroup.INVESTMENT, target.assetId)
+            } else if (target.accountId == null) showEntry(EntryRequest())
+            else if (target.accountId in data.accounts) open(Page.Wallet(target.accountId))
+            reminders.consumeDestination()
+        }
+    }
+
+    fun pay(wallet: Long, amount: Long) {
+        showEntry(EntryRequest(TransactionType.TRANSFER, destination = wallet, amount = amount))
+    }
+
+    fun <T> changeWithResult(message: String, operation: () -> T, done: (T) -> Unit) {
+        if (saving || settingsBusy) return
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                val result = withContext(storageDispatcher) { operation() }
+                saving = false
+                done(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = message
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    fun change(message: String, operation: () -> Unit, done: () -> Unit = {}) =
+        changeWithResult(message, operation) { done() }
+
+    fun publishRecurring(posted: List<RecurringPosted>) {
+        if (posted.isEmpty()) return
+        posted.forEach { reminders.notifyRecurring(it.notification(Clock.System.now(), masked)) }
+        scope.launch {
+            for (record in posted) {
+                val signed = if (record.type == TransactionType.EXPENSE) -record.amount else record.amount
+                val amount = if (masked) "Rp •••••••" else signed.formatIdr()
+                val action = snackbar.showSnackbar("Auto-recorded: ${record.title} $amount", actionLabel = "Undo",
+                    duration = SnackbarDuration.Long)
+                if (action == SnackbarResult.ActionPerformed) {
+                    change("Couldn't undo the recurring entry.", { store.recurring.undo(record.occurrenceId, zone) })
+                }
+            }
+        }
+    }
+
+    fun scanRecurring() {
+        changeWithResult("Couldn't scan transaction history.", { store.recurring.refresh(zone) }) {
+            publishRecurring(it.posted)
+            scope.launch {
+                val message = when (it.suggestions) {
+                    0 -> "No new patterns found"
+                    1 -> "1 new pattern found"
+                    else -> "${it.suggestions} new patterns found"
+                }
+                snackbar.showSnackbar(message)
+            }
+        }
+    }
+
+    LaunchedEffect(store, today, recurringRefresh) {
+        try {
+            val refreshed = withContext(storageDispatcher) { store.recurring.refresh(zone) }
+            publishRecurring(refreshed.posted)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            snackbar.showSnackbar("Couldn't refresh recurring transactions.")
+        }
+    }
+
+    LaunchedEffect(data, recurringOccurrence, saving) {
+        val id = recurringOccurrence?.id ?: return@LaunchedEffect
+        if (data != null && !saving && data.openRecurring.none { it.occurrence.id == id }) recurringOccurrence = null
+    }
+
+    fun showOccurrence(item: RecurringItem) {
+        error = null
+        recurringOccurrence = OccurrenceRequest(item.occurrence.id)
+    }
+
+    fun skipOccurrence(item: RecurringItem) {
+        change("Couldn't skip this occurrence.", { store.recurring.skip(item.occurrence.id, zone) }) {
+            recurringOccurrence = null
+            recurringRefresh++
+        }
+    }
+
+    fun confirmOccurrence(item: RecurringItem) {
+        val (series, occurrence) = item
+        val payment = TransactionDetails(series.type, occurrence.expected, series.walletId, series.destinationId,
+            series.categoryId, series.notes ?: series.title, today.atStartOfDayIn(zone), rawMerchant = series.matchedRawName)
+        change("Couldn't confirm this occurrence.", {
+            store.recurring.resolve(occurrence.id, zone, occurrence.expected, RecurringAmountScope.ONLY_THIS, payment)
+        }) { recurringRefresh++ }
+    }
+
+    fun closeDeletion() {
+        deletion = null
+        error = null
+    }
+
+    BackHandler(
+        enabled = settingsBusy || (entry == null && selectedDebt == null && adjustWallet == null && deletion == null &&
+            !choosingBudgetType && ruleEditor == null && assetSheet == null && !customizingHome &&
+            recurringEditor == null && recurringOccurrence == null && (page != null || tab != MainTab.HOME)),
+    ) { back() }
+
+    fun deleteBudget(id: Long) {
+        error = null
+        deletion = MasterDataDeletion.Budget(id)
+    }
+
+    BackHandler(enabled = customizingHome) {
+        customizingHome = false
+        error = null
+    }
+    fun navigate(destination: WorkspaceDestination) {
+        select(when (destination) {
+            WorkspaceDestination.DASHBOARD -> MainTab.HOME
+            WorkspaceDestination.TRANSACTIONS -> MainTab.TRANSACTIONS
+            WorkspaceDestination.REPORTS -> MainTab.REPORTS
+            else -> MainTab.MORE
+        })
+        when (destination) {
+            WorkspaceDestination.WALLETS -> open(Page.Wallets)
+            WorkspaceDestination.BUDGETS -> open(Page.Budgets)
+            WorkspaceDestination.RECURRING -> open(Page.Recurring)
+            WorkspaceDestination.ASSETS -> open(Page.AssetOverview)
+            WorkspaceDestination.DEBTS -> open(Page.Debts())
+            WorkspaceDestination.CREDIT -> open(Page.Credit)
+            WorkspaceDestination.RULES -> open(Page.CategoryRules)
+            WorkspaceDestination.CATEGORIES -> open(Page.Categories)
+            WorkspaceDestination.TEMPLATES -> open(Page.Templates)
+            else -> Unit
+        }
+    }
+
+    val exportBackup = rememberFileExporter { outcome ->
+        settingsBusy = false
+        when (outcome) {
+            ExportResult.SAVED -> scope.launch { snackbar.showSnackbar("Database backup saved") }
+            ExportResult.FAILED -> scope.launch { snackbar.showSnackbar("Couldn't save the backup") }
+            ExportResult.CANCELLED -> Unit
+        }
+    }
+    val portability = remember(store) { SQLitePortabilityService(store) }
+    fun backup() {
+        settingsBusy = true
+        val date = today.toString().replace("-", "")
+        exportBackup(FileExport("budgetbuddy_backup_$date.db", ExportFormat.SQLITE, portability::exportDatabaseFile))
+    }
+
+    val activeEditor = page?.takeIf { wide && it.isEditor() }
+    val workspace = remember { WorkspaceKeyboard() }
+    val modals = remember { WorkspaceModals() }
+    val dispatcher = remember { KeyboardShortcutDispatcher() }
+    val editable = LocalReceiptTextInputFocus.current
+    val workspaceFocus = remember { FocusRequester() }
+    val available = data != null && !saving && !settingsBusy
+    fun openPalette() {
+        if (available) paletteOpen = true
+    }
+    fun togglePalette(): Boolean {
+        if (!available) return false
+        paletteOpen = !paletteOpen
+        return true
+    }
+    fun performShortcut(action: KeyboardAction?, fromModal: Boolean = false): Boolean {
+        return when {
+            action == null -> false
+            action == KeyboardAction.COMMAND_PALETTE -> togglePalette()
+            action == KeyboardAction.ESCAPE && paletteOpen -> {
+                paletteOpen = false
+                true
+            }
+            action == KeyboardAction.ESCAPE && !fromModal && modals.isOpen -> modals.dismissTop()
+            !wide || fromModal || modalIsOpen || modals.isOpen || !available -> false
+            action == KeyboardAction.NEW_TRANSACTION -> {
+                if (workspace.handler?.invoke(action) != true) showEntry(EntryRequest())
+                true
+            }
+            else -> workspace.handler?.invoke(action) == true
+        }
+    }
+    fun handleShortcut(event: KeyEvent, fromModal: Boolean = false): Boolean {
+        dispatcher.isTextInputFocused = editable?.hasFocus == true
+        return performShortcut(dispatcher.resolve(event, modalOpen = fromModal || modalIsOpen || modals.isOpen), fromModal)
+    }
+    val platformKeys = LocalWorkspaceKeyListener.current
+    val dispatchPlatformKey by rememberUpdatedState<(Key, Boolean, Boolean, Boolean, Boolean) -> Boolean>(
+        { key, command, alt, shift, isEditable ->
+            dispatcher.isTextInputFocused = isEditable || editable?.hasFocus == true
+            performShortcut(dispatcher.resolve(key, command, alt, shift, modalOpen = modalIsOpen || modals.isOpen))
+        },
+    )
+    DisposableEffect(platformKeys) {
+        val detach = platformKeys?.register { key, command, alt, shift, isEditable ->
+            dispatchPlatformKey(key, command, alt, shift, isEditable)
+        }
+        onDispose { detach?.invoke() }
+    }
+
+    LaunchedEffect(size, modalIsOpen) {
+        if (!modalIsOpen) workspaceFocus.requestFocus()
+    }
+
+    val editPage: @Composable ColumnScope.(Page) -> Unit = { target ->
+        if (data != null) when (target) {
+            is Page.EditWallet -> {
+                val account = data.accounts[target.id]
+                WalletForm(
+                    account,
+                    data.snapshot.accounts.filter { it.id != target.id }.map { it.details.name },
+                    canDelete = account != null && data.walletLedger(account.id).isEmpty() &&
+                        data.snapshot.templates.none { it.details.accountId == account.id || it.details.toAccountId == account.id } &&
+                        data.snapshot.recurringSeries.none { it.walletId == account.id || it.destinationId == account.id },
+                    saving = saving,
+                    saveError = error,
+                    onClose = ::back,
+                    creditDefault = target.creditDefault,
+                    onSave = { wallet ->
+                        change("Couldn't save the wallet. Check the details and try again.", {
+                            if (account == null) store.createAccount(wallet)
+                            else store.editAccount(account.id, wallet.details)
+                        }, done = ::back)
+                    },
+                    onDelete = {
+                        if (account != null) change("Couldn't delete the wallet.", { store.deleteAccount(account.id) }) {
+                            while (pages.lastOrNull() is Page.EditWallet || pages.lastOrNull() is Page.Wallet) {
+                                pages.removeAt(pages.lastIndex)
+                            }
+                        }
+                    },
+                )
+            }
+            is Page.EditCategory -> {
+                val category = data.categories[target.id]
+                CategoryForm(
+                    data, category, categoryType, saving, error.takeIf { deletion == null }, ::back,
+                    onSave = { name, type, color, icon ->
+                        change("Couldn't save the category. Check the name and type.", {
+                            if (category == null) store.createCategory(name, type, color.key, icon)
+                            else store.editCategory(category.id, name, type, color.key, icon)
+                        }) {
+                            categoryType = type
+                            back()
+                        }
+                    },
+                    onDelete = {
+                        if (category != null) {
+                            error = null
+                            deletion = MasterDataDeletion.Category(category.id)
+                        }
+                    },
+                )
+            }
+            is Page.EditTemplate -> {
+                val template = data.snapshot.templates.firstOrNull { it.id == target.id }
+                TemplateForm(
+                    data, template, saving, error.takeIf { deletion == null }, ::back,
+                    onSave = { details ->
+                        change("Couldn't save the template. Check the details and try again.", {
+                            store.saveTemplate(details, template?.id)
+                        }, done = ::back)
+                    },
+                    onDelete = {
+                        if (template != null) {
+                            error = null
+                            deletion = MasterDataDeletion.Template(template.id)
+                        }
+                    },
+                )
+            }
+            is Page.NewBudget -> NewBudgetForm(data = data, type = target.type, paydayRule = settings.paydayRule,
+                saving = saving, error = error, onBack = ::back, initialCategoryId = target.categoryId,
+                onSave = { budget ->
+                    change("Couldn't create the budget. Check the limit, dates, and category availability.", {
+                        store.createBudget(budget)
+                    }) {
+                        budgetType = target.type
+                        back()
+                    }
+                },
+            )
+            is Page.EditBudget -> data.budgets.firstOrNull { it.stored.id == target.id }?.let { summary ->
+                EditBudgetForm(summary, data.today, saving, error.takeIf { deletion == null }, ::back,
+                    onSave = { terms ->
+                        change("Couldn't save the budget.", { store.editBudgetTerms(target.id, terms, data.today) }, done = ::back)
+                    },
+                    onDelete = { deleteBudget(target.id) },
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalWorkspaceKeyboard provides workspace.takeIf { wide },
+        LocalWorkspaceModals provides modals,
+        LocalModalShortcutHandler provides { handleShortcut(it, fromModal = true) },
+    ) {
+        val dashboardBackground = if (customizingHome) {
+            Modifier.focusProperties { canFocus = false }
+        } else Modifier
+        BoxWithConstraints(Modifier.fillMaxSize().imePadding().onPreviewKeyEvent { handleShortcut(it) }
+            .focusRequester(workspaceFocus).then(dashboardBackground).focusable()) {
+            val destinationPage = if (activeEditor == null) page else pages.getOrNull(pages.lastIndex - 1)
+            val currentDestination = workspaceDestination(pages.firstOrNull(), tab)
+            Row(Modifier.fillMaxSize()) {
+                if (wide) WorkspaceNavigation(size, currentDestination, available, data?.cycle?.displayLabel(),
+                    (data?.snapshot?.recurringSeries?.count { it.status == RecurringStatus.SUGGESTED } ?: 0) +
+                        (data?.openRecurring?.count { it.occurrence.date <= today } ?: 0),
+                    ::navigate, { showEntry(EntryRequest()) }, ::openPalette,
+                    hasContextualAdd = destinationPage.hasInspector(),
+                    onTheme = {
+                        val theme = if (colors.isDark) ThemePreference.LIGHT else ThemePreference.DARK
+                        change("Couldn't change the theme.", { store.saveTheme(theme) })
+                    },
+                )
+                Column(Modifier.weight(1f).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val page = destinationPage
+                    val editing = page.isEditor()
+                    val contentWidth = when {
+                        !wide -> 520.dp
+                        currentDestination == WorkspaceDestination.SETTINGS || currentDestination == WorkspaceDestination.RULES -> 960.dp
+                        else -> 1360.dp
+                    }
+                    key(tab, page) {
+                        val hasInspector = wide && page.hasInspector()
+                        val fixedContent = editing || page == Page.CategoryRules || hasInspector ||
+                            (page == null && (tab == MainTab.TRANSACTIONS || tab == MainTab.REPORTS))
+                        val scroll = when {
+                            fixedContent -> Modifier
+                            page == null && tab == MainTab.HOME -> Modifier.verticalScroll(homeScroll)
+                            else -> Modifier.verticalScroll(rememberScrollState())
+                        }
+                        Column(
+                            Modifier.weight(1f).widthIn(max = contentWidth).fillMaxWidth().then(scroll)
+                                .padding(horizontal = AppSpacing.pageMargin, vertical = AppSpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(if (page == null && tab == MainTab.HOME) 12.dp else AppSpacing.md),
+                        ) {
+                            if (data == null) {
+                                ScreenHeader(tab.label)
+                                if (result?.isFailure == true) SetupError("Couldn't load your data.")
+                            } else when (page) {
+                                is Page.OptionalFeatures -> OptionalFeaturesScreen(store, data.snapshot.assetBook.preferences,
+                                    page.highlight, ::back, { message -> scope.launch { snackbar.showSnackbar(message) } },
+                                    reminders::requestPermission)
+                                Page.AssetOverview, is Page.Assets -> if (wide) {
+                                    val route = page as? Page.Assets
+                                    PortfolioWorkspace(data, route?.group, route?.id, masked, saving,
+                                        error.takeUnless { modalIsOpen }, refreshingGold, goldRefreshResults, goldRetryLimited, ::back,
+                                        PortfolioActions(
+                                            create = { assetSheet = AssetSheet.Editor(it); error = null },
+                                            edit = { assetSheet = AssetSheet.Editor(it.details.type, it.id); error = null },
+                                            setBalance = { assetSheet = AssetSheet.Balance(it.id); error = null },
+                                            savePrice = { asset, price ->
+                                                change("Couldn't update the buyback price.", {
+                                                    store.assetRepository.edit(asset.id, asset.details.copy(manualPrice = price))
+                                                })
+                                            },
+                                            move = { asset, action -> assetSheet = AssetSheet.Operation(asset.id, action); error = null },
+                                            refresh = ::refreshGold,
+                                        ))
+                                } else {
+                                    if (page == Page.AssetOverview) {
+                                        ScreenHeader("Savings & Investments", ::back)
+                                        FinanceCard(Modifier.fillMaxWidth()) {
+                                            SecondaryAction("Savings", { openAsset(AssetGroup.SAVINGS) }, Modifier.fillMaxWidth(), icon = Res.drawable.ph_piggy_bank)
+                                            if (data.snapshot.assetBook.investmentsEnabled) {
+                                                SecondaryAction("Investments", { openAsset(AssetGroup.INVESTMENT) }, Modifier.fillMaxWidth(), icon = Res.drawable.ph_trend_up)
+                                            }
+                                        }
+                                    } else if (page is Page.Assets) AssetsScreen(
+                                        data.snapshot.assetBook, page.group, page.id, data.today, masked, refreshingGold, goldRefreshResults, goldRetryLimited,
+                                        ::back, { assetSheet = AssetSheet.Editor(it); error = null },
+                                        { openAsset(it.group, it.id) },
+                                        { assetSheet = AssetSheet.Editor(it.details.type, it.id); error = null },
+                                        { asset, action -> assetSheet = AssetSheet.Operation(asset.id, action); error = null },
+                                        ::refreshGold,
+                                    )
+                                }
+                                Page.CategoryRules -> {
+                                    CategoryRulesScreen(data, saving, ::back,
+                                        onOpenEditor = {
+                                            error = null
+                                            ruleEditor = it
+                                        },
+                                        onToggle = { rule, enabled ->
+                                            change("Couldn't update the rule.", { store.categorization.setEnabled(rule.id, enabled) })
+                                        },
+                                        onMove = { rule, offset ->
+                                            change("Couldn't reorder the rules.", { store.categorization.moveRule(rule.id, offset) })
+                                        },
+                                        matchCounts = store.categorization::previewCounts,
+                                        onForget = { rule ->
+                                            changeWithResult("Couldn't forget the rule.", { store.categorization.forget(rule.normalizedKeyword) }) { forgotten ->
+                                                if (forgotten != null) scope.launch {
+                                                    val action = snackbar.showSnackbar("Rule forgotten", actionLabel = "Undo", duration = SnackbarDuration.Long)
+                                                    if (action == SnackbarResult.ActionPerformed) {
+                                                        change("Couldn't restore the rule.", { store.categorization.undoForget(forgotten) })
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                    if (ruleEditor == null) error?.let { SetupError(it) }
+                                }
+                                Page.Wallets, Page.Credit, is Page.Wallet -> {
+                                    val initialId = (page as? Page.Wallet)?.id
+                                    val creditOnly = page == Page.Credit ||
+                                        (initialId != null && pages.getOrNull(pages.indexOf(page) - 1) == Page.Credit)
+                                    val addWallet = { open(Page.EditWallet(null, creditDefault = creditOnly)) }
+                                    val editWallet: (Long) -> Unit = { open(Page.EditWallet(it)) }
+                                    val orderWallets: (List<Long>) -> Unit = { ids ->
+                                        change("Couldn't save the wallet order.", { store.reorderAccounts(ids) })
+                                    }
+                                    val transfer: (Account) -> Unit = {
+                                        showEntry(EntryRequest(TransactionType.TRANSFER, source = it.id))
+                                    }
+                                    val payBill: (Account, Long) -> Unit = { account, amount -> pay(account.id, amount) }
+                                    val adjust: (Account) -> Unit = { account ->
+                                        error = null
+                                        adjustWallet = account.id
+                                    }
+                                    if (wide && page == Page.Credit) {
+                                        error?.takeUnless { modalIsOpen }?.let { SetupError(it) }
+                                        CreditWorkspace(data, masked, saving, ::back, addWallet, editWallet,
+                                            { open(Page.Wallet(it)) }, ::pay)
+                                    } else if (wide) {
+                                        error?.takeUnless { modalIsOpen }?.let { SetupError(it) }
+                                        WalletWorkspace(data, initialId, creditOnly, masked, saving, ::back,
+                                            addWallet, orderWallets, { open(Page.Debts()) }, editWallet,
+                                            transfer, payBill, adjust, ::openEntry)
+                                    } else if (initialId != null) {
+                                        WalletDetail(data, initialId, ::back, { editWallet(it.id) }, transfer, payBill, adjust, ::openEntry)
+                                    } else {
+                                        WalletsScreen(data, ::back, addWallet, { open(Page.Wallet(it)) }, orderWallets, saving,
+                                            onDebts = { open(Page.Debts()) }, creditOnly = creditOnly, onEdit = editWallet)
+                                    }
+                                }
+                                is Page.Debts -> {
+                                    val record: (String) -> Unit = { error = null; selectedDebt = it }
+                                    if (wide) DebtWorkspace(data, page.person, masked, saving, ::back,
+                                        { showEntry(EntryRequest(startInDebt = true)) }, record)
+                                    else DebtHub(data, page.person, ::back, { open(Page.Debts(it)) }, record)
+                                }
+                                Page.Recurring, is Page.RecurringDetail -> {
+                                    val addSeries = { error = null; recurringEditor = RecurringEditRequest() }
+                                    val editSeries: (RecurringSeries) -> Unit = {
+                                        error = null
+                                        recurringEditor = RecurringEditRequest(seriesId = it.id)
+                                    }
+                                    val changeStatus: (RecurringSeries, RecurringStatus) -> Unit = { series, status ->
+                                        change("Couldn't update the recurring transaction.", { store.recurring.changeStatus(series.id, status, zone) }) {
+                                            recurringRefresh++
+                                        }
+                                    }
+                                    val clean = {
+                                        changeWithResult("Couldn't clean up stale series.", { store.recurring.cleanStale(today) }) {
+                                            scope.launch { snackbar.showSnackbar(if (it == 0) "No stale series found" else "$it moved to Inactive") }
+                                        }
+                                    }
+                                    val undo: (String) -> Unit = { id ->
+                                        change("Couldn't undo the recurring entry.", { store.recurring.undo(id, zone) })
+                                    }
+                                    if (wide) {
+                                        RecurringWorkspace(data, (page as? Page.RecurringDetail)?.id, masked, saving,
+                                            error.takeUnless { modalIsOpen }, ::back, addSeries, editSeries, changeStatus,
+                                            onDelete = { id -> change("Couldn't delete the recurring series.", { store.recurring.delete(id) }) },
+                                            onScan = ::scanRecurring, onClean = clean, onOpen = ::showOccurrence, onUndo = undo,
+                                            onConfirm = ::confirmOccurrence, onSkip = ::skipOccurrence)
+                                    } else {
+                                        RecurringScreen(data, masked, saving, ::back, addSeries, editSeries, changeStatus,
+                                            ::scanRecurring, clean, ::showOccurrence, undo)
+                                    }
+                                }
+                                Page.Alerts -> {
+                                    ScreenHeader("Credit & PayLater Alerts", ::back)
+                                    for (bill in data.bills) {
+                                        FinanceCard(Modifier.fillMaxWidth()) {
+                                            SelectionRow(bill.account.details.name, bill.due.toString(), true, labelWeight = 0.56f,
+                                                leading = { PastelIconBubble(Res.drawable.ph_credit_card, PresetColor.CRIMSON) }) {
+                                                open(Page.Wallet(bill.account.id))
+                                            }
+                                        }
+                                    }
+                                    if (data.bills.isEmpty()) androidx.compose.material3.Text("No unpaid bills with reminders enabled.")
+                                }
+                                Page.Categories -> if (wide) CategoryWorkspace(data, saving, ::back,
+                                    onNew = { categoryType = it; open(Page.EditCategory(null)) },
+                                    onOpen = { open(Page.Category(it)) }, onEdit = { open(Page.EditCategory(it)) },
+                                    onOrder = { kind, ids ->
+                                        change("Couldn't save the category order.", { store.reorderCategories(kind, ids) })
+                                    })
+                                else CategoriesScreen(
+                                    data, categoryType, { categoryType = it }, ::back, { open(Page.EditCategory(null)) },
+                                    { open(Page.Category(it)) },
+                                    onOrder = { ids ->
+                                        val type = categoryType
+                                        change("Couldn't save the category order.", { store.reorderCategories(type, ids) })
+                                    },
+                                    enabled = !saving,
+                                )
+                                is Page.Category -> data.categories[page.id]?.let { category ->
+                                    CategoryDetail(
+                                        data, category, ::back, { open(Page.EditCategory(page.id)) },
+                                        { open(Page.Budget(it)) }, ::openEntry,
+                                    )
+                                }
+                                Page.Templates -> if (wide) TemplateWorkspace(data, masked, saving, ::back,
+                                    { open(Page.EditTemplate(null)) }, { showEntry(EntryRequest(template = it.details)) },
+                                    { open(Page.EditTemplate(it)) },
+                                    { ids -> change("Couldn't save the template order.", { store.reorderTemplates(ids) }) })
+                                else TemplatesScreen(
+                                    data, ::back, { open(Page.EditTemplate(null)) }, { open(Page.EditTemplate(it)) },
+                                    onOrder = { ids -> change("Couldn't save the template order.", { store.reorderTemplates(ids) }) },
+                                    enabled = !saving,
+                                )
+                                is Page.Budget -> BudgetDetail(
+                                    data, page.id, ::back, { open(Page.EditBudget(page.id)) }, { deleteBudget(page.id) }, ::openEntry,
+                                )
+                                Page.Budgets -> if (wide) BudgetWorkspace(data, budgetType, { budgetType = it }, masked, saving,
+                                    error.takeUnless { modalIsOpen }, ::back, { choosingBudgetType = true }, { open(Page.Budget(it)) },
+                                    onSetLimit = { open(Page.NewBudget(BudgetType.REPEATED, it)) },
+                                    onSaveLimit = { id, limit, done ->
+                                        change("Couldn't update the current budget limit.", { store.setBudgetLimit(id, limit, data.today) }, done)
+                                    },
+                                    onCopy = { done ->
+                                        changeWithResult("Couldn't copy last cycle's limits.", { store.copyPreviousBudgetCycle(data.cycle, data.today) }) { count ->
+                                            done()
+                                            scope.launch { snackbar.showSnackbar("Copied limits for $count budgets") }
+                                        }
+                                    })
+                                else BudgetsScreen(data, budgetType, { budgetType = it },
+                                    { choosingBudgetType = true }, { open(Page.Budget(it)) }, ::back,
+                                    onEdit = { open(Page.EditBudget(it)) })
+                                is Page.EditWallet, is Page.EditCategory, is Page.EditTemplate, is Page.NewBudget, is Page.EditBudget ->
+                                    editPage(page)
+                                null -> when (tab) {
+                                    MainTab.HOME -> homeState.SaveableStateProvider("home") {
+                                        HomeLanding(
+                                            data = data,
+                                            widgets = widgetConfigs,
+                                            showSavingsRate = showHeroSavingsRate,
+                                            celebrating = celebrating,
+                                            workspace = if (wide) HomeWorkspaceActions(
+                                                newTransaction = { showEntry(EntryRequest()) },
+                                                transfer = { showEntry(EntryRequest(TransactionType.TRANSFER)) },
+                                                confirm = ::confirmOccurrence,
+                                                skip = ::skipOccurrence,
+                                                busy = !available,
+                                            ) else null,
+                                            masked = masked,
+                                            onMaskedChange = { masked = it },
+                                            onCustomize = { error = null; customizingHome = true },
+                                            onReports = {
+                                                reportSelection = ReportsSelection()
+                                                select(MainTab.REPORTS)
+                                            },
+                                            onTemplate = { showEntry(EntryRequest(template = it)) },
+                                            onTransactions = {
+                                                historyFilters = HistoryFilters()
+                                                select(MainTab.TRANSACTIONS)
+                                            },
+                                            onEntry = ::openEntry,
+                                            actions = HomeWidgetActions(
+                                                wallets = { open(Page.Wallets) },
+                                                walletDetail = { open(Page.Wallet(it)) },
+                                                pay = ::pay,
+                                                upcoming = { item ->
+                                                    when (item.kind) {
+                                                        UpcomingKind.CREDIT -> item.walletId?.let { pay(it, item.amount) }
+                                                        UpcomingKind.DEPOSIT -> openAsset(AssetGroup.INVESTMENT, item.id)
+                                                        UpcomingKind.RECURRING -> data.openRecurring.firstOrNull { it.occurrence.id == item.id }?.let(::showOccurrence)
+                                                        UpcomingKind.BORROW, UpcomingKind.LEND -> selectedDebt = item.id
+                                                    }
+                                                },
+                                                savings = { openAsset(AssetGroup.SAVINGS) },
+                                                newPocket = { assetSheet = AssetSheet.Editor(AssetType.SAVINGS_POCKET); error = null },
+                                                topUpPocket = { assetSheet = AssetSheet.Operation(it, AssetAction.ADD); error = null },
+                                                review = {
+                                                    historyFilters = HistoryFilters(dates = data.cycle,
+                                                        report = ReportLedgerFilter("Needs Category Review", categoryReview = true))
+                                                    select(MainTab.TRANSACTIONS)
+                                                },
+                                                budgets = { open(Page.Budgets) },
+                                                newBudget = {
+                                                    open(Page.Budgets)
+                                                    choosingBudgetType = true
+                                                },
+                                                budget = { open(Page.Budget(it)) },
+                                                debts = { open(Page.Debts()) },
+                                                settleDebt = { selectedDebt = it },
+                                            ),
+                                            eveningReminder = settings.dailyReminder.takeIf { reminders.fallbackBanner },
+                                            onLog = { showEntry(EntryRequest()) },
+                                            dismissedReminders = dismissedReminders,
+                                        )
+                                    }
+                                    MainTab.TRANSACTIONS -> {
+                                        val review: (Long) -> Unit = { id ->
+                                            change("Couldn't mark the transaction reviewed.", { store.markCategoryReviewed(id) })
+                                        }
+                                        if (wide) TransactionsWorkspace(data, historyFilters, { historyFilters = it }, masked, saving,
+                                            error.takeUnless { modalIsOpen }, LedgerWorkspaceActions(
+                                                add = { showEntry(EntryRequest()) },
+                                                edit = ::openEntry,
+                                                change = { row, details, done ->
+                                                    change("Couldn't update the transaction.", { store.editTransaction(row.id, details) }, done)
+                                                },
+                                                duplicate = { showEntry(EntryRequest(prefill = it.details)) },
+                                                rule = { row ->
+                                                    error = null
+                                                    val keyword = row.details.title ?: row.details.rawMerchant ?: row.details.note.orEmpty()
+                                                    val category = data.categories[row.details.categoryId]?.takeUnless { it.isSystem }?.id ?: 0L
+                                                    ruleEditor = RuleEditorRequest(draft = CategoryRuleDraft(
+                                                        SmartCategorizationEngine.normalizeKeyword(keyword), category,
+                                                    ))
+                                                },
+                                                recurring = { recurringEditor = RecurringEditRequest(origin = it); error = null },
+                                                delete = { row, cascade, done ->
+                                                    change("Couldn't delete the transaction.", { store.deleteTransaction(row.id, cascade) }, done)
+                                                },
+                                                bulk = { ids, edit, done ->
+                                                    change("Couldn't update the selected transactions.", { store.editLedgerSelection(ids, edit) }, done)
+                                                },
+                                                review = review,
+                                                openOccurrence = ::showOccurrence,
+                                                payOccurrence = {
+                                                    error = null
+                                                    recurringOccurrence = OccurrenceRequest(it.occurrence.id, payProjected = true)
+                                                },
+                                                confirmOccurrence = ::confirmOccurrence,
+                                                skipOccurrence = ::skipOccurrence,
+                                            ))
+                                        else TransactionsScreen(data, historyFilters, { historyFilters = it }, ::openEntry,
+                                            onMarkReviewed = review, reviewPending = saving, masked = masked,
+                                            onOccurrence = ::showOccurrence, onConfirmOccurrence = ::confirmOccurrence,
+                                            onSkipOccurrence = ::skipOccurrence)
+                                    }
+                                    MainTab.REPORTS -> {
+                                        val ledger: (HistoryFilters) -> Unit = {
+                                            historyFilters = it
+                                            select(MainTab.TRANSACTIONS)
+                                        }
+                                        if (wide) ReportsWorkspace(data, settings.paydayRule, reportSelection, { reportSelection = it },
+                                            masked, { masked = it }, { openAsset(it.group, it.id) }, ledger)
+                                        else ReportsScreen(data, settings.paydayRule, reportSelection, { reportSelection = it },
+                                            masked, { masked = it }, { openAsset(it.group, it.id) }, ledger)
+                                    }
+                                    MainTab.MORE -> SettingsHub(
+                                        data, settings, store,
+                                        historyFilters.copy(
+                                            wallet = historyFilters.wallet?.takeIf { it in data.accounts },
+                                            category = historyFilters.category?.takeIf { data.categories[it]?.isHidden == false },
+                                        ).toQuery(data.zone),
+                                        { open(Page.Wallets) }, { open(Page.Categories) }, { open(Page.Templates) },
+                                        { open(Page.CategoryRules) }, { open(Page.Debts()) }, { open(Page.Credit) }, { open(Page.Alerts) },
+                                        { open(Page.Budgets) }, { openAsset(AssetGroup.SAVINGS) },
+                                        { openAsset(AssetGroup.INVESTMENT) }, { open(Page.OptionalFeatures()) }, reminders,
+                                        onBusy = { settingsBusy = it },
+                                        onCustomizeHome = { error = null; customizingHome = true },
+                                        onRecurring = { open(Page.Recurring) },
+                                        workspaceMode = wide,
+                                        onDatabaseReplaced = {
+                                            goldRefreshResults = emptyMap()
+                                            goldRetryLimited = emptySet()
+                                            historyFilters = HistoryFilters()
+                                            reportSelection = ReportsSelection()
+                                            masked = store.settings.value.defaultPrivacyMask
+                                            budgetType = BudgetType.REPEATED
+                                            recurringRefresh++
+                                            select(MainTab.HOME)
+                                        },
+                                    )
+                                }
+                            }
+                            if (entry == null && selectedDebt == null && adjustWallet == null && deletion == null && assetSheet == null &&
+                                recurringEditor == null && recurringOccurrence == null && !customizingHome && !fixedContent) {
+                                error?.let { SetupError(it) }
+                            }
+                        }
+                    }
+                    if (!wide && !editing) {
+                        NavigationBar(tab, ::select, { showEntry(EntryRequest()) }, enabled = available)
+                    }
+                }
+            }
+            if (celebrating) PastelConfettiOverlay(celebrationId, Modifier.fillMaxSize()) { celebrating = false }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = AppSpacing.pageMargin).padding(bottom = if (wide) 24.dp else 88.dp)) { data ->
+                Snackbar(action = data.visuals.actionLabel?.let { label ->
+                    { TextButton(onClick = data::performAction, colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    )) {
+                        SingleLineText(label, style = LocalAppTypography.current.labelMd)
+                    } }
+                }) {
+                    Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        if (activeEditor != null && data != null) key(activeEditor) {
+            val label = when (activeEditor) {
+                is Page.EditWallet -> if (activeEditor.id == null) "New Wallet" else "Edit Wallet"
+                is Page.EditCategory -> if (activeEditor.id == null) "New Category" else "Edit Category"
+                is Page.EditTemplate -> if (activeEditor.id == null) "New Template" else "Edit Template"
+                is Page.NewBudget -> "New Budget"
+                is Page.EditBudget -> "Edit Budget"
+                else -> error("Expected an editor page")
+            }
+            AdaptiveSheetOrDialog(true, ::back, label, fillDialogHeight = true) { editPage(activeEditor) }
+        }
+
+        if (data != null) {
+            val dashboardManager = store.dashboardWidgets
+            CustomizeHomeSheet(customizingHome, widgetConfigs, showHeroSavingsRate, !saving, error,
+                onClose = { customizingHome = false; error = null },
+                onShowSavingsRate = { change("Couldn't update Home.", { dashboardManager.toggleHeroSavingsRate(it) }) },
+                onToggle = { widget, enabled -> change("Couldn't update Home.", { dashboardManager.toggleWidget(widget, enabled) }) },
+                onUp = { change("Couldn't reorder the widget.", { dashboardManager.moveWidgetUp(it) }) },
+                onDown = { change("Couldn't reorder the widget.", { dashboardManager.moveWidgetDown(it) }) },
+                onReset = { change("Couldn't reset Home.", dashboardManager::resetToDefaults) },
+            )
+            val book = data.snapshot.assetBook
+            fun closeAsset() {
+                if (!saving) { assetSheet = null; error = null }
+            }
+            assetSheet?.let { sheet ->
+                key(sheet) {
+                    when (sheet) {
+                        is AssetSheet.Balance -> book.visible.firstOrNull { it.id == sheet.id }?.let { asset ->
+                            SavingsBalanceDialog(asset, data.snapshot.accounts, masked, saving, error, ::closeAsset) { wallet, target ->
+                                changeWithResult("Couldn't update the savings balance.", {
+                                    store.assetRepository.setSavingsBalance(asset.id, wallet, target)
+                                }) { reached ->
+                                    closeAsset()
+                                    if (reached) celebrate()
+                                }
+                            }
+                        }
+                        is AssetSheet.Editor -> AssetEditor(sheet.type, book.holdings.firstOrNull { it.id == sheet.id },
+                            data.snapshot.accounts, data.today, book.preferences.autoSync, saving, error, ::closeAsset) { draft ->
+                            changeWithResult("Couldn't save. Check the amount and available wallet balance.", {
+                                if (sheet.id == null) {
+                                    store.assetRepository.create(draft.details, draft.principal, draft.quantity, draft.wallet, draft.optIn,
+                                        taxOverride = draft.details.tax)
+                                    sheet.type == AssetType.SAVINGS_POCKET && reachedSavingsTarget(0, draft.principal, draft.details.target)
+                                } else {
+                                    store.assetRepository.edit(sheet.id, draft.details)
+                                    false
+                                }
+                            }) { reached ->
+                                closeAsset()
+                                if (reached) celebrate()
+                            }
+                        }
+                        is AssetSheet.Operation -> book.holdings.firstOrNull { it.id == sheet.id }?.let { asset ->
+                            AssetOperationSheet(asset, sheet.action, data.snapshot.accounts, data.today, saving, error, ::closeAsset) { value ->
+                                changeWithResult("Couldn't save. Check the amount and available balance.", {
+                                    with(store.assetRepository) {
+                                        when (sheet.action) {
+                                            AssetAction.ADD, AssetAction.WITHDRAW ->
+                                                return@with moveSavings(asset.id, requireNotNull(value.wallet), value.amount, sheet.action == AssetAction.WITHDRAW)
+                                            AssetAction.BUY -> buyMore(asset.id, requireNotNull(value.quantity), value.amount, value.wallet)
+                                            AssetAction.SELL -> sell(asset.id, requireNotNull(value.quantity), value.amount, requireNotNull(value.wallet))
+                                            AssetAction.DISBURSE, AssetAction.ROLLOVER -> settleDeposit(asset.id, value.wallet, value.amount,
+                                                rollover = sheet.action == AssetAction.ROLLOVER, compound = value.compound, nextMaturity = value.nextMaturity)
+                                        }
+                                        false
+                                    }
+                                }) { reached ->
+                                    closeAsset()
+                                    if (reached) celebrate()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ruleEditor?.let { request ->
+                val closeRule = { ruleEditor = null; error = null }
+                val saveRule: (CategoryRuleDraft) -> Unit = { draft ->
+                    change("Couldn't save the rule. Check its fields and try again.", {
+                        store.categorization.saveRule(draft, request.id)
+                    }) {
+                        closeRule()
+                        scope.launch { snackbar.showSnackbar("Rule saved") }
+                    }
+                }
+                val deleteRule: () -> Unit = {
+                    request.id?.let { id ->
+                        change("Couldn't delete the rule.", { store.categorization.deleteRule(id) }, closeRule)
+                    }
+                }
+                if (wide) RuleBuilderDialog(request, data, saving, error, closeRule,
+                    store.categorization::preview, saveRule, onApply = { draft, applyScope ->
+                        changeWithResult("Couldn't apply this rule.", { store.categorization.saveAndApply(draft, request.id, applyScope) }) { count ->
+                            closeRule()
+                            scope.launch {
+                                snackbar.showSnackbar(if (count == 1) "Rule applied to 1 transaction" else "Rule applied to $count transactions")
+                            }
+                        }
+                    }, onDelete = deleteRule)
+                else CategoryRuleEditor(request, data, saving, error, closeRule, saveRule, deleteRule)
+            }
+            if (loadingReceipt != null) ReceiptLoadingSheet(::cancelReceipt)
+            if (choosingBudgetType) BudgetTypeSheet(
+                onClose = { choosingBudgetType = false },
+                onSelect = { type ->
+                    choosingBudgetType = false
+                    open(Page.NewBudget(type))
+                },
+            )
+            recurringEditor?.let { request ->
+                key(request) {
+                    val duplicate = request.origin?.let {
+                        coveringSeries(data.snapshot.recurringSeries, data.snapshot.recurringOccurrences, it, zone)
+                    }
+                    AddEditRecurringSheet(request, data, duplicate, saving, error,
+                        onClose = { recurringEditor = null; error = null },
+                        onExisting = { recurringEditor = RecurringEditRequest(seriesId = it.id); error = null },
+                        onSave = { draft, separate ->
+                            change("Couldn't save the recurring transaction. Check the dates and accounts.", {
+                                store.recurring.save(draft, zone, request.origin?.id, separate)
+                            }) {
+                                recurringEditor = null
+                                if (draft.reminderDays >= 0 || draft.mode == app.financialgps.domain.RecurringMode.AUTO_RECORD) {
+                                    reminders.requestPermission()
+                                }
+                                recurringRefresh++
+                            }
+                        },
+                    )
+                }
+            }
+            recurringOccurrence?.let { request ->
+                val id = request.id
+                data.openRecurring.firstOrNull { it.occurrence.id == id }?.let { item ->
+                    key(id) {
+                        ConfirmEditOccurrenceSheet(item, data, saving, error,
+                            onClose = { recurringOccurrence = null; error = null },
+                            onSave = { amount, amountScope, payment ->
+                                change("Couldn't update this occurrence.", {
+                                    store.recurring.resolve(id, zone, amount, amountScope, payment)
+                                }) {
+                                    recurringOccurrence = null
+                                    recurringRefresh++
+                                }
+                            }, onSkip = { skipOccurrence(item) }, payProjected = request.payProjected,
+                        )
+                    }
+                }
+            }
+
+            entry?.let { request ->
+                key(sheetEpoch, request) {
+                    fun save(details: TransactionDetails, split: ExpenseSplit?, another: Boolean, legacy: Boolean, done: () -> Unit = {}) {
+                        changeWithResult("Couldn't save the transaction. Check the amounts and wallets.", {
+                            withDatabaseLock {
+                                val destination = details.toAccountId
+                                val creditBefore = destination?.let { id ->
+                                    store.listAccounts().firstOrNull { it.id == id && it.details.group == AccountGroup.CREDIT_CARD }?.balance
+                                }
+                                when {
+                                    request.entry != null -> store.editTransaction(request.entry.id, details, preserveLegacyMetadata = legacy)
+                                    split != null -> store.splitExpense(details, split.person, split.amount)
+                                    else -> store.recordTransaction(details, zone)
+                                }
+                                val creditAfter = if (creditBefore != null && creditBefore < 0L)
+                                    store.listAccounts().firstOrNull { it.id == destination }?.balance else null
+                                (request.entry == null && details.type == TransactionType.INCOME) ||
+                                    clearedCreditBalance(creditBefore, creditAfter)
+                            }
+                        }) { milestone ->
+                            if (!another) entry = null
+                            done()
+                            if (milestone) celebrate()
+                            recurringRefresh++
+                        }
+                    }
+                    if (wide && request.useKeyboardForm(data)) KeyboardTransactionDialog(
+                        request, data, saving, error,
+                        onClose = { entry = null; error = null },
+                        onDetailed = ::showEntry,
+                        onScan = (receiptPlatform::pickReceipt).takeIf { receiptPlatform.supported },
+                    ) { details, another, done -> save(details, null, another, legacy = false, done = done) }
+                    else TransactionWizard(
+                        request, data, saving, error,
+                        onClose = { entry = null; error = null },
+                        onDelete = { cascade ->
+                            request.entry?.let { row ->
+                                change("Couldn't delete the transaction.", { store.deleteTransaction(row.id, cascade) }) { entry = null }
+                            }
+                        },
+                        onMakeRecurring = request.entry?.takeIf {
+                            it.parentTransactionId == null && it.debtRole == null && !it.isAssetTransfer && !it.nonCashAssetProfit &&
+                                (it.ledgerType == TransactionType.TRANSFER || data.categories[it.details.categoryId]?.isSystem == false)
+                        }?.let { row ->
+                            { entry = null; error = null; recurringEditor = RecurringEditRequest(origin = row) }
+                        },
+                        onEditParent = { id -> data.snapshot.ledger.firstOrNull { it.id == id }?.let(::openEntry) },
+                        onViewDebt = { id -> entry = null; selectedDebt = id },
+                        onCreateSuggestedCategory = { suggestion, done ->
+                            changeWithResult("Couldn't add the category.", { store.createSuggestedCategory(suggestion) }, done)
+                        },
+                        onCreateRule = { draft, done ->
+                            change("Couldn't save the rule.", { store.categorization.saveRule(draft) }, done)
+                        },
+                        onScan = (receiptPlatform::pickReceipt).takeIf { receiptPlatform.supported },
+                        onCapture = (receiptPlatform::captureReceipt).takeIf { receiptPlatform.hasCamera },
+                        onLoan = { loan ->
+                            change("Couldn't save the debt record.", {
+                                store.recordLoan(loan.direction, loan.person, loan.amount, loan.wallet, loan.at, loan.due, loan.note)
+                            }) { entry = null }
+                        },
+                    ) { details, split ->
+                        save(details, split, another = false, legacy = true)
+                    }
+                }
+            }
+
+            selectedDebt?.let { id ->
+                data.snapshot.debts.firstOrNull { it.id == id }?.let { record ->
+                    DebtSheet(
+                        data, record, saving, error, { selectedDebt = null; error = null },
+                        onRepay = { amount, wallet, at, note ->
+                            change("Couldn't save the payment.", { store.repayDebt(id, amount, wallet, at, note) }) { selectedDebt = null }
+                        },
+                        onWriteOff = { change("Couldn't forgive the remaining balance.", { store.writeOffDebt(id) }) { selectedDebt = null } },
+                        onDelete = { change("Couldn't delete this record.", { store.removeDebt(id) }) { selectedDebt = null } },
+                    )
+                }
+            }
+
+            when (val target = deletion) {
+                is MasterDataDeletion.Category -> data.categories[target.id]?.let { category ->
+                    CategoryDeleteSheet(category, data, saving, error, ::closeDeletion) { replacement, discardBudgets ->
+                        change("Couldn't delete the category. Check the replacement and try again.", {
+                            store.deleteCategory(category.id, replacement, discardBudgets)
+                        }) {
+                            closeDeletion()
+                            while (pages.lastOrNull() is Page.EditCategory || pages.lastOrNull() is Page.Category) {
+                                pages.removeAt(pages.lastIndex)
+                            }
+                        }
+                    }
+                }
+                is MasterDataDeletion.Template -> data.snapshot.templates.firstOrNull { it.id == target.id }?.let { template ->
+                    TemplateDeleteSheet(template, saving, error, ::closeDeletion) {
+                        change("Couldn't delete the template.", { store.deleteTemplate(template.id) }) {
+                            closeDeletion()
+                            back()
+                        }
+                    }
+                }
+                is MasterDataDeletion.Budget -> data.budgets.firstOrNull { it.stored.id == target.id }?.let { summary ->
+                    DeleteBudgetSheet(summary, saving, error, ::closeDeletion) {
+                        change("Couldn't delete the budget.", { store.deleteBudget(target.id) }) {
+                            closeDeletion()
+                            while (pages.lastOrNull() is Page.EditBudget || pages.lastOrNull() is Page.Budget) {
+                                pages.removeAt(pages.lastIndex)
+                            }
+                        }
+                    }
+                }
+                null -> Unit
+            }
+
+            adjustWallet?.let { data.accounts[it] }?.let { account ->
+                AdjustBalanceSheet(account, saving, error, onClose = {
+                    adjustWallet = null
+                    error = null
+                }) { target ->
+                    change("Couldn't save the balance adjustment.", { store.adjustBalance(account.id, target) }) {
+                        adjustWallet = null
+                    }
+                }
+            }
+        }
+
+        if (paletteOpen && data != null) {
+            val commands = buildList {
+                WorkspaceDestination.entries.forEach { destination ->
+                    add(PaletteCommand(destination.name, destination.label, CommandGroup.DESTINATION,
+                        destination.icon, destination.aliases) { navigate(destination) })
+                }
+                TransactionType.entries.forEach { type ->
+                    val name = type.name.lowercase().replaceFirstChar(Char::uppercase)
+                    val icon = when (type) {
+                        TransactionType.EXPENSE -> Res.drawable.ph_arrow_up_right
+                        TransactionType.INCOME -> Res.drawable.ph_arrow_down_left
+                        TransactionType.TRANSFER -> Res.drawable.ph_arrows_left_right
+                    }
+                    add(PaletteCommand("new:$name", "New $name", CommandGroup.ACTION, icon) {
+                        showEntry(EntryRequest(type = type))
+                    })
+                }
+                add(PaletteCommand("rule:new", "Create Rule", CommandGroup.ACTION, Res.drawable.ph_sparkle, "Auto-categorize") {
+                    navigate(WorkspaceDestination.RULES)
+                    ruleEditor = RuleEditorRequest()
+                })
+                add(PaletteCommand("recurring:scan", "Scan Recurring Patterns", CommandGroup.ACTION, Res.drawable.ph_arrows_clockwise, "History") {
+                    navigate(WorkspaceDestination.RECURRING)
+                    scanRecurring()
+                })
+                add(PaletteCommand("backup", "Export Backup", CommandGroup.ACTION, Res.drawable.ph_download_simple, "Database SQLite") {
+                    navigate(WorkspaceDestination.SETTINGS)
+                    backup()
+                })
+                data.snapshot.accounts.forEach { wallet ->
+                    add(PaletteCommand("wallet:${wallet.id}", wallet.details.name, CommandGroup.WALLET, Res.drawable.ph_wallet) {
+                        navigate(if (wallet.details.group == AccountGroup.CREDIT_CARD) WorkspaceDestination.CREDIT else WorkspaceDestination.WALLETS)
+                        open(Page.Wallet(wallet.id))
+                    })
+                }
+                data.snapshot.categories.filterNot { it.isHidden || it.isSystem }.forEach { category ->
+                    add(PaletteCommand("category:${category.id}", category.name.categoryDisplayName(), CommandGroup.CATEGORY, Res.drawable.ph_tag) {
+                        categoryType = category.type
+                        navigate(WorkspaceDestination.CATEGORIES)
+                        open(Page.Category(category.id))
+                    })
+                }
+                data.snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE }.forEach { series ->
+                    add(PaletteCommand("series:${series.id}", series.title, CommandGroup.RECURRING, Res.drawable.ph_arrows_clockwise, "Subscription") {
+                        navigate(WorkspaceDestination.RECURRING)
+                        if (wide) open(Page.RecurringDetail(series.id))
+                        else recurringEditor = RecurringEditRequest(seriesId = series.id)
+                    })
+                }
+            }
+            CommandPalette(commands, { paletteOpen = false }) { command ->
+                if (available) {
+                    if (modals.isOpen) modals.dismissTop()
+                    if (sheetIsOpen) dismissWorkspaceSheets()
+                    paletteOpen = false
+                    command.run()
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="expense" android:enabled="true" android:icon="@drawable/ph_arrow_up_right" android:shortcutShortLabel="@string/shortcut_expense">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.financialgps" android:targetClass="app.financialgps.MainActivity"
+            android:data="budgetbuddy://transaction/new?type=expense" />
+    </shortcut>
+    <shortcut android:shortcutId="income" android:enabled="true" android:icon="@drawable/ph_arrow_down_left" android:shortcutShortLabel="@string/shortcut_income">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.financialgps" android:targetClass="app.financialgps.MainActivity"
+            android:data="budgetbuddy://transaction/new?type=income" />
+    </shortcut>
+    <shortcut android:shortcutId="transfer" android:enabled="true" android:icon="@drawable/ph_arrows_left_right" android:shortcutShortLabel="@string/shortcut_transfer">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.financialgps" android:targetClass="app.financialgps.MainActivity"
+            android:data="budgetbuddy://transaction/new?type=transfer" />
+    </shortcut>
+    <shortcut android:shortcutId="scan" android:enabled="true" android:icon="@drawable/ph_scan" android:shortcutShortLabel="@string/shortcut_scan">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.financialgps" android:targetClass="app.financialgps.MainActivity"
+            android:data="budgetbuddy://transaction/scan" />
+    </shortcut>
+</shortcuts>

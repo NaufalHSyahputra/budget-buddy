@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>BudgetBuddy Logo</title>
+  <!-- Ears -->
+  <circle cx="68" cy="68" r="32" fill="#FAB387" />
+  <circle cx="68" cy="68" r="18" fill="#F5E0DC" />
+  <circle cx="188" cy="68" r="32" fill="#FAB387" />
+  <circle cx="188" cy="68" r="18" fill="#F5E0DC" />
+
+  <!-- Head -->
+  <ellipse cx="128" cy="116" rx="72" ry="66" fill="#FAB387" />
+
+  <!-- Eyes -->
+  <circle cx="98" cy="102" r="7" fill="#11111B" />
+  <circle cx="158" cy="102" r="7" fill="#11111B" />
+
+  <!-- Snout -->
+  <ellipse cx="128" cy="128" rx="33" ry="26" fill="#F5E0DC" />
+
+  <!-- Nose & Smile -->
+  <path d="M 119 114 Q 128 111 137 114 Q 139 117 131 124 Q 128 126.5 125 124 Q 117 117 119 114 Z" fill="#11111B" />
+  <line x1="128" y1="124" x2="128" y2="132" stroke="#11111B" stroke-width="3.6" stroke-linecap="round" />
+  <path d="M 116 131 C 116 138, 128 138, 128 131 C 128 138, 140 138, 140 131" fill="none" stroke="#11111B" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Gold Coin -->
+  <circle cx="128" cy="186" r="42" fill="#F9E2AF" />
+  <circle cx="128" cy="186" r="32" fill="none" stroke="#E5B85C" stroke-width="4" />
+  <line x1="128" y1="170" x2="128" y2="202" stroke="#E5B85C" stroke-width="4.5" stroke-linecap="round" />
+
+  <!-- Symmetrical Paws -->
+  <ellipse cx="80" cy="186" rx="26" ry="22" transform="rotate(-10 80 186)" fill="#FAB387" />
+  <ellipse cx="176" cy="186" rx="26" ry="22" transform="rotate(10 176 186)" fill="#FAB387" />
+</svg>

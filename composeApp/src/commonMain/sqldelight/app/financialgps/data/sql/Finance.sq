@@ -1,0 +1,791 @@
+CREATE TABLE app_settings (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    theme_mode TEXT NOT NULL DEFAULT 'system' CHECK (theme_mode IN ('system', 'light', 'dark')),
+    payday_day INTEGER NOT NULL DEFAULT 1 CHECK (typeof(payday_day) = 'integer' AND payday_day BETWEEN 1 AND 31),
+    weekend_adjustment TEXT NOT NULL DEFAULT 'EXACT_DATE'
+        CHECK (weekend_adjustment IN ('EXACT_DATE', 'PREVIOUS_FRIDAY', 'NEXT_MONDAY')),
+    default_privacy_mask INTEGER NOT NULL DEFAULT 0 CHECK (default_privacy_mask IN (0, 1)),
+    onboarding_completed INTEGER NOT NULL DEFAULT 0 CHECK (onboarding_completed IN (0, 1)),
+    daily_reminder_enabled INTEGER NOT NULL DEFAULT 1 CHECK (daily_reminder_enabled IN (0, 1)),
+    daily_reminder_hour INTEGER NOT NULL DEFAULT 20 CHECK (daily_reminder_hour BETWEEN 0 AND 23),
+    daily_reminder_minute INTEGER NOT NULL DEFAULT 30 CHECK (daily_reminder_minute BETWEEN 0 AND 59),
+    daily_reminder_skip_if_logged INTEGER NOT NULL DEFAULT 1 CHECK (daily_reminder_skip_if_logged IN (0, 1)),
+    selected_accent_theme TEXT NOT NULL DEFAULT 'classic_periwinkle'
+);
+
+CREATE TABLE accounts (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (length(trim(name)) > 0),
+    account_group TEXT NOT NULL CHECK (account_group IN ('CASH', 'BANK', 'E_WALLET', 'SAVINGS', 'CREDIT_CARD')),
+    color_key TEXT NOT NULL,
+    icon_key TEXT NOT NULL,
+    balance INTEGER NOT NULL DEFAULT 0 CHECK (typeof(balance) = 'integer'),
+    is_excluded INTEGER NOT NULL DEFAULT 0 CHECK (is_excluded IN (0, 1)),
+    credit_limit INTEGER CHECK (credit_limit IS NULL OR (credit_limit > 0 AND typeof(credit_limit) = 'integer')),
+    statement_day INTEGER CHECK (statement_day IS NULL OR (typeof(statement_day) = 'integer' AND statement_day BETWEEN 1 AND 31)),
+    due_day INTEGER CHECK (due_day IS NULL OR (typeof(due_day) = 'integer' AND due_day BETWEEN 1 AND 31)),
+    sort_order INTEGER NOT NULL CHECK (sort_order >= 0),
+    created_at INTEGER NOT NULL,
+    reminder_enabled INTEGER NOT NULL DEFAULT 1 CHECK (reminder_enabled IN (0, 1)),
+    reminder_days_before INTEGER NOT NULL DEFAULT 3 CHECK (reminder_days_before IN (1, 3, 5, 7)),
+    wallet_card_style TEXT,
+    credit_type TEXT CHECK (credit_type IS NULL OR (account_group = 'CREDIT_CARD' AND credit_type IN ('CREDIT_CARD', 'PAY_LATER'))),
+    CHECK (
+        (account_group = 'CREDIT_CARD' AND is_excluded = 1 AND balance > -9223372036854775808)
+        OR (account_group != 'CREDIT_CARD' AND credit_limit IS NULL AND statement_day IS NULL AND due_day IS NULL)
+    )
+);
+
+CREATE TABLE categories (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(name)) > 0),
+    type TEXT NOT NULL CHECK (type IN ('EXPENSE', 'INCOME', 'SYSTEM')),
+    color_key TEXT NOT NULL,
+    icon_key TEXT NOT NULL,
+    is_system INTEGER NOT NULL DEFAULT 0 CHECK (is_system IN (0, 1)),
+    sort_order INTEGER NOT NULL CHECK (sort_order >= 0),
+    UNIQUE (type, name),
+    CHECK (type != 'SYSTEM' OR is_system = 1)
+);
+
+CREATE TABLE debt_records (
+    id TEXT NOT NULL PRIMARY KEY,
+    direction TEXT NOT NULL CHECK (direction IN ('LEND', 'BORROW')),
+    counterparty_name TEXT NOT NULL CHECK (length(trim(counterparty_name)) > 0),
+    counterparty_normalized TEXT NOT NULL,
+    principal_amount INTEGER NOT NULL CHECK (typeof(principal_amount) = 'integer' AND principal_amount > 0),
+    repaid_amount INTEGER NOT NULL DEFAULT 0 CHECK (typeof(repaid_amount) = 'integer' AND repaid_amount BETWEEN 0 AND principal_amount),
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'PARTIAL', 'SETTLED', 'WRITTEN_OFF')),
+    wallet_id TEXT NOT NULL REFERENCES accounts(id),
+    source_transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+    linked_category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+    due_date INTEGER,
+    note TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE debt_repayments (
+    id TEXT NOT NULL PRIMARY KEY,
+    debt_record_id TEXT NOT NULL REFERENCES debt_records(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+    wallet_id TEXT NOT NULL REFERENCES accounts(id),
+    transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+    note TEXT,
+    paid_at INTEGER NOT NULL
+);
+
+CREATE TABLE transactions (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL CHECK (type IN ('EXPENSE', 'INCOME', 'TRANSFER')),
+    amount INTEGER NOT NULL CHECK (amount > 0 AND typeof(amount) = 'integer'),
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    to_account_id INTEGER REFERENCES accounts(id),
+    category_id INTEGER REFERENCES categories(id),
+    note TEXT,
+    transaction_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    admin_fee INTEGER NOT NULL DEFAULT 0 CHECK (typeof(admin_fee) = 'integer' AND admin_fee >= 0 AND (type = 'TRANSFER' OR admin_fee = 0)),
+    parent_transaction_id TEXT REFERENCES transactions(id) ON DELETE CASCADE,
+    debt_record_id TEXT REFERENCES debt_records(id) ON DELETE CASCADE,
+    debt_entry_role TEXT CHECK (debt_entry_role IN ('INITIAL_LEND', 'INITIAL_BORROW', 'COLLECT_LEND', 'REPAY_BORROW', 'WRITE_OFF_EXPENSE')),
+    raw_merchant TEXT,
+    spending_tag TEXT CHECK (spending_tag IS NULL OR (type = 'EXPENSE' AND spending_tag IN ('needs', 'self_reward', 'treat_gift', 'impulse'))),
+    title TEXT,
+    CHECK (
+        (type = 'TRANSFER' AND to_account_id IS NOT NULL AND to_account_id != account_id AND category_id IS NULL)
+        OR (type IN ('EXPENSE', 'INCOME') AND to_account_id IS NULL AND category_id IS NOT NULL)
+    )
+);
+
+-- UUID identities keep existing integer references valid in restored backups.
+CREATE TABLE transaction_identities (
+    uuid TEXT NOT NULL PRIMARY KEY,
+    transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE budgets (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    category_id INTEGER NOT NULL REFERENCES categories(id),
+    budget_type TEXT NOT NULL CHECK (budget_type IN ('REPEATED', 'ONE_TIME')),
+    limit_amount INTEGER NOT NULL CHECK (limit_amount > 0 AND typeof(limit_amount) = 'integer'),
+    cycle_frequency TEXT CHECK (cycle_frequency IN ('DAILY', 'WEEKLY', 'MONTHLY', 'PAYDAY', 'CUSTOM')),
+    custom_days INTEGER CHECK (custom_days IS NULL OR (typeof(custom_days) = 'integer' AND custom_days BETWEEN 1 AND 2147483647)),
+    anchor_date TEXT,
+    rollover_enabled INTEGER NOT NULL DEFAULT 0 CHECK (rollover_enabled IN (0, 1)),
+    start_date TEXT NOT NULL,
+    end_date TEXT,
+    payday_day INTEGER CHECK (payday_day IS NULL OR (typeof(payday_day) = 'integer' AND payday_day BETWEEN 1 AND 31)),
+    weekend_adjustment TEXT CHECK (weekend_adjustment IN ('EXACT_DATE', 'PREVIOUS_FRIDAY', 'NEXT_MONDAY')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK (
+        (budget_type = 'ONE_TIME' AND cycle_frequency IS NULL AND custom_days IS NULL AND anchor_date IS NULL
+            AND rollover_enabled = 0 AND end_date IS NOT NULL AND end_date >= start_date
+            AND payday_day IS NULL AND weekend_adjustment IS NULL)
+        OR (budget_type = 'REPEATED' AND cycle_frequency IS NOT NULL AND anchor_date IS NOT NULL
+            AND anchor_date <= start_date AND end_date IS NULL
+            AND ((cycle_frequency = 'CUSTOM' AND custom_days IS NOT NULL) OR (cycle_frequency != 'CUSTOM' AND custom_days IS NULL))
+            AND ((cycle_frequency = 'PAYDAY' AND payday_day IS NOT NULL AND weekend_adjustment IS NOT NULL)
+                OR (cycle_frequency != 'PAYDAY' AND payday_day IS NULL AND weekend_adjustment IS NULL)))
+    )
+);
+
+-- Store both applied and pending terms so edits never rewrite historical cycles.
+CREATE TABLE budget_revisions (
+    budget_id INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
+    effective_on TEXT NOT NULL,
+    limit_amount INTEGER NOT NULL CHECK (limit_amount > 0 AND typeof(limit_amount) = 'integer'),
+    rollover_enabled INTEGER NOT NULL CHECK (rollover_enabled IN (0, 1)),
+    PRIMARY KEY (budget_id, effective_on)
+);
+
+CREATE TABLE transaction_templates (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    type TEXT NOT NULL CHECK (type IN ('EXPENSE', 'INCOME', 'TRANSFER')),
+    amount INTEGER CHECK (amount IS NULL OR (amount > 0 AND typeof(amount) = 'integer')),
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    to_account_id INTEGER REFERENCES accounts(id),
+    category_id INTEGER REFERENCES categories(id),
+    note TEXT,
+    sort_order INTEGER NOT NULL CHECK (sort_order >= 0),
+    admin_fee INTEGER NOT NULL DEFAULT 0 CHECK (typeof(admin_fee) = 'integer' AND admin_fee >= 0 AND (type = 'TRANSFER' OR admin_fee = 0)),
+    CHECK (
+        (type = 'TRANSFER' AND to_account_id IS NOT NULL AND to_account_id != account_id AND category_id IS NULL)
+        OR (type IN ('EXPENSE', 'INCOME') AND to_account_id IS NULL AND category_id IS NOT NULL)
+    )
+);
+
+CREATE INDEX transactions_date ON transactions(transaction_at, created_at, id);
+CREATE TABLE user_category_rules (
+    id TEXT NOT NULL PRIMARY KEY,
+    keyword TEXT NOT NULL CHECK (length(trim(keyword)) > 0),
+    normalized_keyword TEXT NOT NULL CHECK (length(trim(normalized_keyword)) > 0),
+    match_type TEXT NOT NULL DEFAULT 'CONTAINS' CHECK (match_type IN ('CONTAINS', 'STARTS_WITH', 'EXACT')),
+    category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    wallet_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    min_amount INTEGER CHECK (min_amount IS NULL OR (typeof(min_amount) = 'integer' AND min_amount >= 0)),
+    max_amount INTEGER CHECK (max_amount IS NULL OR (typeof(max_amount) = 'integer' AND max_amount >= 0)),
+    is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    priority INTEGER CHECK (priority IS NULL OR priority >= 0),
+    CHECK (min_amount IS NULL OR max_amount IS NULL OR min_amount <= max_amount)
+);
+
+CREATE TABLE learned_category_rules (
+    id TEXT NOT NULL PRIMARY KEY,
+    keyword TEXT NOT NULL CHECK (length(trim(keyword)) > 0),
+    normalized_keyword TEXT NOT NULL UNIQUE CHECK (length(trim(normalized_keyword)) > 0),
+    category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    source_type TEXT NOT NULL CHECK (source_type IN ('OCR', 'MANUAL')),
+    match_count INTEGER NOT NULL DEFAULT 1 CHECK (typeof(match_count) = 'integer' AND match_count >= 1),
+    last_matched_at INTEGER NOT NULL
+);
+
+CREATE TABLE learned_rule_candidates (
+    normalized_keyword TEXT NOT NULL,
+    category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    hit_count INTEGER NOT NULL DEFAULT 1 CHECK (typeof(hit_count) = 'integer' AND hit_count >= 1),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (normalized_keyword, category_id)
+);
+
+CREATE TABLE suppressed_learned_keywords (
+    normalized_keyword TEXT NOT NULL PRIMARY KEY,
+    suppressed_at INTEGER NOT NULL
+);
+
+CREATE INDEX user_category_rules_category ON user_category_rules(category_id);
+CREATE INDEX user_category_rules_wallet ON user_category_rules(wallet_id);
+CREATE INDEX user_category_rules_keyword ON user_category_rules(normalized_keyword, is_enabled);
+CREATE INDEX learned_category_rules_category ON learned_category_rules(category_id);
+CREATE INDEX learned_rule_candidates_category ON learned_rule_candidates(category_id);
+
+CREATE INDEX transactions_category ON transactions(category_id, transaction_at);
+CREATE INDEX transactions_source ON transactions(account_id);
+CREATE INDEX transactions_destination ON transactions(to_account_id);
+CREATE INDEX budgets_category_dates ON budgets(category_id, start_date, end_date);
+
+CREATE UNIQUE INDEX transactions_parent ON transactions(parent_transaction_id);
+CREATE INDEX transactions_debt ON transactions(debt_record_id);
+CREATE INDEX debt_source ON debt_records(source_transaction_id);
+CREATE INDEX debt_counterparty ON debt_records(counterparty_normalized);
+CREATE INDEX repayments_debt ON debt_repayments(debt_record_id);
+
+settings:
+SELECT * FROM app_settings WHERE id = 1;
+
+CREATE TABLE feature_flags (
+    key TEXT NOT NULL PRIMARY KEY,
+    is_enabled INTEGER NOT NULL CHECK (is_enabled IN (0, 1))
+);
+
+CREATE TABLE asset_preferences (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    auto_sync_gold_price INTEGER NOT NULL DEFAULT 0 CHECK (auto_sync_gold_price IN (0, 1)),
+    gold_price_base_url TEXT NOT NULL,
+    maturity_reminders INTEGER NOT NULL DEFAULT 1 CHECK (maturity_reminders IN (0, 1))
+);
+
+CREATE TABLE savings_investment_accounts (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+    module_group TEXT NOT NULL CHECK (module_group IN ('SAVINGS', 'INVESTMENT')),
+    asset_type TEXT NOT NULL CHECK (asset_type IN ('SAVINGS_POCKET', 'TIME_DEPOSIT', 'UNIT_ASSET')),
+    institution_name TEXT,
+    icon_key TEXT NOT NULL,
+    color_hex TEXT NOT NULL,
+    principal_idr INTEGER NOT NULL CHECK (typeof(principal_idr) = 'integer' AND principal_idr >= 0),
+    target_idr INTEGER CHECK (target_idr IS NULL OR (target_idr > 0 AND typeof(target_idr) = 'integer')),
+    annual_rate_percent REAL CHECK (annual_rate_percent BETWEEN 0 AND 100),
+    tax_enabled INTEGER NOT NULL CHECK (tax_enabled IN (0, 1)),
+    start_date_epoch INTEGER NOT NULL,
+    maturity_date_epoch INTEGER,
+    unit_label TEXT CHECK (unit_label IN ('gram', 'unit', 'valas')),
+    unit_quantity_micro INTEGER CHECK (unit_quantity_micro IS NULL OR (unit_quantity_micro >= 0 AND typeof(unit_quantity_micro) = 'integer')),
+    unit_price_source TEXT,
+    manual_unit_price_idr INTEGER CHECK (manual_unit_price_idr IS NULL OR (manual_unit_price_idr > 0 AND typeof(manual_unit_price_idr) = 'integer')),
+    notes TEXT,
+    is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK ((asset_type = 'SAVINGS_POCKET') = (module_group = 'SAVINGS')),
+    CHECK ((asset_type = 'TIME_DEPOSIT') = (maturity_date_epoch IS NOT NULL)),
+    CHECK (maturity_date_epoch IS NULL OR maturity_date_epoch > start_date_epoch),
+    CHECK ((asset_type = 'UNIT_ASSET') = (unit_quantity_micro IS NOT NULL AND unit_label IS NOT NULL AND unit_price_source IS NOT NULL))
+);
+
+CREATE TABLE asset_ledger_entries (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    asset_id TEXT NOT NULL REFERENCES savings_investment_accounts(id),
+    kind TEXT NOT NULL CHECK (kind IN ('OPEN', 'ADD_FUNDS', 'WITHDRAW', 'DISBURSE', 'ROLLOVER', 'BUY', 'SELL', 'REVALUE')),
+    value_delta_idr INTEGER NOT NULL CHECK (typeof(value_delta_idr) = 'integer'),
+    wallet_delta_idr INTEGER NOT NULL CHECK (typeof(wallet_delta_idr) = 'integer'),
+    wallet_transaction_id INTEGER UNIQUE REFERENCES transactions(id),
+    profit_transaction_id INTEGER UNIQUE REFERENCES transactions(id),
+    profit_affects_wallet INTEGER NOT NULL CHECK (profit_affects_wallet IN (0, 1)),
+    event_at INTEGER NOT NULL,
+    CHECK ((wallet_transaction_id IS NULL) = (wallet_delta_idr = 0))
+);
+
+CREATE INDEX asset_ledger_account_date ON asset_ledger_entries(asset_id, event_at);
+
+CREATE TABLE gold_price_cache (
+    source_key TEXT NOT NULL PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    sell_price_idr INTEGER NOT NULL CHECK (sell_price_idr > 0 AND typeof(sell_price_idr) = 'integer'),
+    buyback_price_idr INTEGER NOT NULL CHECK (buyback_price_idr > 0 AND typeof(buyback_price_idr) = 'integer'),
+    recorded_date TEXT NOT NULL,
+    fetched_at_epoch INTEGER NOT NULL
+);
+
+CREATE TABLE gold_sync_attempts (
+    source_key TEXT NOT NULL PRIMARY KEY,
+    last_request_at INTEGER NOT NULL,
+    last_auto_at INTEGER
+);
+
+CREATE TABLE dashboard_widget_prefs (
+    widget_id TEXT NOT NULL PRIMARY KEY,
+    is_enabled INTEGER NOT NULL CHECK (is_enabled IN (0, 1)),
+    sort_order INTEGER NOT NULL CHECK (sort_order >= 0)
+);
+
+CREATE TABLE dashboard_settings (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    show_hero_savings_rate INTEGER NOT NULL DEFAULT 1 CHECK (show_hero_savings_rate IN (0, 1))
+);
+
+CREATE TABLE reviewed_transactions (
+    transaction_id INTEGER NOT NULL PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE
+);
+
+seedSettings:
+INSERT INTO app_settings (id) VALUES (1);
+
+updateSettings:
+UPDATE app_settings
+SET theme_mode = ?, payday_day = ?, weekend_adjustment = ?, default_privacy_mask = ?, onboarding_completed = ?,
+    daily_reminder_enabled = ?, daily_reminder_hour = ?, daily_reminder_minute = ?, daily_reminder_skip_if_logged = ?, selected_accent_theme = ?
+WHERE id = 1;
+
+updateTheme:
+UPDATE app_settings SET theme_mode = ? WHERE id = 1;
+
+accounts:
+SELECT * FROM accounts ORDER BY sort_order, id;
+
+walletCount:
+SELECT count(*) FROM accounts;
+
+account:
+SELECT * FROM accounts WHERE id = ?;
+
+insertAccount:
+INSERT INTO accounts (name, account_group, color_key, icon_key, is_excluded, credit_limit, statement_day, due_day, sort_order, created_at, reminder_enabled, reminder_days_before, wallet_card_style, credit_type)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateAccount:
+UPDATE accounts
+SET name = ?, account_group = ?, color_key = ?, icon_key = ?, is_excluded = ?, credit_limit = ?, statement_day = ?, due_day = ?, reminder_enabled = ?, reminder_days_before = ?, wallet_card_style = ?, credit_type = ?
+WHERE id = ?;
+
+setAccountBalance:
+UPDATE accounts SET balance = ? WHERE id = ?;
+
+orderAccount:
+UPDATE accounts SET sort_order = ? WHERE id = ?;
+
+deleteAccount:
+DELETE FROM accounts WHERE id = ?;
+
+categories:
+SELECT * FROM categories ORDER BY sort_order, id;
+
+visibleCategories:
+SELECT * FROM categories WHERE type != 'SYSTEM' AND (:type IS NULL OR type = :type)
+ORDER BY sort_order, id;
+
+category:
+SELECT * FROM categories WHERE id = ?;
+
+insertCategory:
+INSERT INTO categories (id, name, type, color_key, icon_key, is_system, sort_order)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+updateCategory:
+UPDATE categories SET name = ?, type = ?, color_key = ?, icon_key = ? WHERE id = ?;
+
+orderCategory:
+UPDATE categories SET sort_order = ? WHERE id = ?;
+
+deleteCategory:
+DELETE FROM categories WHERE id = ?;
+
+categoryUsage:
+SELECT
+    (SELECT count(*) FROM transactions WHERE category_id = :id) +
+    (SELECT count(*) FROM transaction_templates WHERE category_id = :id) +
+    (SELECT count(*) FROM budgets WHERE category_id = :id) +
+    (SELECT count(*) FROM debt_records WHERE linked_category_id = CAST(:id AS TEXT)) +
+    (SELECT count(*) FROM recurring_series WHERE category_id = CAST(:id AS TEXT)) AS uses;
+
+transaction:
+SELECT * FROM transactions WHERE id = ?;
+
+transactions:
+SELECT * FROM transactions
+WHERE (:start IS NULL OR transaction_at >= :start)
+  AND (:end_exclusive IS NULL OR transaction_at < :end_exclusive)
+  AND (:wallet IS NULL OR account_id = :wallet OR to_account_id = :wallet)
+  AND (:category IS NULL OR category_id = :category)
+  AND (:kind IS NULL OR type = :kind)
+  AND (:keyword IS NULL OR instr(lower(coalesce(note, '')), lower(:keyword)) > 0)
+ORDER BY transaction_at DESC, created_at DESC, id DESC;
+
+transactionIdentities:
+SELECT * FROM transaction_identities;
+
+transactionIdForUuid:
+SELECT transaction_id FROM transaction_identities WHERE uuid = ?;
+
+ruleTransactionCandidates:
+SELECT t.* FROM transactions t JOIN categories c ON c.id = t.category_id
+WHERE t.type = :kind AND c.is_system = 0 AND t.parent_transaction_id IS NULL
+  AND t.debt_record_id IS NULL
+  AND (:wallet IS NULL OR t.account_id = :wallet)
+  AND (:minimum IS NULL OR t.amount >= :minimum)
+  AND (:maximum IS NULL OR t.amount <= :maximum)
+  AND NOT EXISTS (SELECT 1 FROM debt_records d WHERE d.source_transaction_id = CAST(t.id AS TEXT))
+  AND NOT EXISTS (SELECT 1 FROM asset_ledger_entries a WHERE a.wallet_transaction_id = t.id OR a.profit_transaction_id = t.id)
+ORDER BY t.transaction_at DESC, t.created_at DESC, t.id DESC;
+
+recentWallet:
+SELECT account_id FROM transactions
+WHERE (:category IS NULL OR category_id = :category)
+  AND (category_id IS NULL OR category_id IN (SELECT id FROM categories WHERE type != 'SYSTEM'))
+ORDER BY created_at DESC, id DESC LIMIT 1;
+
+insertTransaction:
+INSERT INTO transactions (type, amount, account_id, to_account_id, category_id, note, transaction_at, created_at, updated_at, admin_fee, parent_transaction_id, debt_record_id, debt_entry_role, raw_merchant, spending_tag, title)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTransaction:
+UPDATE transactions
+SET type = ?, amount = ?, account_id = ?, to_account_id = ?, category_id = ?, note = ?, transaction_at = ?, updated_at = ?, admin_fee = ?, raw_merchant = ?, spending_tag = ?, title = ?
+WHERE id = ?;
+
+deleteTransaction:
+DELETE FROM transactions WHERE id = ?;
+
+setTransactionCategory:
+UPDATE transactions SET category_id = ?, updated_at = ? WHERE id = ?;
+
+reassignTransactions:
+UPDATE transactions SET category_id = ?, updated_at = ? WHERE category_id = ?;
+
+budgets:
+SELECT * FROM budgets ORDER BY created_at, id;
+
+budget:
+SELECT * FROM budgets WHERE id = ?;
+
+budgetCount:
+SELECT count(*) FROM budgets WHERE category_id = ?;
+
+insertBudget:
+INSERT INTO budgets (
+    category_id, budget_type, limit_amount, cycle_frequency, custom_days, anchor_date, rollover_enabled,
+    start_date, end_date, payday_day, weekend_adjustment, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateBudgetTerms:
+UPDATE budgets SET limit_amount = ?, rollover_enabled = ?, updated_at = ? WHERE id = ?;
+
+budgetRevisions:
+SELECT * FROM budget_revisions WHERE budget_id = ? ORDER BY effective_on;
+
+deleteRevisionsFrom:
+DELETE FROM budget_revisions WHERE budget_id = ? AND effective_on >= ?;
+
+deleteBudgetRevision:
+DELETE FROM budget_revisions WHERE budget_id = ? AND effective_on = ?;
+
+updateBudgetPayday:
+UPDATE budgets SET payday_day = ?, weekend_adjustment = ? WHERE id = ?;
+
+deleteAllBudgetRevisions:
+DELETE FROM budget_revisions WHERE budget_id = ?;
+
+insertRevision:
+INSERT INTO budget_revisions (budget_id, effective_on, limit_amount, rollover_enabled) VALUES (?, ?, ?, ?);
+
+deleteBudget:
+DELETE FROM budgets WHERE id = ?;
+
+deleteCategoryBudgets:
+DELETE FROM budgets WHERE category_id = ?;
+
+reassignBudgets:
+UPDATE budgets SET category_id = ?, updated_at = ? WHERE category_id = ?;
+
+templates:
+SELECT * FROM transaction_templates ORDER BY sort_order, id;
+
+template:
+SELECT * FROM transaction_templates WHERE id = ?;
+
+insertTemplate:
+INSERT INTO transaction_templates (name, type, amount, account_id, to_account_id, category_id, note, sort_order, admin_fee)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTemplate:
+UPDATE transaction_templates SET name = ?, type = ?, amount = ?, account_id = ?, to_account_id = ?, category_id = ?, note = ?, admin_fee = ?
+WHERE id = ?;
+
+deleteTemplate:
+DELETE FROM transaction_templates WHERE id = ?;
+
+orderTemplate:
+UPDATE transaction_templates SET sort_order = ? WHERE id = ?;
+
+reassignTemplates:
+UPDATE transaction_templates SET category_id = ? WHERE category_id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+
+feeForTransfer:
+SELECT * FROM transactions WHERE parent_transaction_id = ?;
+
+allDebts:
+SELECT * FROM debt_records ORDER BY created_at DESC, id;
+
+debtsFromTransaction:
+SELECT * FROM debt_records WHERE source_transaction_id = ?;
+
+debt:
+SELECT * FROM debt_records WHERE id = ?;
+
+insertDebt:
+INSERT INTO debt_records (id, direction, counterparty_name, counterparty_normalized, principal_amount, wallet_id, linked_category_id, due_date, note, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+setDebtSource:
+UPDATE debt_records SET source_transaction_id = ? WHERE id = ?;
+
+updateDebtStatus:
+UPDATE debt_records SET repaid_amount = ?, status = ?, updated_at = ? WHERE id = ?;
+
+reassignDebtCategories:
+UPDATE debt_records SET linked_category_id = ? WHERE linked_category_id = ?;
+
+deleteDebt:
+DELETE FROM debt_records WHERE id = ?;
+
+debtTransactions:
+SELECT * FROM transactions WHERE debt_record_id = ?;
+
+allRepayments:
+SELECT * FROM debt_repayments ORDER BY paid_at DESC, id;
+
+insertRepayment:
+INSERT INTO debt_repayments (id, debt_record_id, amount, wallet_id, transaction_id, note, paid_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+allUserCategoryRules:
+SELECT * FROM user_category_rules ORDER BY created_at DESC, id;
+
+userCategoryRule:
+SELECT * FROM user_category_rules WHERE id = ?;
+
+enabledCategoryRules:
+SELECT * FROM user_category_rules WHERE is_enabled = 1;
+
+insertUserCategoryRule:
+INSERT INTO user_category_rules (id, keyword, normalized_keyword, match_type, category_id, wallet_id, min_amount, max_amount, is_enabled, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateUserCategoryRule:
+UPDATE user_category_rules
+SET keyword = ?, normalized_keyword = ?, match_type = ?, category_id = ?, wallet_id = ?, min_amount = ?, max_amount = ?, is_enabled = ?, updated_at = ?
+WHERE id = ?;
+
+toggleUserCategoryRule:
+UPDATE user_category_rules SET is_enabled = ?, updated_at = ? WHERE id = ?;
+
+prioritizeUserCategoryRule:
+UPDATE user_category_rules SET priority = ?, updated_at = ? WHERE id = ?;
+
+deleteUserCategoryRule:
+DELETE FROM user_category_rules WHERE id = ?;
+
+allLearnedCategoryRules:
+SELECT * FROM learned_category_rules ORDER BY last_matched_at DESC, normalized_keyword;
+
+learnedCategoryRule:
+SELECT * FROM learned_category_rules WHERE normalized_keyword = ?;
+
+saveLearnedCategoryRule:
+INSERT OR REPLACE INTO learned_category_rules (id, keyword, normalized_keyword, category_id, source_type, match_count, last_matched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+deleteLearnedCategoryRule:
+DELETE FROM learned_category_rules WHERE normalized_keyword = ?;
+
+learnedCandidateHits:
+SELECT hit_count FROM learned_rule_candidates WHERE normalized_keyword = ? AND category_id = ?;
+
+saveLearnedCandidate:
+INSERT OR REPLACE INTO learned_rule_candidates (normalized_keyword, category_id, hit_count, updated_at)
+VALUES (?, ?, ?, ?);
+
+deleteLearnedCandidates:
+DELETE FROM learned_rule_candidates WHERE normalized_keyword = ?;
+
+allSuppressedKeywords:
+SELECT normalized_keyword FROM suppressed_learned_keywords;
+
+suppressedAt:
+SELECT suppressed_at FROM suppressed_learned_keywords WHERE normalized_keyword = ?;
+
+suppressKeyword:
+INSERT INTO suppressed_learned_keywords (normalized_keyword, suppressed_at) VALUES (?, ?);
+
+unsuppressKeyword:
+DELETE FROM suppressed_learned_keywords WHERE normalized_keyword = ? AND suppressed_at = ?;
+
+featureFlags:
+SELECT * FROM feature_flags;
+
+putFeatureFlag:
+INSERT OR REPLACE INTO feature_flags(key, is_enabled) VALUES (?, ?);
+
+assetPreferences:
+SELECT * FROM asset_preferences WHERE id = 1;
+
+putAssetPreferences:
+INSERT OR REPLACE INTO asset_preferences(id, auto_sync_gold_price, gold_price_base_url, maturity_reminders) VALUES (1, ?, ?, ?);
+
+assets:
+SELECT * FROM savings_investment_accounts ORDER BY created_at, id;
+
+asset:
+SELECT * FROM savings_investment_accounts WHERE id = ?;
+
+insertAsset:
+INSERT INTO savings_investment_accounts(
+    id, name, module_group, asset_type, institution_name, icon_key, color_hex, principal_idr, target_idr,
+    annual_rate_percent, tax_enabled, start_date_epoch, maturity_date_epoch, unit_label, unit_quantity_micro,
+    unit_price_source, manual_unit_price_idr, notes, is_active, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?);
+
+updateAssetDetails:
+UPDATE savings_investment_accounts SET name = ?, institution_name = ?, icon_key = ?, color_hex = ?, target_idr = ?,
+    annual_rate_percent = ?, tax_enabled = ?, start_date_epoch = ?, maturity_date_epoch = ?, unit_label = ?,
+    unit_price_source = ?, manual_unit_price_idr = ?, notes = ?, updated_at = ? WHERE id = ?;
+
+updateAssetPosition:
+UPDATE savings_investment_accounts SET principal_idr = ?, unit_quantity_micro = ?, is_active = ?,
+    start_date_epoch = ?, maturity_date_epoch = ?, updated_at = ? WHERE id = ?;
+
+assetEvents:
+SELECT e.*, a.module_group FROM asset_ledger_entries e
+JOIN savings_investment_accounts a ON a.id = e.asset_id ORDER BY e.event_at, e.id;
+
+assetLink:
+SELECT asset_id FROM asset_ledger_entries WHERE wallet_transaction_id = :tx OR profit_transaction_id = :tx;
+
+insertAssetEvent:
+INSERT INTO asset_ledger_entries (asset_id, kind, value_delta_idr, wallet_delta_idr, wallet_transaction_id,
+    profit_transaction_id, profit_affects_wallet, event_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+goldPrices:
+SELECT * FROM gold_price_cache;
+
+putGoldPrice:
+INSERT OR REPLACE INTO gold_price_cache(source_key, display_name, sell_price_idr, buyback_price_idr, recorded_date, fetched_at_epoch)
+VALUES (?, ?, ?, ?, ?, ?);
+
+goldAttempt:
+SELECT * FROM gold_sync_attempts WHERE source_key = ?;
+
+putGoldAttempt:
+INSERT OR REPLACE INTO gold_sync_attempts(source_key, last_request_at, last_auto_at) VALUES (?, ?, ?);
+
+
+
+dashboardWidgetPrefs:
+SELECT * FROM dashboard_widget_prefs ORDER BY sort_order, widget_id;
+
+putDashboardWidgetPref:
+INSERT OR REPLACE INTO dashboard_widget_prefs(widget_id, is_enabled, sort_order) VALUES (?, ?, ?);
+
+clearDashboardWidgetPrefs:
+DELETE FROM dashboard_widget_prefs;
+
+showHeroSavingsRate:
+SELECT show_hero_savings_rate FROM dashboard_settings WHERE id = 1;
+
+setHeroSavingsRate:
+INSERT OR REPLACE INTO dashboard_settings(id, show_hero_savings_rate) VALUES (1, ?);
+
+clearDashboardSettings:
+DELETE FROM dashboard_settings;
+
+reviewedTransactionIds:
+SELECT transaction_id FROM reviewed_transactions;
+
+markCategoryReviewed:
+INSERT OR IGNORE INTO reviewed_transactions(transaction_id) VALUES (?);
+
+clearCategoryReview:
+DELETE FROM reviewed_transactions WHERE transaction_id = ?;
+
+CREATE TABLE recurring_series (
+    id TEXT NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    matched_raw_name TEXT,
+    type TEXT NOT NULL CHECK (type IN ('EXPENSE', 'INCOME', 'TRANSFER')),
+    execution_mode TEXT NOT NULL DEFAULT 'MANUAL_CONFIRM' CHECK (execution_mode IN ('MANUAL_CONFIRM', 'AUTO_RECORD')),
+    amount_idr INTEGER NOT NULL CHECK (typeof(amount_idr) = 'integer' AND amount_idr > 0),
+    is_variable_amount INTEGER NOT NULL DEFAULT 0 CHECK (is_variable_amount IN (0, 1)),
+    amount_min_idr INTEGER CHECK (amount_min_idr IS NULL OR amount_min_idr > 0),
+    amount_max_idr INTEGER CHECK (amount_max_idr IS NULL OR amount_max_idr >= coalesce(amount_min_idr, 1)),
+    wallet_id TEXT NOT NULL REFERENCES accounts(id),
+    destination_wallet_id TEXT REFERENCES accounts(id),
+    category_id TEXT REFERENCES categories(id),
+    cadence TEXT NOT NULL CHECK (cadence IN ('WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY')),
+    day_of_month INTEGER CHECK (day_of_month IS NULL OR day_of_month BETWEEN 1 AND 31),
+    day_of_week INTEGER CHECK (day_of_week IS NULL OR day_of_week BETWEEN 1 AND 7),
+    weekend_adjustment TEXT NOT NULL DEFAULT 'NONE' CHECK (weekend_adjustment IN ('NONE', 'PREVIOUS_FRIDAY', 'NEXT_MONDAY')),
+    next_nominal_date_epoch INTEGER NOT NULL,
+    next_due_date_epoch INTEGER NOT NULL,
+    last_paid_date_epoch INTEGER,
+    end_date_epoch INTEGER,
+    status TEXT NOT NULL CHECK (status IN ('SUGGESTED', 'ACTIVE', 'PAUSED', 'INACTIVE')),
+    source TEXT NOT NULL CHECK (source IN ('AUTO_DETECTED', 'MANUAL')),
+    reminder_days_before INTEGER NOT NULL DEFAULT 1 CHECK (reminder_days_before BETWEEN -1 AND 30),
+    notes TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK ((type = 'TRANSFER' AND destination_wallet_id IS NOT NULL AND destination_wallet_id != wallet_id AND category_id IS NULL)
+        OR (type IN ('EXPENSE', 'INCOME') AND destination_wallet_id IS NULL AND category_id IS NOT NULL)),
+    CHECK ((cadence IN ('WEEKLY', 'BIWEEKLY') AND day_of_week IS NOT NULL AND day_of_month IS NULL)
+        OR (cadence IN ('MONTHLY', 'QUARTERLY', 'YEARLY') AND day_of_month IS NOT NULL AND day_of_week IS NULL))
+);
+
+CREATE TABLE recurring_occurrences (
+    id TEXT NOT NULL PRIMARY KEY,
+    series_id TEXT NOT NULL REFERENCES recurring_series(id) ON DELETE CASCADE,
+    scheduled_date_epoch INTEGER NOT NULL,
+    expected_amount_idr INTEGER NOT NULL CHECK (typeof(expected_amount_idr) = 'integer' AND expected_amount_idr > 0),
+    actual_amount_idr INTEGER CHECK (actual_amount_idr IS NULL OR (typeof(actual_amount_idr) = 'integer' AND actual_amount_idr > 0)),
+    status TEXT NOT NULL CHECK (status IN ('UPCOMING', 'DUE_TODAY', 'OVERDUE', 'PAID', 'SKIPPED', 'MISSED')),
+    linked_transaction_id TEXT UNIQUE REFERENCES transactions(id) ON DELETE SET NULL,
+    resolved_at_epoch INTEGER,
+    auto_recorded INTEGER NOT NULL DEFAULT 0 CHECK (auto_recorded IN (0, 1)),
+    UNIQUE (series_id, scheduled_date_epoch),
+    CHECK (status != 'PAID' OR actual_amount_idr IS NOT NULL)
+);
+
+CREATE INDEX recurring_status_due ON recurring_series(status, next_due_date_epoch);
+CREATE INDEX occurrence_status_date ON recurring_occurrences(status, scheduled_date_epoch);
+
+recurringSeries:
+SELECT * FROM recurring_series ORDER BY next_due_date_epoch, id;
+
+recurringSeriesById:
+SELECT * FROM recurring_series WHERE id = ?;
+
+deleteRecurringSeries:
+DELETE FROM recurring_series WHERE id = ?;
+
+recurringOccurrences:
+SELECT * FROM recurring_occurrences ORDER BY scheduled_date_epoch, id;
+
+recurringForSeries:
+SELECT * FROM recurring_occurrences WHERE series_id = ? ORDER BY scheduled_date_epoch;
+
+recurringOccurrenceById:
+SELECT * FROM recurring_occurrences WHERE id = ?;
+
+saveRecurringSeries:
+INSERT INTO recurring_series (
+    id, title, matched_raw_name, type, execution_mode, amount_idr, is_variable_amount,
+    amount_min_idr, amount_max_idr, wallet_id, destination_wallet_id, category_id, cadence,
+    day_of_month, day_of_week, weekend_adjustment, next_nominal_date_epoch, next_due_date_epoch,
+    last_paid_date_epoch, end_date_epoch, status, source, reminder_days_before, notes, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateRecurringSeries:
+UPDATE recurring_series SET title = ?, matched_raw_name = ?, type = ?, execution_mode = ?, amount_idr = ?,
+    is_variable_amount = ?, amount_min_idr = ?, amount_max_idr = ?, wallet_id = ?, destination_wallet_id = ?,
+    category_id = ?, cadence = ?, day_of_month = ?, day_of_week = ?, weekend_adjustment = ?,
+    next_nominal_date_epoch = ?, next_due_date_epoch = ?, last_paid_date_epoch = ?, end_date_epoch = ?,
+    status = ?, source = ?, reminder_days_before = ?, notes = ?, updated_at = ?
+WHERE id = ?;
+
+saveRecurringOccurrence:
+INSERT INTO recurring_occurrences (
+    id, series_id, scheduled_date_epoch, expected_amount_idr, actual_amount_idr, status,
+    linked_transaction_id, resolved_at_epoch, auto_recorded
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateRecurringOccurrence:
+UPDATE recurring_occurrences SET expected_amount_idr = ?, actual_amount_idr = ?, status = ?,
+    linked_transaction_id = ?, resolved_at_epoch = ?, auto_recorded = ?
+WHERE id = ?;
+
+removeRecurringProjections:
+DELETE FROM recurring_occurrences WHERE series_id = ? AND status = 'UPCOMING';
+
+removeRecurringAfterEnd:
+DELETE FROM recurring_occurrences WHERE series_id = ? AND scheduled_date_epoch > ? AND status = 'UPCOMING';
+
+reassignRecurringCategory:
+UPDATE recurring_series SET category_id = ? WHERE category_id = ?;

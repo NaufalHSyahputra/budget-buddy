@@ -1,0 +1,49 @@
+CREATE TABLE recurring_series (
+    id TEXT NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    matched_raw_name TEXT,
+    type TEXT NOT NULL CHECK (type IN ('EXPENSE', 'INCOME', 'TRANSFER')),
+    execution_mode TEXT NOT NULL DEFAULT 'MANUAL_CONFIRM' CHECK (execution_mode IN ('MANUAL_CONFIRM', 'AUTO_RECORD')),
+    amount_idr INTEGER NOT NULL CHECK (typeof(amount_idr) = 'integer' AND amount_idr > 0),
+    is_variable_amount INTEGER NOT NULL DEFAULT 0 CHECK (is_variable_amount IN (0, 1)),
+    amount_min_idr INTEGER CHECK (amount_min_idr IS NULL OR amount_min_idr > 0),
+    amount_max_idr INTEGER CHECK (amount_max_idr IS NULL OR amount_max_idr >= coalesce(amount_min_idr, 1)),
+    wallet_id TEXT NOT NULL REFERENCES accounts(id),
+    destination_wallet_id TEXT REFERENCES accounts(id),
+    category_id TEXT REFERENCES categories(id),
+    cadence TEXT NOT NULL CHECK (cadence IN ('WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY')),
+    day_of_month INTEGER CHECK (day_of_month IS NULL OR day_of_month BETWEEN 1 AND 31),
+    day_of_week INTEGER CHECK (day_of_week IS NULL OR day_of_week BETWEEN 1 AND 7),
+    weekend_adjustment TEXT NOT NULL DEFAULT 'NONE' CHECK (weekend_adjustment IN ('NONE', 'PREVIOUS_FRIDAY', 'NEXT_MONDAY')),
+    next_nominal_date_epoch INTEGER NOT NULL,
+    next_due_date_epoch INTEGER NOT NULL,
+    last_paid_date_epoch INTEGER,
+    end_date_epoch INTEGER,
+    status TEXT NOT NULL CHECK (status IN ('SUGGESTED', 'ACTIVE', 'PAUSED', 'INACTIVE')),
+    source TEXT NOT NULL CHECK (source IN ('AUTO_DETECTED', 'MANUAL')),
+    reminder_days_before INTEGER NOT NULL DEFAULT 1 CHECK (reminder_days_before BETWEEN -1 AND 30),
+    notes TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK ((type = 'TRANSFER' AND destination_wallet_id IS NOT NULL AND destination_wallet_id != wallet_id AND category_id IS NULL)
+        OR (type IN ('EXPENSE', 'INCOME') AND destination_wallet_id IS NULL AND category_id IS NOT NULL)),
+    CHECK ((cadence IN ('WEEKLY', 'BIWEEKLY') AND day_of_week IS NOT NULL AND day_of_month IS NULL)
+        OR (cadence IN ('MONTHLY', 'QUARTERLY', 'YEARLY') AND day_of_month IS NOT NULL AND day_of_week IS NULL))
+);
+
+CREATE TABLE recurring_occurrences (
+    id TEXT NOT NULL PRIMARY KEY,
+    series_id TEXT NOT NULL REFERENCES recurring_series(id) ON DELETE CASCADE,
+    scheduled_date_epoch INTEGER NOT NULL,
+    expected_amount_idr INTEGER NOT NULL CHECK (typeof(expected_amount_idr) = 'integer' AND expected_amount_idr > 0),
+    actual_amount_idr INTEGER CHECK (actual_amount_idr IS NULL OR (typeof(actual_amount_idr) = 'integer' AND actual_amount_idr > 0)),
+    status TEXT NOT NULL CHECK (status IN ('UPCOMING', 'DUE_TODAY', 'OVERDUE', 'PAID', 'SKIPPED', 'MISSED')),
+    linked_transaction_id TEXT UNIQUE REFERENCES transactions(id) ON DELETE SET NULL,
+    resolved_at_epoch INTEGER,
+    auto_recorded INTEGER NOT NULL DEFAULT 0 CHECK (auto_recorded IN (0, 1)),
+    UNIQUE (series_id, scheduled_date_epoch),
+    CHECK (status != 'PAID' OR actual_amount_idr IS NOT NULL)
+);
+
+CREATE INDEX recurring_status_due ON recurring_series(status, next_due_date_epoch);
+CREATE INDEX occurrence_status_date ON recurring_occurrences(status, scheduled_date_epoch);

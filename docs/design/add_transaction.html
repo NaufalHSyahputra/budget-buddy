@@ -1,0 +1,402 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BudgetBuddy — New Transaction (Step 1 of 2)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-accent': '#7287FD',
+        'primary': '#4F63D8',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#DEE0FF',
+        'on-primary-container': '#2038AE',
+        'surface': '#EFF1F5',
+        'on-surface': '#4C4F69',
+        'surface-container': '#FFFFFF',
+        'surface-container-low': '#F6F7FA',
+        'surface-container-high': '#E6E9EF',
+        'on-surface-variant': '#6C6F85',
+        'outline': '#DCE0E8',
+        'outline-variant': '#E6E9EF',
+        'success': '#40A02B',
+        'on-success': '#262626',
+        'success-container': '#E6F4E3',
+        'on-success-container': '#1E5C11',
+        'warning': '#DF8E1D',
+        'on-warning': '#373737',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#653E00',
+        'error': '#D20F39',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#93000A',
+        'transfer': '#1E66F5',
+        'on-transfer': '#FFFFFF',
+        'transfer-container': '#E8F0FE',
+        'on-transfer-container': '#1446A0',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[844px] w-full max-w-[390px] mx-auto bg-surface-container-high flex flex-col relative overflow-hidden">
+
+    <!-- Dimmed BudgetBuddy Home Dashboard Backdrop (Top ~23%) -->
+    <div class="h-[192px] px-lg pt-lg flex flex-col gap-md bg-surface select-none pointer-events-none relative" aria-hidden="true">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-sm">
+          <div class="w-8 h-8 rounded-md bg-surface-container border border-outline text-primary flex items-center justify-center">
+            <img class="w-7 h-7" alt="" src="../../composeApp/src/commonMain/composeResources/drawable/budgetbuddy-icon-transparent.svg">
+          </div>
+          <span class="font-headline text-title-md text-on-surface">BudgetBuddy</span>
+        </div>
+        <span class="px-sm py-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tabular-nums">25 Nov – 24 Dec</span>
+      </div>
+      <div class="w-full bg-gradient-to-br from-primary-container to-surface-container border border-outline rounded-lg p-lg flex items-center justify-between">
+        <div class="flex flex-col gap-xs">
+          <span class="font-label text-label-sm text-on-primary-container">Total Liquid Balance</span>
+          <span class="font-display text-headline-lg text-on-surface tabular-nums">Rp 14.850.000</span>
+        </div>
+        <span class="w-9 h-9 rounded-full bg-surface-container border border-outline text-on-primary-container flex items-center justify-center">
+          <i class="ph ph-eye text-[16px]"></i>
+        </span>
+      </div>
+      <div class="absolute inset-0 bg-on-surface/15"></div>
+    </div>
+
+    <!-- Shared Rounded-Top Bottom Sheet Frame -->
+    <div class="flex-1 bg-surface rounded-t-xl border-t border-outline px-lg pt-sm pb-lg flex flex-col justify-between gap-md relative z-10 -mt-md">
+
+      <!-- Top Sheet Content -->
+      <div class="flex flex-col gap-md">
+        <!-- Centered Drag Handle -->
+        <div class="flex justify-center pt-xs" aria-hidden="true">
+          <div class="w-10 h-1 rounded-full bg-outline"></div>
+        </div>
+
+        <!-- 1. Header -->
+        <header class="flex items-center justify-between gap-md">
+          <button data-component-id="button-icon-nav" data-component-type="button" data-component-variant="icon" type="button" aria-label="Close new transaction" class="inline-flex items-center justify-center w-[40px] h-[40px] rounded-full bg-surface-container border border-outline text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent shrink-0">
+            <i class="ph ph-x text-[18px]" aria-hidden="true"></i>
+          </button>
+
+          <h1 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">New Transaction</h1>
+
+          <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center px-sm py-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tabular-nums shrink-0">
+            <span data-design-text-token="label-sm">Step 1 of 2</span>
+          </span>
+        </header>
+
+        <!-- 2. Type Switcher -->
+        <div role="tablist" aria-label="Transaction type" class="grid grid-cols-3 gap-xs p-xs bg-surface-container border border-outline rounded-full">
+          <button type="button" role="tab" aria-selected="true" data-type="expense" class="type-tab min-h-[36px] px-sm rounded-full bg-error-container text-on-error-container font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+            <span data-design-text-token="label-md">Expense</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" data-type="income" class="type-tab min-h-[36px] px-sm rounded-full text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+            <span data-design-text-token="label-md">Income</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" data-type="transfer" class="type-tab min-h-[36px] px-sm rounded-full text-on-surface-variant hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+            <span data-design-text-token="label-md">Transfer</span>
+          </button>
+        </div>
+
+        <!-- 3. Pinned Templates -->
+        <section aria-label="Pinned Templates" class="-mx-lg px-lg overflow-x-auto no-scrollbar">
+          <div class="flex items-center gap-sm w-max">
+            <button type="button" data-template-amount="35000" class="template-chip inline-flex items-center gap-xs min-h-[32px] px-md py-xs rounded-full bg-surface-container border border-outline text-on-surface font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change hover:border-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+              <i class="ph ph-push-pin text-[14px] text-on-surface-variant" aria-hidden="true"></i>
+              <span data-design-text-token="label-sm">Makan Siang · Rp 35k</span>
+            </button>
+
+            <button type="button" data-template-amount="5000" class="template-chip inline-flex items-center gap-xs min-h-[32px] px-md py-xs rounded-full bg-surface-container border border-outline text-on-surface font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change hover:border-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+              <i class="ph ph-lightning text-[14px] text-on-surface-variant" aria-hidden="true"></i>
+              <span data-design-text-token="label-sm">Parkir Motor · Rp 5k</span>
+            </button>
+
+            <button type="button" data-template-amount="25000" class="template-chip inline-flex items-center gap-xs min-h-[32px] px-md py-xs rounded-full bg-surface-container border border-outline text-on-surface font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change hover:border-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+              <i class="ph ph-lightning text-[14px] text-on-surface-variant" aria-hidden="true"></i>
+              <span data-design-text-token="label-sm">Kopi Pagi · Rp 25k</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 4. Normal-Sized Amount Input Card (56px height, 14px radius) -->
+        <div class="w-full min-h-[56px] bg-surface-container border border-outline rounded-md px-lg py-sm flex items-center justify-between gap-md">
+          <div class="flex flex-col min-w-0">
+            <div class="flex items-baseline gap-sm">
+              <span class="font-label text-label-lg text-on-surface-variant" data-design-text-token="label-lg">Rp</span>
+              <span id="amount-display" class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">45.000</span>
+            </div>
+            <span id="calc-expression" class="hidden font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">25.000 + 20.000</span>
+          </div>
+
+          <button id="calc-toggle" type="button" aria-pressed="false" class="inline-flex items-center gap-xs min-h-[32px] px-md py-xs rounded-full bg-surface-container-low border border-outline text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change hover:border-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent shrink-0">
+            <i class="ph ph-calculator text-[15px]" aria-hidden="true"></i>
+            <span data-design-text-token="label-sm">Calc</span>
+          </button>
+        </div>
+
+        <!-- 5. Wallet Selector Row (48px height, 14px radius) -->
+        <button id="wallet-pill" type="button" class="w-full min-h-[48px] bg-surface-container border border-outline rounded-md px-lg py-sm flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:border-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+          <div class="flex items-center gap-md min-w-0">
+            <i class="ph ph-wallet text-[18px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+            <span id="wallet-label" class="font-label text-label-lg text-on-surface tabular-nums truncate" data-design-text-token="label-lg">GoPay · Rp 1.350.000</span>
+          </div>
+          <i class="ph ph-caret-down text-[16px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <!-- Bottom Keypad + Locked CTA -->
+      <div class="flex flex-col gap-md">
+        <!-- 6. Compact 3x4 IDR Numeric Keypad -->
+        <div id="keypad-grid" role="group" aria-label="Numeric keypad" class="bg-surface-container border border-outline rounded-lg p-xs grid grid-cols-3 gap-xs">
+          <button type="button" data-key="1" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">1</button>
+          <button type="button" data-key="2" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">2</button>
+          <button type="button" data-key="3" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">3</button>
+          <button type="button" data-op="/" class="calc-op hidden min-h-[44px] rounded-sm bg-surface-container-low font-title text-title-md text-primary hover:bg-primary-container transition-colors duration-state-change ease-state-change">÷</button>
+
+          <button type="button" data-key="4" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">4</button>
+          <button type="button" data-key="5" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">5</button>
+          <button type="button" data-key="6" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">6</button>
+          <button type="button" data-op="*" class="calc-op hidden min-h-[44px] rounded-sm bg-surface-container-low font-title text-title-md text-primary hover:bg-primary-container transition-colors duration-state-change ease-state-change">×</button>
+
+          <button type="button" data-key="7" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">7</button>
+          <button type="button" data-key="8" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">8</button>
+          <button type="button" data-key="9" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">9</button>
+          <button type="button" data-op="-" class="calc-op hidden min-h-[44px] rounded-sm bg-surface-container-low font-title text-title-md text-primary hover:bg-primary-container transition-colors duration-state-change ease-state-change">−</button>
+
+          <button type="button" data-key="000" class="keypad-btn min-h-[44px] rounded-sm font-label text-label-lg text-on-surface-variant hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">000</button>
+          <button type="button" data-key="0" class="keypad-btn min-h-[44px] rounded-sm font-title text-title-md text-on-surface hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change tabular-nums">0</button>
+          <button type="button" data-key="back" aria-label="Backspace" class="keypad-btn min-h-[44px] rounded-sm flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low active:bg-surface-container-high transition-colors duration-state-change ease-state-change">
+            <i class="ph ph-backspace text-[18px]" aria-hidden="true"></i>
+          </button>
+          <button type="button" data-op="+" class="calc-op hidden min-h-[44px] rounded-sm bg-surface-container-low font-title text-title-md text-primary hover:bg-primary-container transition-colors duration-state-change ease-state-change">+</button>
+
+          <button type="button" id="calc-equals" class="calc-op hidden col-span-4 min-h-[40px] rounded-sm bg-primary-container font-label text-label-lg text-on-primary-container hover:opacity-90 transition-opacity duration-state-change ease-state-change">=</button>
+        </div>
+
+        <!-- 7. Locked Bottom CTA -->
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center min-h-[48px] px-xl py-sm rounded-md bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:opacity-90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+          <span data-design-text-token="label-lg">Next</span>
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      let currentInput = '45000';
+      let pendingValue = null;
+      let pendingOp = null;
+      let calcMode = false;
+
+      const amountDisplay = document.getElementById('amount-display');
+      const calcExpression = document.getElementById('calc-expression');
+      const calcToggle = document.getElementById('calc-toggle');
+      const keypadGrid = document.getElementById('keypad-grid');
+      const calcOps = document.querySelectorAll('.calc-op');
+      const calcEquals = document.getElementById('calc-equals');
+      const typeTabs = document.querySelectorAll('.type-tab');
+      const templateChips = document.querySelectorAll('.template-chip');
+      const keypadBtns = document.querySelectorAll('.keypad-btn');
+      const walletPill = document.getElementById('wallet-pill');
+      const walletLabel = document.getElementById('wallet-label');
+
+      const wallets = [
+        'GoPay · Rp 1.350.000',
+        'BCA · Rp 8.500.000',
+        'Cash · Rp 500.000'
+      ];
+      let walletIndex = 0;
+      const opSymbols = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+
+      function formatIDR(digits) {
+        const clean = String(digits).replace(/^0+/, '') || '0';
+        return clean.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      }
+
+      function renderAmount() {
+        amountDisplay.textContent = formatIDR(currentInput);
+        if (calcMode && pendingValue !== null && pendingOp) {
+          calcExpression.textContent = formatIDR(pendingValue) + ' ' + opSymbols[pendingOp] + ' ' + formatIDR(currentInput);
+        } else if (calcMode) {
+          calcExpression.textContent = '25.000 + 20.000';
+        }
+      }
+
+      function evaluatePending() {
+        if (pendingValue === null || !pendingOp) return;
+        const a = Number(pendingValue);
+        const b = Number(currentInput || '0');
+        let res = a;
+        if (pendingOp === '+') res = a + b;
+        else if (pendingOp === '-') res = Math.max(0, a - b);
+        else if (pendingOp === '*') res = a * b;
+        else if (pendingOp === '/') res = b > 0 ? Math.round(a / b) : a;
+        currentInput = String(Math.round(res));
+        pendingValue = null;
+        pendingOp = null;
+        renderAmount();
+      }
+
+      if (calcToggle) {
+        calcToggle.addEventListener('click', function () {
+          calcMode = !calcMode;
+          calcToggle.setAttribute('aria-pressed', String(calcMode));
+          if (calcMode) {
+            calcToggle.className = 'inline-flex items-center gap-xs min-h-[32px] px-md py-xs rounded-full bg-primary-container border border-brand-accent text-on-primary-container font-label text-label-sm transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent shrink-0';
+            keypadGrid.classList.remove('grid-cols-3');
+            keypadGrid.classList.add('grid-cols-4');
+            calcOps.forEach(function (el) { el.classList.remove('hidden'); });
+            calcExpression.classList.remove('hidden');
+          } else {
+            calcToggle.className = 'inline-flex items-center gap-xs min-h-[32px] px-md py-xs rounded-full bg-surface-container-low border border-outline text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change hover:border-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent shrink-0';
+            keypadGrid.classList.remove('grid-cols-4');
+            keypadGrid.classList.add('grid-cols-3');
+            calcOps.forEach(function (el) { el.classList.add('hidden'); });
+            calcExpression.classList.add('hidden');
+            pendingValue = null;
+            pendingOp = null;
+          }
+          renderAmount();
+        });
+      }
+
+      keypadBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const key = btn.dataset.key;
+          if (key === 'back') {
+            currentInput = currentInput.length > 1 ? currentInput.slice(0, -1) : '0';
+          } else {
+            if (currentInput === '0') {
+              currentInput = key === '000' ? '0' : key;
+            } else if (currentInput.length + key.length <= 10) {
+              currentInput += key;
+            }
+          }
+          renderAmount();
+        });
+      });
+
+      document.querySelectorAll('[data-op]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (pendingValue !== null && pendingOp) {
+            evaluatePending();
+          }
+          pendingValue = currentInput;
+          pendingOp = btn.dataset.op;
+          currentInput = '0';
+          renderAmount();
+        });
+      });
+
+      if (calcEquals) {
+        calcEquals.addEventListener('click', evaluatePending);
+      }
+
+      templateChips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          currentInput = chip.dataset.templateAmount || '0';
+          pendingValue = null;
+          pendingOp = null;
+          renderAmount();
+        });
+      });
+
+      if (walletPill && walletLabel) {
+        walletPill.addEventListener('click', function () {
+          walletIndex = (walletIndex + 1) % wallets.length;
+          walletLabel.textContent = wallets[walletIndex];
+        });
+      }
+
+      const activeClasses = {
+        expense: 'bg-error-container text-on-error-container',
+        income: 'bg-success-container text-on-success-container',
+        transfer: 'bg-transfer-container text-on-transfer-container'
+      };
+
+      typeTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          const selectedType = tab.dataset.type;
+          typeTabs.forEach(function (t) {
+            t.setAttribute('aria-selected', String(t === tab));
+            t.className = 'type-tab min-h-[34px] px-sm rounded-full font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent ' +
+              (t === tab ? activeClasses[selectedType] : 'text-on-surface-variant hover:text-on-surface');
+          });
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

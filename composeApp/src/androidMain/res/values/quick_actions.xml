@@ -1,0 +1,10 @@
+<resources>
+    <string name="widget_quick_actions">BudgetBuddy Quick Actions</string>
+    <string name="widget_pinned_templates">BudgetBuddy Pinned Templates</string>
+    <string name="widget_quick_actions_description">Log an expense, income, or transfer, or scan a receipt with BudgetBuddy.</string>
+    <string name="widget_pinned_templates_description">Open your pinned BudgetBuddy templates and quick actions.</string>
+    <string name="shortcut_expense">New Expense</string>
+    <string name="shortcut_income">New Income</string>
+    <string name="shortcut_transfer">New Transfer</string>
+    <string name="shortcut_scan">Scan Receipt</string>
+</resources>
