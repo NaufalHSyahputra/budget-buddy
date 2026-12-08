@@ -45,7 +45,7 @@ import app.financialgps.resources.ph_credit_card
 import app.financialgps.resources.ph_hand_coins
 import app.financialgps.resources.ph_piggy_bank
 import app.financialgps.resources.ph_plus
-import app.financialgps.ui.assets.AssetIcon
+import app.financialgps.ui.assets.assetIcon
 import app.financialgps.ui.assets.assetPreset
 import app.financialgps.ui.budgets.ProgressBar
 import app.financialgps.ui.budgets.percentLabel
@@ -70,7 +70,6 @@ import app.financialgps.ui.theme.LocalAppTypography
 import app.financialgps.ui.theme.PresetColor
 import app.financialgps.ui.theme.tabularNumerals
 import app.financialgps.ui.wallets.TactileWalletCard
-import app.financialgps.ui.wallets.WalletIcon
 import app.financialgps.ui.wallets.resolvedCardStyle
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
@@ -168,7 +167,7 @@ private fun MyWalletsWidget(dashboard: HomeDashboardData, masked: Boolean, actio
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(dashboard.wallets, key = { it.id }) { wallet ->
             val details = wallet.details
-            TactileWalletCard(details.name, WalletIcon.fromKey(details.iconKey), details.resolvedCardStyle,
+            TactileWalletCard(details.name, details.iconKey, details.resolvedCardStyle,
                 wallet.balance, compact = true, masked = masked, onClickLabel = "Open wallet details",
                 onClick = { actions.walletDetail(wallet.id) })
 
@@ -299,7 +298,7 @@ private fun SavingsGoalsWidget(dashboard: HomeDashboardData, masked: Boolean, ac
             val target = pocket.details.target
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                PastelIconBubble(painterResource(AssetIcon.from(pocket.details.iconKey).resource), assetPreset(pocket.details.colorHex),
+                PastelIconBubble(assetIcon(pocket.details.iconKey, pocket.details.type), assetPreset(pocket.details.colorHex),
                     size = 40.dp)
                 Column(Modifier.weight(1f).padding(vertical = AppSpacing.xs)) {
                     SingleLineText(pocket.details.name, style = typography.labelMd)

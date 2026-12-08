@@ -85,10 +85,10 @@ internal fun ColumnScope.TemplateForm(
     var name by remember(template?.id) { mutableStateOf(original?.name.orEmpty()) }
     var note by remember(template?.id) { mutableStateOf(original?.note.orEmpty()) }
     var digits by remember(template?.id) { mutableStateOf(original?.amount?.toString().orEmpty()) }
-    var source by remember(template?.id) { mutableStateOf(original?.accountId ?: data.snapshot.accounts.firstOrNull()?.id) }
+    var source by remember(template?.id) { mutableStateOf(original?.accountId ?: data.activeAccounts.firstOrNull()?.id) }
     var destination by remember(template?.id) { mutableStateOf(original?.toAccountId) }
     var category by remember(template?.id) { mutableStateOf(original?.categoryId) }
-    val wallets = data.snapshot.accounts
+    val wallets = data.activeAccounts
     val categories = data.snapshot.categories.filter { !it.isHidden && it.type.name == type.name }.map { it.id to it.name.categoryDisplayName() }
     var feeDigits by remember(template?.id) { mutableStateOf(original?.adminFee?.takeIf { it > 0L }?.toString().orEmpty()) }
     val transfer = type == TransactionType.TRANSFER

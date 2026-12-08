@@ -490,7 +490,12 @@ private fun MainShellContent(
                             }
                             val parsed = withContext(storageDispatcher) {
                                 ReceiptParserEngine.parse(lines, screen.snapshot.accounts, screen.snapshot.categories,
-                                    screen.snapshot.ledger, screen.zone)
+                                    screen.snapshot.ledger, screen.zone).let { receipt ->
+                                    val remembered = receipt.externalAccountKey?.let(store::lookupReceiptRecipient)
+                                    if (remembered == null) receipt else receipt.copy(
+                                        title = remembered.last_title, rememberedCategoryId = remembered.last_category_id,
+                                    )
+                                }
                             }
                             showEntry(EntryRequest(receipt = ReceiptReview(bitmap, parsed)))
                         } finally {
@@ -757,9 +762,8 @@ private fun MainShellContent(
                 WalletForm(
                     account,
                     data.snapshot.accounts.filter { it.id != target.id }.map { it.details.name },
-                    canDelete = account != null && data.walletLedger(account.id).isEmpty() &&
-                        data.snapshot.templates.none { it.details.accountId == account.id || it.details.toAccountId == account.id } &&
-                        data.snapshot.recurringSeries.none { it.walletId == account.id || it.destinationId == account.id },
+                    activeAccounts = data.activeAccounts,
+                    checkLinks = { withContext(storageDispatcher) { store.accountDeletion.hasLinks(checkNotNull(account).id) } },
                     saving = saving,
                     saveError = error,
                     onClose = ::back,
@@ -770,8 +774,8 @@ private fun MainShellContent(
                             else store.editAccount(account.id, wallet.details)
                         }, done = ::back)
                     },
-                    onDelete = {
-                        if (account != null) change("Couldn't delete the wallet.", { store.deleteAccount(account.id) }) {
+                    onDelete = { resolution, targetId ->
+                        if (account != null) change("Couldn't update this account.", { store.removeAccount(account.id, resolution, targetId) }) {
                             while (pages.lastOrNull() is Page.EditWallet || pages.lastOrNull() is Page.Wallet) {
                                 pages.removeAt(pages.lastIndex)
                             }
@@ -1012,6 +1016,13 @@ private fun MainShellContent(
                                         transfer = { showEntry(EntryRequest(TransactionType.TRANSFER, source = it.id)) },
                                         pay = { account, amount -> pay(account.id, amount) },
                                         adjust = { account -> error = null; adjustWallet = account.id },
+                                        unarchive = { id -> change("Couldn't restore the account.", { store.unarchiveAccount(id) }) },
+                                        onCopyResult = { copied ->
+                                            scope.launch {
+                                                snackbar.currentSnackbarData?.dismiss()
+                                                snackbar.showSnackbar(if (copied) "Account details copied" else "Couldn't copy account details")
+                                            }
+                                        },
                                     )
                                     if (wide) {
                                         error?.takeUnless { modalIsOpen }?.let { SetupError(it) }
@@ -1301,7 +1312,7 @@ private fun MainShellContent(
                 key(sheet) {
                     when (sheet) {
                         is AssetSheet.Balance -> book.visible.firstOrNull { it.id == sheet.id }?.let { asset ->
-                            SavingsBalanceDialog(asset, data.snapshot.accounts, masked, saving, error, ::closeAsset) { wallet, target ->
+                            SavingsBalanceDialog(asset, data.activeAccounts, masked, saving, error, ::closeAsset) { wallet, target ->
                                 changeWithResult("Couldn't update the savings balance.", {
                                     store.assetRepository.setSavingsBalance(asset.id, wallet, target)
                                 }) { reached ->
@@ -1311,7 +1322,7 @@ private fun MainShellContent(
                             }
                         }
                         is AssetSheet.Editor -> AssetEditor(sheet.type, book.holdings.firstOrNull { it.id == sheet.id },
-                            data.snapshot.accounts, data.today, book.preferences.autoSync, saving, error, ::closeAsset) { draft ->
+                            data.activeAccounts, data.today, book.preferences.autoSync, saving, error, ::closeAsset) { draft ->
                             changeWithResult("Couldn't save. Check the amount and available wallet balance.", {
                                 if (sheet.id == null) {
                                     store.assetRepository.create(draft.details, draft.principal, draft.quantity, draft.wallet, draft.optIn,
@@ -1327,7 +1338,7 @@ private fun MainShellContent(
                             }
                         }
                         is AssetSheet.Operation -> book.holdings.firstOrNull { it.id == sheet.id }?.let { asset ->
-                            AssetOperationSheet(asset, sheet.action, data.snapshot.accounts, data.today, saving, error, ::closeAsset) { value ->
+                            AssetOperationSheet(asset, sheet.action, data.activeAccounts, data.today, saving, error, ::closeAsset) { value ->
                                 changeWithResult("Couldn't save. Check the amount and available balance.", {
                                     with(store.assetRepository) {
                                         when (sheet.action) {
@@ -1430,7 +1441,7 @@ private fun MainShellContent(
             billPayment?.let { request ->
                 data.accounts[request.accountId]?.let { account ->
                     key(request) {
-                        PayBillSheet(account, request.amount, data.snapshot.accounts, masked, saving, error,
+                        PayBillSheet(account, request.amount, data.activeAccounts, masked, saving, error,
                             onClose = { if (!saving) { billPayment = null; error = null } }) { source, amount ->
                             changeWithResult("Couldn't save the payment. Check the amount and wallets.", {
                                 commitWithMilestone(account.id, false) {
@@ -1454,8 +1465,8 @@ private fun MainShellContent(
                             commitWithMilestone(details.toAccountId, request.entry == null && details.type == TransactionType.INCOME) {
                                 when {
                                     request.entry != null -> store.editTransaction(request.entry.id, details, preserveLegacyMetadata = legacy)
-                                    split != null -> store.splitExpense(details, split.person, split.amount)
-                                    else -> store.recordTransaction(details, zone)
+                                    split != null -> store.splitExpense(details, split.person, split.amount, request.receipt?.parsed?.externalAccountKey)
+                                    else -> store.recordTransaction(details, zone, request.receipt?.parsed?.externalAccountKey)
                                 }
                             }
                         }) { milestone ->
@@ -1606,7 +1617,7 @@ private fun MainShellContent(
                     navigate(WorkspaceDestination.SETTINGS)
                     backup()
                 })
-                data.snapshot.accounts.forEach { wallet ->
+                data.activeAccounts.forEach { wallet ->
                     add(PaletteCommand("wallet:${wallet.id}", wallet.details.name, CommandGroup.WALLET, Res.drawable.ph_wallet) {
                         navigate(WorkspaceDestination.WALLETS)
                         open(Page.Wallet(wallet.id))

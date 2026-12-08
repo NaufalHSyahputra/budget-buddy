@@ -51,7 +51,7 @@ internal fun KeyboardTransactionDialog(
     val template = request.template
     val editing = request.entry != null
     val heading = if (editing) "Edit Transaction" else "New Transaction"
-    val wallets = data.snapshot.accounts
+    val wallets = data.activeAccounts
     val walletIds = wallets.map { it.id }
     val defaultSource = existing?.accountId ?: template?.accountId ?: request.source
         ?: data.snapshot.ledger.firstOrNull { data.categories[it.details.categoryId]?.isSystem != true }?.details?.accountId

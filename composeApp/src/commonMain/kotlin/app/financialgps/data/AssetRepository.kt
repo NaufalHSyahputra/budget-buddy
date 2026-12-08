@@ -56,6 +56,7 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
                 details.start.toEpochDays(), details.maturity?.toEpochDays(), details.unit?.key, quantity,
                 details.source?.key, details.manualPrice, details.notes.cleanedAssetText(), now, now,
             )
+            sourceWallet?.let { linkAssetWallet(it, id) }
             val holding = requireAsset(id)
             val delta = AssetAccounting.allocation(principal, sourceWallet)
             val at = if (sourceWallet == null && details.type == AssetType.TIME_DEPOSIT && details.start < date.toLocalDateTime(zone).date)
@@ -201,14 +202,15 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
         walletDelta: Long = 0L, profit: Long = 0L, profitAffectsWallet: Boolean = false,
     ) {
         val label = holding.details.name
-        val account = wallet?.let { with(store) { requireAccount(it) } }
+        val account = wallet?.let { with(store) { requireActiveAccount(it) } }
         require(account == null || account.details.group != AccountGroup.CREDIT_CARD)
         require(walletDelta >= 0L || (account != null && account.balance >= -walletDelta)) { "Not enough in this wallet" }
+        wallet?.let { linkAssetWallet(it, holding.id) }
         val transfer = if (walletDelta == 0L) null else
             movement(requireNotNull(wallet), walletDelta, BALANCE_CORRECTION_CATEGORY, "Asset transfer · $label", at)
         val pnl = if (profit == 0L) null else {
             // Compounded interest has no wallet effect. The current wallet is only a ledger label.
-            val ledgerWallet = wallet ?: accounts().executeAsList().first().id
+            val ledgerWallet = wallet ?: accounts().executeAsList().first { it.is_archived == 0L }.id
             val income = profit > 0
             val title = when {
                 holding.details.type == AssetType.TIME_DEPOSIT -> "Interest & Dividends"

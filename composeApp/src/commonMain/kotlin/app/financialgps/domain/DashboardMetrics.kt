@@ -27,11 +27,11 @@ internal data class DashboardReview(val count: Int, val amount: Long, val allInO
 
 internal object DashboardMetrics {
     fun liquidWallets(accounts: List<Account>) = accounts.filter {
-        !it.details.isExcluded && it.details.group in setOf(AccountGroup.CASH, AccountGroup.BANK, AccountGroup.E_WALLET)
+        !it.isArchived && !it.details.isExcluded && it.details.group in setOf(AccountGroup.CASH, AccountGroup.BANK, AccountGroup.E_WALLET)
     }
 
     fun credit(accounts: List<Account>, liquidBalance: Long): DashboardCredit {
-        val cards = accounts.filter { it.details.group == AccountGroup.CREDIT_CARD }
+        val cards = accounts.filter { !it.isArchived && it.details.group == AccountGroup.CREDIT_CARD }
         val owed = cards.fold(0L) { total, account -> addIdr(total, AccountCashflowEngine.creditUtilization(account).debt) }
         return DashboardCredit(cards, owed, subtractIdr(liquidBalance, owed))
     }

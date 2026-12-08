@@ -112,6 +112,7 @@ class SmartCategorizationStoreTest {
         store.deleteCategory(store.listCategories().first { it.name == "Others" }.id)
         portability.exportDatabaseFile(backup)
         FinanceSchema.open(backup).use { db ->
+            db.removeAccountDetailsSchema()
             listOf("asset_ledger_entries", "savings_investment_accounts", "feature_flags", "asset_preferences",
                 "gold_price_cache", "gold_sync_attempts", "dashboard_widget_prefs", "dashboard_settings", "reviewed_transactions").forEach { db.execSQL("DROP TABLE $it") }
             db.execSQL("DROP TABLE suppressed_learned_keywords")
@@ -133,7 +134,7 @@ class SmartCategorizationStoreTest {
         assertEquals("Legacy note", store.listTransactions().single().details.note)
         assertNull(store.listTransactions().single().details.rawMerchant)
         assertTrue(store.listCategories().none { it.name == "Others" })
-        FinanceSchema.open(store.path.toString()).use { assertEquals(9L, it.longValue("PRAGMA user_version")) }
+        FinanceSchema.open(store.path.toString()).use { assertEquals(10L, it.longValue("PRAGMA user_version")) }
 
         val fuel = store.createSuggestedCategory(MissingCategorySuggestion("Fuel", "gas-pump", "amber"))
         assertEquals(fuel, store.createSuggestedCategory(MissingCategorySuggestion("Fuel", "gas-pump", "amber")))

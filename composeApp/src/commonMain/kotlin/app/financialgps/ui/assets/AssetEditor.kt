@@ -32,7 +32,10 @@ import app.financialgps.domain.formatIdr
 import app.financialgps.domain.parseAssetMicros
 import app.financialgps.ui.budgets.dateLabel
 import app.financialgps.ui.components.AdaptiveSheetOrDialog
-import app.financialgps.ui.components.AppearancePicker
+import app.financialgps.ui.components.CatalogIconField
+import app.financialgps.ui.components.IconCollection
+import app.financialgps.ui.components.IconPickerSheet
+import app.financialgps.ui.components.PresetColorPicker
 import app.financialgps.ui.components.ChoiceChip
 import app.financialgps.ui.components.FieldLabel
 import app.financialgps.ui.components.FinanceCard
@@ -104,7 +107,9 @@ internal fun AssetEditor(
     var wallet by remember(walletFallback) { mutableStateOf(walletFallback) }
     var existing by remember { mutableStateOf(false) }
     var appearance by remember { mutableStateOf(false) }
-    var icon by remember { mutableStateOf(old?.iconKey?.let(AssetIcon::from) ?: AssetIcon.default(kind)) }
+    var choosingIcon by remember { mutableStateOf(false) }
+    val formScroll = rememberScrollState()
+    var icon by remember { mutableStateOf(old?.iconKey ?: defaultAssetIcon(kind)) }
     var color by remember { mutableStateOf(old?.colorHex?.let(::assetPreset) ?: if (savings) PresetColor.EMERALD else PresetColor.MAUVE) }
     var calendar by remember { mutableStateOf<AssetDateField?>(null) }
 
@@ -122,10 +127,19 @@ internal fun AssetEditor(
         (!savings || (target.isEmpty() || goal != null) && (rate.isEmpty() || annual != null))
 
     val heading = if (initial == null) "New ${kind.label}" else "Edit ${kind.label}"
-    AdaptiveSheetOrDialog(calendar == null, onClose, paneLabel = heading) {
+    val closePicker = { choosingIcon = false }
+    AdaptiveSheetOrDialog(calendar == null, if (choosingIcon) closePicker else onClose,
+        paneLabel = if (choosingIcon) "Choose Icon" else heading) {
+        if (choosingIcon) {
+            IconPickerSheet(icon, if (savings) IconCollection.SAVINGS else IconCollection.INVESTMENTS, closePicker) {
+                icon = it
+                closePicker()
+            }
+            return@AdaptiveSheetOrDialog
+        }
         SingleLineText(heading, style = typography.titleMd)
         Column(
-            Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 418.dp).verticalScroll(rememberScrollState()),
+            Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 418.dp).verticalScroll(formScroll),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
         ) {
             AssetTextField(if (savings) "Pocket name" else if (deposit) "Deposit name" else "Asset name", name,
@@ -188,15 +202,17 @@ internal fun AssetEditor(
                 }
             }
             SecondaryAction(if (appearance) "Hide appearance" else "Icon and color", { appearance = !appearance })
-            if (appearance) AppearancePicker(color, icon, AssetIcon.entries, AssetIcon::resource, AssetIcon::label,
-                { color = it }, { icon = it }, !busy)
+            if (appearance) {
+                CatalogIconField(icon, !busy) { choosingIcon = true }
+                PresetColorPicker(color, { color = it }, !busy)
+            }
             if (savings) AssetTextField("Note (optional)", notes, { notes = it.take(140) }, "What are you saving for?", !busy)
         }
         error?.let { SetupError(it) }
         PrimaryButton(if (initial == null) "Save ${kind.label}" else "Save Changes", {
             if (enabled) onSave(AssetDraftValue(
                 AssetDetails(name.trim(), kind, if (deposit) start else old?.start ?: today, institution,
-                    icon.key, color.assetHex(), goal, annual, tax, maturity.takeIf { deposit }, unit.takeIf { units },
+                    icon, color.assetHex(), goal, annual, tax, maturity.takeIf { deposit }, unit.takeIf { units },
                     source.takeIf { units }, manualPrice, notes),
                 amount ?: 0L, quantityMicro.takeIf { units }, wallet.takeUnless { existing }, sync && !autoSync,
             ))

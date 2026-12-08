@@ -3,7 +3,6 @@ package app.financialgps.ui.components
 import app.financialgps.domain.Account
 import app.financialgps.resources.ph_wallet
 import app.financialgps.ui.theme.PresetColor
-import app.financialgps.ui.wallets.WalletIcon
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
@@ -146,7 +145,7 @@ internal fun WalletPickerBadge(wallet: Account?) {
         val style = details.resolvedCardStyle
         val colors = remember(style, dark) { style.palette(dark) }
         Box(Modifier.size(40.dp).clip(AppShapes.standard).background(colors.brush()), contentAlignment = Alignment.Center) {
-            WalletCardIcon(WalletIcon.fromKey(details.iconKey), colors, compact = true)
+            WalletCardIcon(details.iconKey, colors, compact = true)
         }
     }
 }

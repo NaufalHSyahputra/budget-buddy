@@ -24,7 +24,7 @@ import app.financialgps.ui.transactions.GroupedLedger
 
 internal fun orderedWallets(accounts: List<Account>, creditOnly: Boolean): List<Account> {
     val sections = if (creditOnly) listOf(WalletSection.CREDIT) else WalletSection.entries
-    return sections.flatMap { section -> accounts.filter { it.details.group.listSection == section } }
+    return sections.flatMap { section -> accounts.filter { !it.isArchived && it.details.group.listSection == section } }
 }
 
 @Composable
@@ -42,7 +42,7 @@ internal fun ColumnScope.WalletWorkspace(
     actions: WalletActions,
     onEntry: (LedgerEntry) -> Unit,
 ) {
-    val accounts = data.snapshot.accounts
+    val accounts = data.activeAccounts
     val ordered = remember(accounts) { orderedWallets(accounts, creditOnly = false) }
     val ids = remember(ordered) { ordered.map(Account::id) }
     var requested by rememberSaveable(initialWalletId, focusCredit) { mutableStateOf(initialWalletId ?: orderedWallets(accounts, creditOnly = true).firstOrNull()?.id?.takeIf { focusCredit }) }

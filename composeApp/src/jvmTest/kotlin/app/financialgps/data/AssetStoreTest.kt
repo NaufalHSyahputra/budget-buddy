@@ -240,6 +240,7 @@ class AssetStoreTest {
         val legacy = store.path.parent!!.resolve("legacy.db").toString()
         portability.exportDatabaseFile(legacy)
         FinanceSchema.open(legacy).use { db ->
+            db.removeAccountDetailsSchema()
             listOf("asset_ledger_entries", "savings_investment_accounts", "feature_flags", "asset_preferences",
                 "gold_price_cache", "gold_sync_attempts", "dashboard_widget_prefs", "dashboard_settings", "reviewed_transactions").forEach { db.execSQL("DROP TABLE $it") }
             db.execSQL("ALTER TABLE app_settings DROP COLUMN selected_accent_theme")

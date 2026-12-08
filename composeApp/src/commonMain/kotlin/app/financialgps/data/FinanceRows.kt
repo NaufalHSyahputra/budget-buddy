@@ -120,9 +120,9 @@ internal fun Accounts.toDomain() = Account(
     AccountDetails(
         name, AccountGroup.valueOf(account_group), color_key, icon_key,
         is_excluded != 0L, credit_limit, statement_day?.toInt(), due_day?.toInt(), reminder_enabled != 0L, reminder_days_before.toInt(), WalletCardStyle.fromKey(wallet_card_style),
-        credit_type?.let(CreditAccountType::valueOf),
+        credit_type?.let(CreditAccountType::valueOf), account_number, account_holder_name,
     ),
-    balance, sort_order, created_at.asInstant(),
+    balance, sort_order, created_at.asInstant(), is_archived == 1L,
 )
 
 internal fun Categories.toDomain() =

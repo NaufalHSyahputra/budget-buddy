@@ -31,7 +31,11 @@ internal data class WalletDraft(
     val reminderDaysBefore: Int = 3,
     val cardStyle: WalletCardStyle? = null,
     val creditType: CreditAccountType? = null,
+    val chosenIconKey: String? = null,
+    val accountNumber: String = "",
+    val accountHolderName: String = "",
 ) {
+    val iconKey get() = chosenIconKey ?: icon.key
     val isCreditCard: Boolean get() = group == AccountGroup.CREDIT_CARD
     val resolvedCardStyle: WalletCardStyle get() = cardStyle ?: WalletCardStyle.suggest(name, group)
     val type: WalletType get() = WalletType.resolve(group, creditType, name)
@@ -52,7 +56,7 @@ internal data class WalletDraft(
             name = trimmed,
             group = group,
             colorKey = style.representativeHex,
-            iconKey = icon.key,
+            iconKey = iconKey,
             isExcluded = excluded || isCreditCard,
             creditLimit = limit,
             statementDay = if (isCreditCard) statementDay.optionalDay("Statement Day") else null,
@@ -60,6 +64,8 @@ internal data class WalletDraft(
             reminderEnabled = reminderEnabled, reminderDaysBefore = reminderDaysBefore,
             cardStyle = style,
             creditType = type.creditType,
+            accountNumber = accountNumber.trim().takeIf { group != AccountGroup.CASH && it.isNotEmpty() },
+            accountHolderName = accountHolderName.trim().takeIf { group != AccountGroup.CASH && it.isNotEmpty() },
         )
         return OpeningWallet(details, if (isCreditCard) -opening else opening)
     }
@@ -68,7 +74,9 @@ internal data class WalletDraft(
         fun from(wallet: OpeningWallet): WalletDraft = with(wallet.details) {
             val creditCard = group == AccountGroup.CREDIT_CARD
             WalletDraft(
-                name = name, group = group, icon = WalletIcon.fromKey(iconKey),
+                name = name, group = group, icon = WalletIcon.fromKey(iconKey), chosenIconKey = iconKey,
+                accountNumber = accountNumber.orEmpty(),
+                accountHolderName = accountHolderName.orEmpty(),
                 openingAmount = (if (creditCard) -wallet.openingBalance else wallet.openingBalance).toString(),
                 excluded = isExcluded && !creditCard,
                 creditLimit = creditLimit?.toString().orEmpty(),

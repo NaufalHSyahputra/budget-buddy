@@ -104,7 +104,7 @@ internal fun RuleBuilderDialog(
                 }
                 KeyboardLookup("Target Category", category, categories, !busy,
                     leading = { data.categories[category]?.let { CategoryBubble(it) } }) { category = it }
-                val walletChoices = listOf(0L to "Any wallet") + data.snapshot.accounts.map { it.id to it.details.name }
+                val walletChoices = listOf(0L to "Any wallet") + data.activeAccounts.map { it.id to it.details.name }
                 KeyboardLookup("Target Wallet", wallet ?: 0L, walletChoices, !busy) { wallet = it.takeUnless { id -> id == 0L } }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SingleLineText("Active", Modifier.weight(1f), style = type.labelLg)

@@ -33,7 +33,11 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
             val schedule = recurringSeries().executeAsList().map(Recurring_series::asRecurring)
             val all = recurringOccurrences().executeAsList().map(Recurring_occurrences::asOccurrence)
             val bySeries = all.groupBy { it.seriesId }
-            schedule.filter { it.status == RecurringStatus.ACTIVE }.mapNotNull { series ->
+            val activeWallets = accounts().executeAsList().filter { it.is_archived == 0L }.mapTo(mutableSetOf()) { it.id }
+            schedule.filter {
+                it.status == RecurringStatus.ACTIVE && it.walletId in activeWallets &&
+                    (it.destinationId == null || it.destinationId in activeWallets)
+            }.mapNotNull { series ->
                 val old = bySeries[series.id].orEmpty()
                 val plan = RecurringEngine.project(series, old, today, horizon(today))
                 val items = plan.occurrences.filter { it != old.firstOrNull { existing -> existing.id == it.id } }
@@ -243,16 +247,23 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
             .filter { it.status != RecurringStatus.INACTIVE || it.source == RecurringSource.AUTO_DETECTED }
         val dateRange = DateRange(today.plus(DatePeriod(months = -6)), today).inTimeZone(zone)
         val linked = recurringOccurrences().executeAsList().mapNotNull { it.linked_transaction_id?.toLongOrNull() }.toSet()
-        val savings = accounts().executeAsList().filter { it.account_group == AccountGroup.SAVINGS.name }.map { it.id }.toSet()
+        val accounts = accounts().executeAsList()
+        val savings = accounts.filter { it.account_group == AccountGroup.SAVINGS.name }.mapTo(mutableSetOf()) { it.id }
+        val active = accounts.filter { it.is_archived == 0L }.mapTo(mutableSetOf()) { it.id }
         val categories = categories().executeAsList().map { it.toDomain() }.associateBy(Category::id)
-        return RecurringPatternDetector.detect(filteredTransactions(TransactionFilter(period = dateRange)), categories,
-            savings, covered, linked, today, zone)
+        val ledger = filteredTransactions(TransactionFilter(period = dateRange)).filter { entry ->
+            val details = entry.details
+            details.accountId in active && (details.toAccountId == null || details.toAccountId in active)
+        }
+        return RecurringPatternDetector.detect(ledger, categories, savings, covered, linked, today, zone)
     }
 
     private fun FinanceQueries.validate(wallet: Long, destination: Long?, category: Long?, type: TransactionType) {
         requireTransactionRoute(type, wallet, destination, category)
-        account(wallet).executeAsOne()
-        destination?.let { account(it).executeAsOne() }
+        with(store) {
+            requireActiveAccount(wallet)
+            destination?.let { requireActiveAccount(it) }
+        }
         category?.let {
             val target = category(it).executeAsOne().toDomain()
             require(!target.isSystem && target.type.name == type.name)

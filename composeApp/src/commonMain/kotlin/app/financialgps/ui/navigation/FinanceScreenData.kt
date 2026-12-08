@@ -25,6 +25,8 @@ internal class FinanceScreenData(
     val today: LocalDate,
     val zone: TimeZone,
 ) {
+    val activeAccounts = snapshot.accounts.filterNot(Account::isArchived)
+    private val activeAccountIds = activeAccounts.mapTo(mutableSetOf(), Account::id)
     val accounts = snapshot.accounts.associateBy(Account::id)
     val categories = snapshot.categories.associateBy(Category::id)
     val cycle = PaydayCycleEngine.cycleFor(today, settings.paydayRule)
@@ -42,7 +44,8 @@ internal class FinanceScreenData(
     }.sortedWith { a, b -> compareUsage(b.progress, a.progress) }
 
     val openRecurring by lazy {
-        val active = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE }.associateBy { it.id }
+        val active = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE && it.walletId in activeAccountIds &&
+            (it.destinationId == null || it.destinationId in activeAccountIds) }.associateBy { it.id }
         snapshot.recurringOccurrences.filter { it.status.isOpen }.mapNotNull { occurrence ->
             active[occurrence.seriesId]?.let { RecurringItem(it, occurrence) }
         }

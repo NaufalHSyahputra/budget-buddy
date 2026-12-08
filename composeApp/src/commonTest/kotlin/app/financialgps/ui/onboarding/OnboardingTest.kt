@@ -15,8 +15,8 @@ import kotlin.test.assertNull
 class OnboardingTest {
     @Test
     fun releaseMetadataMatchesVersion172() {
-        assertEquals("1.7.2", AppInfo.VERSION_NAME)
-        assertEquals(13, AppInfo.VERSION_CODE)
+        assertEquals("1.7.3", AppInfo.VERSION_NAME)
+        assertEquals(14, AppInfo.VERSION_CODE)
     }
 
     @Test

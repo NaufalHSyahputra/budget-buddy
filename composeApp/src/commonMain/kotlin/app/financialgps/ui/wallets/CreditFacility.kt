@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.financialgps.domain.*
 import app.financialgps.resources.Res
-import app.financialgps.resources.ph_credit_card
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import app.financialgps.resources.ph_dots_six_vertical
 import app.financialgps.ui.budgets.ProgressBar
 import app.financialgps.ui.budgets.percentLabel
@@ -24,6 +24,7 @@ import kotlinx.datetime.plus
 internal fun CreditFacility(
     data: FinanceScreenData, account: Account, masked: Boolean, selected: Boolean, busy: Boolean, modifier: Modifier,
     onSelect: () -> Unit, onEdit: () -> Unit, onDetails: () -> Unit, onPay: (Long) -> Unit, reorder: Modifier,
+    onCopyResult: (Boolean) -> Unit,
 ) {
     val type = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -52,12 +53,14 @@ internal fun CreditFacility(
     }.sortedBy { it.occurrence.date }
     FinanceCard(modifier.workspaceRow(selected, card = true).clickable(onClick = onSelect), padding = 12.dp, spacing = 8.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PastelIconBubble(Res.drawable.ph_credit_card, PresetColor.fromKey(details.colorKey), size = 32.dp)
+            val icon = BudgetBuddyIcons.resolve(details.iconKey) ?: checkNotNull(BudgetBuddyIcons.resolve("credit_card"))
+            PastelIconBubble(rememberVectorPainter(icon.vector), PresetColor.fromKey(details.colorKey), size = 32.dp)
             Text(details.name, Modifier.weight(1f), style = type.titleMd, maxLines = 2)
             Box(reorder, contentAlignment = Alignment.Center) {
                 FinanceIcon(Res.drawable.ph_dots_six_vertical, 16.dp, colors.onSurfaceVariant)
             }
         }
+        AccountIdentityRow(account, onCopyResult)
         SingleLineText("Used balance", style = type.labelMd, color = colors.onSurfaceVariant)
         PrivacyAmountText(utilization.debt, masked, Modifier.fillMaxWidth(), style = type.titleMd)
         utilization.creditLimit?.let { limit ->

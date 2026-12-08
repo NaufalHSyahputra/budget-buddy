@@ -25,7 +25,6 @@ import app.financialgps.ui.onboarding.SetupError
 import app.financialgps.ui.theme.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
-import org.jetbrains.compose.resources.painterResource
 
 internal data class PortfolioActions(
     val create: (AssetType) -> Unit,
@@ -121,7 +120,7 @@ internal fun ColumnScope.PortfolioWorkspace(
                                 FinanceCard(Modifier.weight(1f).workspaceRow(asset.id == selected, card = true)
                                     .clickable { wanted = asset.id }, padding = 10.dp, spacing = 6.dp) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        PastelIconBubble(painterResource(AssetIcon.from(asset.details.iconKey).resource),
+                                        PastelIconBubble(assetIcon(asset.details.iconKey, asset.details.type),
                                             assetPreset(asset.details.colorHex), size = 32.dp)
                                         Column(Modifier.weight(1f)) {
                                             SingleLineText(asset.details.name, style = type.labelLg)

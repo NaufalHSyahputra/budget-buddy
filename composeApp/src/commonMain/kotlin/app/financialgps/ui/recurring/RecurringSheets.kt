@@ -51,7 +51,7 @@ internal fun AddEditRecurringSheet(
         ?: data.categories[entry?.categoryId]?.name.orEmpty()) }
     var digits by remember { mutableStateOf((old?.amount ?: entry?.amount)?.toString().orEmpty()) }
     var variable by remember { mutableStateOf(old?.variable ?: false) }
-    var wallet by remember { mutableStateOf(old?.walletId ?: entry?.accountId ?: data.snapshot.accounts.firstOrNull()?.id) }
+    var wallet by remember { mutableStateOf(old?.walletId ?: entry?.accountId ?: data.activeAccounts.firstOrNull()?.id) }
     var destination by remember { mutableStateOf(old?.destinationId ?: entry?.toAccountId) }
     var category by remember { mutableStateOf(old?.categoryId ?: entry?.categoryId) }
     var mode by remember { mutableStateOf(old?.mode ?: RecurringMode.MANUAL_CONFIRM) }
@@ -110,7 +110,7 @@ internal fun AddEditRecurringSheet(
                 Text(if (mode == RecurringMode.MANUAL_CONFIRM) "Confirm before it affects your wallet."
                     else "Records the transaction and updates your wallet on the due date.",
                     style = typography.bodySm, color = colors.onSurfaceVariant)
-                val wallets = data.snapshot.accounts
+                val wallets = data.activeAccounts
                 WalletPickerRow(if (transfer) "From wallet" else "Wallet", data.accounts[wallet],
                     wallets.filter { !transfer || it.id != destination }, { wallet = it }, !busy)
                 if (transfer) WalletPickerRow("To wallet", data.accounts[destination], wallets.filter { it.id != wallet },
@@ -205,7 +205,7 @@ internal fun ConfirmEditOccurrenceSheet(
                     AmountScopeOptions(amountScope, !busy) { amountScope = it }
                 }
                 if (!upcoming) {
-                    val wallets = data.snapshot.accounts
+                    val wallets = data.activeAccounts
                     WalletPickerRow(if (transfer) "From wallet" else "Wallet", data.accounts[wallet],
                         wallets.filter { !transfer || it.id != destination }, { wallet = it }, !busy)
                     if (transfer) WalletPickerRow("To wallet", data.accounts[destination], wallets.filter { it.id != wallet },

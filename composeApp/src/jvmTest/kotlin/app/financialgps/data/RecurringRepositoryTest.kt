@@ -83,6 +83,7 @@ class RecurringRepositoryTest {
         val spent = store.recordTransaction(TransactionDetails(TransactionType.EXPENSE, 25_000, wallet,
             categoryId = category, note = "Spotify", transactionAt = clock.now()), zone).single()
         FinanceSchema.open(store.path.toString()).use { db ->
+            db.removeAccountDetailsSchema()
             db.execSQL("DROP TABLE recurring_occurrences")
             db.execSQL("DROP TABLE recurring_series")
             db.execSQL("ALTER TABLE transactions DROP COLUMN title")
