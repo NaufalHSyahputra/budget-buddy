@@ -23,6 +23,7 @@ class PastelPreferencesStoreTest {
             val original = FinanceStore(path)
             val id = original.createAccount(OpeningWallet(AccountDetails("SPayLater", AccountGroup.CREDIT_CARD), -150_000L))
             FinanceSchema.open(path).use { db ->
+                db.removeAccountDetailsSchema()
                 db.execSQL("DROP TABLE recurring_occurrences")
                 db.execSQL("DROP TABLE recurring_series")
                 db.execSQL("ALTER TABLE accounts DROP COLUMN credit_type")
@@ -58,6 +59,7 @@ class PastelPreferencesStoreTest {
                 transactionAt = Instant.parse("2026-12-06T08:00:00Z"))
             val first = legacy.recordTransaction(expense).single()
             FinanceSchema.open(path).use { db ->
+                db.removeAccountDetailsSchema()
                 db.execSQL("ALTER TABLE app_settings DROP COLUMN selected_accent_theme")
                 db.execSQL("DROP TABLE recurring_occurrences")
                 db.execSQL("DROP TABLE recurring_series")

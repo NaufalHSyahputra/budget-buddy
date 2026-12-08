@@ -63,7 +63,11 @@ internal fun reminderTriggers(snapshot: FinanceSnapshot, settings: AppSettings, 
 }
 
 private fun recurringReminders(snapshot: FinanceSnapshot, masked: Boolean, zone: TimeZone): List<ReminderTrigger> {
-    val active = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE }.associateBy { it.id }
+    val wallets = snapshot.accounts.filterNot { it.isArchived }.mapTo(mutableSetOf()) { it.id }
+    val active = snapshot.recurringSeries.filter { series ->
+        series.status == RecurringStatus.ACTIVE && series.walletId in wallets &&
+            (series.destinationId == null || series.destinationId in wallets)
+    }.associateBy { it.id }
     return snapshot.recurringOccurrences.filter { it.status.isOpen }.flatMap { occurrence ->
         val series = active[occurrence.seriesId] ?: return@flatMap emptyList()
         val due = ReminderEngine.at(occurrence.date, 9, 0, zone)

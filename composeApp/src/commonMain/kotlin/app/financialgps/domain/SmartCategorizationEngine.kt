@@ -42,6 +42,9 @@ data class CategorizationInput(
     val note: String?,
     val walletId: Long?,
     val amount: Long?,
+    val title: String? = null,
+    val reviewedReceipt: Boolean = false,
+    val retailItems: Boolean = false,
 )
 
 enum class CategorySuggestionSource(val badge: String) {
@@ -77,11 +80,11 @@ object SmartCategorizationEngine {
 
     internal fun keyword(input: CategorizationInput): String? {
         val raw = input.rawMerchant?.takeIf { it.isNotBlank() }
-        val key = normalizeKeyword(raw ?: input.note.orEmpty())
+        val key = normalizeKeyword(raw ?: input.title?.takeIf(String::isNotBlank) ?: input.note.orEmpty())
         val words = wordsIn(key)
         return key.takeIf {
             words.any(Char::isLetter) && words.split(' ').any { word -> word !in stopWords } &&
-                (raw != null || words.length >= 4)
+                (raw != null || !input.title.isNullOrBlank() || words.length >= 4)
         }
     }
 
@@ -118,29 +121,35 @@ object SmartCategorizationEngine {
         learnedRules: List<LearnedCategoryRule> = emptyList(),
     ): CategorizationResult {
         if (input.type == TransactionType.TRANSFER) return CategorizationResult()
-        val key = keyword(input) ?: return CategorizationResult()
+        val keys = if (input.reviewedReceipt) {
+            val title = input.title?.takeIf(String::isNotBlank) ?: input.rawMerchant
+            val titleKey = title?.let(::normalizeKeyword)?.takeIf(String::isNotBlank)
+            val noteKey = input.note?.trim()?.lowercase()?.replace(whitespace, " ")?.takeIf(String::isNotBlank)
+            if (input.retailItems) listOfNotNull(noteKey, titleKey).distinct() else listOfNotNull(titleKey, noteKey).distinct()
+        } else if (!input.title.isNullOrBlank()) {
+            listOfNotNull(keyword(input.copy(rawMerchant = input.title)), keyword(input.copy(rawMerchant = null, title = null))).distinct()
+        } else listOfNotNull(keyword(input))
         val eligible = categories.filter { !it.isSystem && it.type.name == input.type.name }
         val categoryIds = eligible.mapTo(mutableSetOf(), Category::id)
-        val mine = matchingUserRules(input, key, categoryIds, userRules)
-            .map { CategorySuggestion(it.draft.categoryId, CategorySuggestionSource.USER_RULE) }
-        val learned = learnedRules.asSequence()
-            .filter {
-                it.categoryId in categoryIds && (key == it.normalizedKeyword ||
-                    (it.normalizedKeyword.length >= 4 && key.contains(it.normalizedKeyword)))
-            }
-            .sortedWith(compareByDescending<LearnedCategoryRule> { it.normalizedKeyword == key }
-                .thenByDescending { it.matchCount }.thenByDescending { it.lastMatchedAt }.thenBy { it.normalizedKeyword })
-            .map { CategorySuggestion(it.categoryId, CategorySuggestionSource.LEARNED) }
-
-        // Merchant archetypes describe purchases. Explicit and learned rules also support income.
-        val archetype = if (input.type == TransactionType.EXPENSE) MerchantLexicon.match(key) else null
-        val resolved = archetype?.resolve(eligible)
-        val merchant = resolved?.let { CategorySuggestion(it.id, CategorySuggestionSource.MERCHANT) }
-        val suggestions = (mine + learned + listOfNotNull(merchant).asSequence()).distinctBy { it.categoryId }.take(3).toList()
-        return CategorizationResult(
-            suggestions.firstOrNull(), suggestions.drop(1),
-            archetype?.takeIf { resolved == null && it.isHighConfidence }?.suggestion,
-        )
+        var missing: MissingCategorySuggestion? = null
+        val suggestions = keys.asSequence().flatMap { key ->
+            val mine = matchingUserRules(input, key, categoryIds, userRules)
+                .map { CategorySuggestion(it.draft.categoryId, CategorySuggestionSource.USER_RULE) }
+            val learned = learnedRules.asSequence()
+                .filter {
+                    it.categoryId in categoryIds && (key == it.normalizedKeyword ||
+                        (it.normalizedKeyword.length >= 4 && key.contains(it.normalizedKeyword)))
+                }
+                .sortedWith(compareByDescending<LearnedCategoryRule> { it.normalizedKeyword == key }
+                    .thenByDescending { it.matchCount }.thenByDescending { it.lastMatchedAt }.thenBy { it.normalizedKeyword })
+                .map { CategorySuggestion(it.categoryId, CategorySuggestionSource.LEARNED) }
+            val archetype = if (input.type == TransactionType.EXPENSE) MerchantLexicon.match(key) else null
+            val resolved = archetype?.resolve(eligible)
+            if (missing == null && resolved == null && archetype?.isHighConfidence == true) missing = archetype.suggestion
+            val merchant = resolved?.let { CategorySuggestion(it.id, CategorySuggestionSource.MERCHANT) }
+            mine + learned + listOfNotNull(merchant).asSequence()
+        }.distinctBy { it.categoryId }.take(3).toList()
+        return CategorizationResult(suggestions.firstOrNull(), suggestions.drop(1), missing)
     }
 
     internal fun merchantWords(value: String): String = wordsIn(normalizeKeyword(value))

@@ -257,7 +257,7 @@ internal fun DebtSheet(
                     }
                     FormDivider()
                     WalletPickerRow(if (record.direction == DebtDirection.LEND) "Receiving Wallet" else "Pay from Wallet",
-                        data.accounts[wallet], data.snapshot.accounts, { wallet = it }, !busy)
+                        data.accounts[wallet], data.activeAccounts, { wallet = it }, !busy)
                     FormDivider()
                     SelectionRow("Date & time", at.transactionDateTimeLabel(data.today), !busy) { datePicker = true }
                     FieldLabel("Note")

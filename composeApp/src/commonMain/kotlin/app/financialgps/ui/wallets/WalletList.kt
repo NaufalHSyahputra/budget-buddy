@@ -70,6 +70,8 @@ internal data class WalletActions(
     val transfer: (Account) -> Unit,
     val pay: (Account, Long) -> Unit,
     val adjust: (Account) -> Unit,
+    val unarchive: (Long) -> Unit,
+    val onCopyResult: (Boolean) -> Unit,
 )
 
 @Composable
@@ -124,7 +126,7 @@ internal fun WalletAccountSections(
     onDetails: (Long) -> Unit,
     actions: WalletActions,
 ) {
-    val accounts = data.snapshot.accounts
+    val accounts = data.activeAccounts
     val typography = LocalAppTypography.current
     val colors = LocalAppColors.current
     val creditHeading = remember { BringIntoViewRequester() }
@@ -157,13 +159,14 @@ internal fun WalletAccountSections(
                     CreditFacility(data, account, masked, account.id == selected, busy, Modifier.fillMaxWidth(),
                         onSelect = { onSelect(account.id) }, onEdit = { actions.edit(account.id) },
                         onDetails = { onDetails(account.id) }, onPay = { actions.pay(account, it) },
-                        reorder = handle)
+                        reorder = handle, onCopyResult = actions.onCopyResult)
                 }
             } else {
                 Column(modifier) {
                     WalletListRow(account, due = null, { onSelect(account.id) },
                         Modifier.workspaceRow(account.id == selected, card = true), handle, lifted,
                         selected = account.id == selected, dense = dense, masked = masked)
+                    AccountIdentityRow(account, actions.onCopyResult)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val target = Modifier.heightIn(min = 48.dp)
                         WorkspaceLink("Edit", { actions.edit(account.id) }, modifier = target, enabled = !busy)
@@ -173,6 +176,10 @@ internal fun WalletAccountSections(
                 }
             }
         }
+    }
+    val archived = data.snapshot.accounts.filter(Account::isArchived)
+    if (archived.isNotEmpty()) {
+        ArchivedAccountSection(archived, busy, actions)
     }
 }
 
@@ -190,7 +197,7 @@ internal fun WalletListRow(
 ) {
     val colors = LocalAppColors.current
     val details = account.details
-    TactileWalletCard(details.name, WalletIcon.fromKey(details.iconKey), details.resolvedCardStyle, account.balance,
+    TactileWalletCard(details.name, details.iconKey, details.resolvedCardStyle, account.balance,
         modifier = modifier, dragHandle = controls, lifted = lifted, selected = selected, dense = dense, masked = masked, onClick = onClick) {
         if (details.isExcluded || due != null) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {

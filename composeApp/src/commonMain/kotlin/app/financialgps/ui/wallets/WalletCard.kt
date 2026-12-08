@@ -47,6 +47,8 @@ import app.financialgps.domain.AccountDetails
 import app.financialgps.resources.Res
 import app.financialgps.resources.ph_dots_six_vertical
 import app.financialgps.domain.WalletCardStyle
+import androidx.compose.material3.Icon
+import app.financialgps.ui.components.BudgetBuddyIcons
 import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.SwatchCheckmark
 import app.financialgps.ui.components.PrivacyAmountText
@@ -122,20 +124,23 @@ internal fun Modifier.walletCardBackground(palette: WalletCardPalette): Modifier
 }
 
 @Composable
-internal fun WalletCardIcon(icon: WalletIcon, palette: WalletCardPalette, compact: Boolean = false) {
+internal fun WalletCardIcon(iconKey: String, palette: WalletCardPalette, compact: Boolean = false) {
     Box(
         Modifier.size(if (compact) 28.dp else 40.dp)
             .background(palette.iconBadgeBackground, if (compact) AppShapes.sm else AppShapes.standard),
         contentAlignment = Alignment.Center,
     ) {
-        FinanceIcon(icon.resource, if (compact) 16.dp else 20.dp, palette.iconTint)
+        val icon = BudgetBuddyIcons.resolve(iconKey)
+        val size = if (compact) 16.dp else 20.dp
+        if (icon != null) Icon(icon.vector, null, Modifier.size(size), tint = palette.iconTint)
+        else FinanceIcon(WalletIcon.fromKey(iconKey).resource, size, palette.iconTint)
     }
 }
 
 @Composable
 internal fun TactileWalletCard(
     name: String,
-    icon: WalletIcon,
+    iconKey: String,
     style: WalletCardStyle,
     balance: Long,
     modifier: Modifier = Modifier,
@@ -176,14 +181,14 @@ internal fun TactileWalletCard(
     if (compact) {
         Column(frame, verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                WalletCardIcon(icon, palette, compact = true)
+                WalletCardIcon(iconKey, palette, compact = true)
                 SingleLineText(name, Modifier.weight(1f), style = typography.labelMd, color = palette.onCard)
             }
             PrivacyAmountText(balance, masked, Modifier.fillMaxWidth(), style = typography.titleMd, color = palette.onCard)
         }
     } else {
         Row(frame, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-            WalletCardIcon(icon, palette, compact = dense)
+            WalletCardIcon(iconKey, palette, compact = dense)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
                 SingleLineText(name, style = if (dense) typography.labelLg else typography.titleMd, color = palette.onCard)
                 PrivacyAmountText(balance, masked, Modifier.fillMaxWidth(), style = typography.labelLg, color = palette.onCard)

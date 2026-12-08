@@ -150,7 +150,7 @@ private fun WalletGrid(data: FinanceScreenData, masked: Boolean, onWallet: (Long
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.take(columns).forEach { wallet ->
                         val details = wallet.details
-                        TactileWalletCard(details.name, WalletIcon.fromKey(details.iconKey), details.resolvedCardStyle,
+                        TactileWalletCard(details.name, details.iconKey, details.resolvedCardStyle,
                             wallet.balance, modifier = Modifier.weight(1f), compact = true, gridItem = true, masked = masked,
                             onClick = { onWallet(wallet.id) })
                     }

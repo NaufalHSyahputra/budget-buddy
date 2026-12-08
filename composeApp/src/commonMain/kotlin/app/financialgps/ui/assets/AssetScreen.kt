@@ -38,18 +38,14 @@ import app.financialgps.domain.formatIdr
 import app.financialgps.domain.reportPercent
 import app.financialgps.domain.reportMagnitude
 import app.financialgps.resources.Res
-import app.financialgps.resources.ph_bank
 import app.financialgps.resources.ph_caret_right
-import app.financialgps.resources.ph_trend_up
-import app.financialgps.resources.ph_piggy_bank
 import app.financialgps.resources.ph_plus
-import app.financialgps.resources.ph_shield_check
-import app.financialgps.resources.ph_compass
-import app.financialgps.resources.ph_wallet
 import app.financialgps.ui.budgets.dateLabel
 import app.financialgps.ui.components.AdaptiveSheetOrDialog
 import app.financialgps.ui.components.FinanceCard
 import app.financialgps.ui.components.FinanceIcon
+import app.financialgps.ui.components.BudgetBuddyIcons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import app.financialgps.ui.components.PastelIconBubble
 import app.financialgps.ui.components.PrimaryButton
 import app.financialgps.ui.components.ScreenHeader
@@ -65,26 +61,17 @@ import app.financialgps.ui.theme.tabularNumerals
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
-import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 
-internal enum class AssetIcon(val key: String, val label: String, val resource: DrawableResource) {
-    POCKET("ph-piggy-bank", "Piggy bank", Res.drawable.ph_piggy_bank),
-    BANK("ph-bank", "Bank", Res.drawable.ph_bank),
-    TREND("ph-trend-up", "Investments", Res.drawable.ph_trend_up),
-    SHIELD("ph-shield-check", "Shield", Res.drawable.ph_shield_check),
-    WALLET("ph-wallet", "Wallet", Res.drawable.ph_wallet),
-    TARGET("ph-compass", "Compass", Res.drawable.ph_compass);
-
-    companion object {
-        fun from(key: String) = entries.firstOrNull { it.key == key } ?: if (key == "ph-coins") TREND else POCKET
-        fun default(type: AssetType) = when (type) {
-            AssetType.SAVINGS_POCKET -> POCKET
-            AssetType.TIME_DEPOSIT -> BANK
-            AssetType.UNIT_ASSET -> TREND
-        }
-    }
+internal fun defaultAssetIcon(type: AssetType) = when (type) {
+    AssetType.SAVINGS_POCKET -> "piggy_bank"
+    AssetType.TIME_DEPOSIT -> "bank"
+    AssetType.UNIT_ASSET -> "trending_up_stocks"
 }
+
+@Composable
+internal fun assetIcon(key: String, type: AssetType) = rememberVectorPainter(
+    (BudgetBuddyIcons.resolve(key) ?: checkNotNull(BudgetBuddyIcons.resolve(defaultAssetIcon(type)))).vector,
+)
 
 internal fun PresetColor.assetHex() = "#" + (light.foreground.toArgb() and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
 internal fun assetPreset(hex: String) = PresetColor.standard.firstOrNull { it.assetHex().equals(hex, true) } ?: PresetColor.INDIGO
@@ -243,7 +230,7 @@ internal fun AssetCard(
                 .padding(vertical = AppSpacing.xs),
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm), verticalAlignment = Alignment.CenterVertically,
         ) {
-            PastelIconBubble(painterResource(AssetIcon.from(details.iconKey).resource), assetPreset(details.colorHex),
+            PastelIconBubble(assetIcon(details.iconKey, details.type), assetPreset(details.colorHex),
                 size = 40.dp)
             Column(Modifier.weight(1f)) {
                 SingleLineText(details.name, style = type.titleMd)

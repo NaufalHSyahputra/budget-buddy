@@ -81,6 +81,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     internal val templateRevision = currentTemplateRevision.asStateFlow()
 
     internal val categorization = SmartCategorizationRepository(this, clock)
+    internal val accountDeletion = DeleteAccountUseCase(this)
     internal val featureFlags = StoreFeatureFlagManager(this)
     internal val recurring = RecurringRepository(this, clock)
     internal val assetRepository = AssetRepository(this, clock)
@@ -91,7 +92,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         FinanceSnapshot(
             accounts().executeAsList().map(Accounts::toDomain),
             categories().executeAsList().map(Categories::toDomain),
-            filteredTransactions(TransactionFilter(), assetBook.events),
+            filteredTransactions(TransactionFilter()),
             budgets().executeAsList().map(::loadBudget),
             templates().executeAsList().map(Transaction_templates::toDomain),
             allDebts().executeAsList().map(Debt_records::toDomain),
@@ -167,11 +168,12 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         val current = requireAccount(id)
         validateAccountName(details.name, exceptId = id)
         require(details.group != AccountGroup.CREDIT_CARD || current.balance != Long.MIN_VALUE)
-        val excluded = details.isExcluded || details.group == AccountGroup.CREDIT_CARD
+        val excluded = current.isArchived || details.isExcluded || details.group == AccountGroup.CREDIT_CARD
         updateAccount(
             details.name.trim(), details.group.name, details.cardStyle?.representativeHex ?: details.colorKey, details.iconKey, excluded.toSqlFlag(),
             details.creditLimit, details.statementDay?.toLong(), details.dueDay?.toLong(),
-            details.reminderEnabled.toSqlFlag(), details.reminderDaysBefore.toLong(), details.cardStyle?.key, details.creditType?.name, id,
+            details.reminderEnabled.toSqlFlag(), details.reminderDaysBefore.toLong(), details.cardStyle?.key, details.creditType?.name,
+            details.accountNumber.forAccountGroup(details.group), details.accountHolderName.forAccountGroup(details.group), id,
         )
         Unit
     }
@@ -183,17 +185,25 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         insertLedger(systemAdjustment(accountId, delta, BALANCE_CORRECTION_CATEGORY, note, at), clock.now())
     }
 
-    fun deleteAccount(id: Long) = withDatabaseLock {
-        currentWalletCount.value = write {
+    fun deleteAccount(id: Long) = removeAccount(id, AccountRemoval.EMPTY)
+
+    internal fun removeAccount(id: Long, resolution: AccountRemoval, destination: Long? = null) = withDatabaseLock {
+        currentWalletCount.value = write(templatesChanged = true) {
+            accountDeletion.execute(this, requireAccount(id), resolution, destination, clock.now())
+            walletCount().executeAsOne()
+        }
+    }
+
+    internal fun unarchiveAccount(id: Long) = withDatabaseLock {
+        currentWalletCount.value = write(templatesChanged = true) {
             requireAccount(id)
-            require(filteredTransactions(TransactionFilter(accountId = id)).isEmpty()) { "Wallet has transaction history" }
-            deleteAccount(id)
+            setAccountArchived(0L, id)
             walletCount().executeAsOne()
         }
     }
 
     fun reorderAccounts(ids: List<Long>) = write {
-        requireOrder(ids, accounts().executeAsList().map(Accounts::id))
+        requireOrder(ids, accounts().executeAsList().filter { it.is_archived == 0L }.map(Accounts::id))
         ids.forEachIndexed { index, id -> orderAccount(index.toLong(), id) }
     }
 
@@ -271,8 +281,20 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     }
 
     /** Returns the principal entry ID and its linked fee entry when applicable. */
-    fun recordTransaction(details: TransactionDetails, zone: TimeZone = TimeZone.currentSystemDefault()): List<Long> = write {
-        recordLedgerTransaction(details, clock.now(), zone)
+    fun recordTransaction(
+        details: TransactionDetails,
+        zone: TimeZone = TimeZone.currentSystemDefault(),
+        receiptRecipientKey: String? = null,
+    ): List<Long> = write {
+        recordLedgerTransaction(details, clock.now(), zone).also { rememberRecipient(receiptRecipientKey, details) }
+    }
+
+    internal fun lookupReceiptRecipient(key: String) = read { receiptRecipient(key).executeAsOneOrNull() }
+
+    private fun FinanceQueries.rememberRecipient(key: String?, details: TransactionDetails) {
+        if (key == null || details.type != TransactionType.EXPENSE) return
+        val title = details.title?.takeIf(String::isNotBlank) ?: details.rawMerchant?.takeIf(String::isNotBlank) ?: return
+        saveReceiptRecipient(key, title, details.categoryId)
     }
 
     internal fun recordBillPayment(sourceId: Long, creditId: Long, amount: Long, zone: TimeZone): Long = write {
@@ -294,6 +316,8 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     fun editTransaction(id: Long, details: TransactionDetails, preserveLegacyMetadata: Boolean = false) = write {
         require(assetLink(id).executeAsOneOrNull() == null) { "This entry belongs to a holding" }
         val previous = requireLedger(id)
+        if (details.accountId != previous.details.accountId) requireActiveAccount(details.accountId)
+        details.toAccountId?.takeIf { it != previous.details.toAccountId }?.let { requireActiveAccount(it) }
         val confirmed = details.copy(
             rawMerchant = previous.details.rawMerchant ?: details.rawMerchant,
             title = details.title ?: previous.details.title.takeIf { preserveLegacyMetadata },
@@ -372,7 +396,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
                 }
             }
             is LedgerSelectionEdit.Wallet, LedgerSelectionEdit.Delete -> {
-                if (edit is LedgerSelectionEdit.Wallet) requireAccount(edit.walletId)
+                if (edit is LedgerSelectionEdit.Wallet) requireActiveAccount(edit.walletId)
                 val fees = rows.mapNotNull { feeForTransfer(it.id.toString()).executeAsOneOrNull()?.toDomain() }
                 val plan = planLedgerSelection(rows, fees, edit)
                 applyLedgerChanges(plan.removed, plan.replacement)
@@ -390,7 +414,8 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         due: LocalDate? = null, note: String? = null,
     ): String = write { createDebt(direction, person, amount, wallet, at, due, note) }
 
-    fun splitExpense(expense: TransactionDetails, person: String, lent: Long): String = write {
+    fun splitExpense(expense: TransactionDetails, person: String, lent: Long, receiptRecipientKey: String? = null): String = write {
+        rememberRecipient(receiptRecipientKey, expense)
         require(expense.type == TransactionType.EXPENSE)
         validateCategoryFor(expense.type, expense.categoryId)
         val personal = DebtAccounting.personalExpense(expense.amount, lent)
@@ -540,6 +565,8 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
 
     fun saveTemplate(details: TemplateDetails, id: Long? = null): Long = write(templatesChanged = true) {
         validateCategoryFor(details.type, details.categoryId)
+        requireActiveAccount(details.accountId)
+        details.toAccountId?.let { requireActiveAccount(it) }
         if (id == null) {
             val order = nextOrder(templates().executeAsList().map(Transaction_templates::sort_order))
             insertTemplate(
@@ -603,6 +630,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
             details.name.trim(), details.group.name, details.cardStyle?.representativeHex ?: details.colorKey, details.iconKey, excluded.toSqlFlag(),
             details.creditLimit, details.statementDay?.toLong(), details.dueDay?.toLong(), order, now.toEpochMilliseconds(),
             details.reminderEnabled.toSqlFlag(), details.reminderDaysBefore.toLong(), details.cardStyle?.key, details.creditType?.name,
+            details.accountNumber.forAccountGroup(details.group), details.accountHolderName.forAccountGroup(details.group),
         )
         val id = newId()
         if (wallet.openingBalance != 0L) {
@@ -615,6 +643,8 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         details: TransactionDetails, now: Instant, parent: Long? = null,
         debtId: String? = null, role: DebtEntryRole? = null, applyBalance: Boolean = true,
     ): Long {
+        requireActiveAccount(details.accountId)
+        details.toAccountId?.let { requireActiveAccount(it) }
         if (applyBalance) applyLedgerChanges(emptyList(), listOf(LedgerEntry(0L, details, debtRole = role)))
         insertTransaction(
             details.type.name, details.amount, details.accountId, details.toAccountId, details.categoryId,
@@ -624,7 +654,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         return newId()
     }
 
-    private fun FinanceQueries.updateLedger(id: Long, details: TransactionDetails, now: Instant) {
+    internal fun FinanceQueries.updateLedger(id: Long, details: TransactionDetails, now: Instant) {
         updateTransaction(details.type.name, details.amount, details.accountId, details.toAccountId, details.categoryId,
             details.note, details.transactionAt.toEpochMilliseconds(), now.toEpochMilliseconds(), details.adminFee, details.rawMerchant,
             details.spendingTag?.key, details.title, id)
@@ -639,7 +669,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     }
 
     private fun FinanceQueries.validateAccountName(name: String, exceptId: Long? = null) {
-        require(accounts().executeAsList().none { it.id != exceptId && it.name.equals(name.trim(), ignoreCase = true) }) {
+        require(accountNamed(name.trim()).executeAsOneOrNull().let { it == null || it == exceptId }) {
             "Wallet names must be unique"
         }
     }
@@ -661,6 +691,12 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
 
     internal fun FinanceQueries.requireAccount(id: Long) =
         requireNotNull(account(id).executeAsOneOrNull()) { "Wallet does not exist" }.toDomain()
+
+    internal fun FinanceQueries.requireActiveAccount(id: Long) =
+        requireAccount(id).also { require(!it.isArchived) { "Choose an active account" } }
+
+    private fun String?.forAccountGroup(group: AccountGroup): String? =
+        if (group == AccountGroup.CASH) null else this?.trim()?.takeIf(String::isNotEmpty)
 
     private fun FinanceQueries.requireCategory(id: Long) =
         requireNotNull(category(id).executeAsOneOrNull()) { "Category does not exist" }.toDomain()

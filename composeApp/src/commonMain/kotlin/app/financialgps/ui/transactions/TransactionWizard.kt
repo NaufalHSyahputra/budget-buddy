@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -147,7 +148,7 @@ internal fun TransactionWizard(
     var removeLinkedDebt by remember(request) { mutableStateOf(false) }
     var split by remember(request) { mutableStateOf(false) }
     var lentDigits by remember(request) { mutableStateOf("") }
-    val wallets = data.snapshot.accounts
+    val wallets = data.activeAccounts
     val walletIds = wallets.map { it.id }
     val suppliedSource = existing?.accountId ?: template?.accountId ?: parsed?.accountId ?: request.source
     val suppliedDestination = existing?.toAccountId ?: template?.toAccountId ?: parsed?.toAccountId ?: request.destination
@@ -166,7 +167,10 @@ internal fun TransactionWizard(
     val scope = rememberCoroutineScope()
     var keypad by remember(request) { mutableStateOf(IdrKeypad(initialAmount?.toString().orEmpty())) }
     var calculator by remember(request) { mutableStateOf(false) }
-    var note by remember(request) { mutableStateOf((existing?.note ?: template?.note ?: parsed?.merchantName).orEmpty()) }
+    var note by remember(request) { mutableStateOf((existing?.note ?: template?.note ?: parsed?.note).orEmpty()) }
+    var receiptTitle by remember(request) { mutableStateOf(parsed?.title.orEmpty()) }
+    var recordReceiptFee by remember(request) { mutableStateOf(true) }
+    val showReceiptFeeToggle = parsed?.matchedInternal == true && parsed.adminFee > 0L
     var debouncedNote by remember(request) { mutableStateOf(note) }
     LaunchedEffect(note) {
         delay(250)
@@ -194,13 +198,15 @@ internal fun TransactionWizard(
 
     val transfer = !debtMode && type == TransactionType.TRANSFER
     val amount = keypad.amount()
-    val adminFee = if (transfer) feeAmount(fee, amount) else 0L
+    val adminFee = if (transfer && recordReceiptFee) feeAmount(fee, amount) else 0L
     val lent = lentDigits.toLongOrNull()
     val useSplit = split && !debtMode && type == TransactionType.EXPENSE && !editing
     val names = data.snapshot.debts.map { it.counterparty }
     val categories = data.snapshot.categories.filter { !it.isHidden && it.type.name == type.name }
     val source = if (transfer) route.from else entryWallet
-    val categorizationInput = CategorizationInput(type, rawMerchant, existing?.title ?: debouncedNote, source, amount)
+    val categorizationInput = CategorizationInput(type, rawMerchant, debouncedNote, source, amount,
+        title = if (parsed != null) receiptTitle else existing?.title, reviewedReceipt = parsed != null,
+        retailItems = parsed?.hasRetailItems == true)
     val rules = data.snapshot.categorization
     val smart = remember(stepTwo, debtMode, readOnly, hasSplit, categorizationInput, categories, rules, parsed) {
         if (!stepTwo || debtMode || readOnly || hasSplit || transfer) CategorizationResult()
@@ -209,9 +215,18 @@ internal fun TransactionWizard(
             val historical = parsed?.historicalCategoryId?.takeIf { id ->
                 type == parsed.type && key != null && key !in rules.suppressed && categories.any { it.id == id }
             }
-            if (result.primarySuggestion == null && result.missingCategorySuggestion == null && historical != null) {
-                result.copy(primarySuggestion = CategorySuggestion(historical, CategorySuggestionSource.LEARNED))
-            } else result
+            val remembered = parsed?.rememberedCategoryId?.takeIf { id -> categories.any { it.id == id } }
+            when {
+                remembered != null && result.primarySuggestion?.source != CategorySuggestionSource.USER_RULE -> {
+                    val alternatives = (listOfNotNull(result.primarySuggestion) + result.alternativeSuggestions)
+                        .filter { it.categoryId != remembered }.take(2)
+                    result.copy(primarySuggestion = CategorySuggestion(remembered, CategorySuggestionSource.LEARNED),
+                        alternativeSuggestions = alternatives)
+                }
+                result.primarySuggestion == null && result.missingCategorySuggestion == null && historical != null ->
+                    result.copy(primarySuggestion = CategorySuggestion(historical, CategorySuggestionSource.LEARNED))
+                else -> result
+            }
         }
     }
     val keyword = remember(categorizationInput) { SmartCategorizationEngine.keyword(categorizationInput) }
@@ -246,7 +261,7 @@ internal fun TransactionWizard(
 
     fun chooseCategory(id: Long) {
         val suggested = smart.primarySuggestion?.categoryId
-        val label = rawMerchant ?: debouncedNote
+        val label = rawMerchant ?: categorizationInput.title?.takeIf(String::isNotBlank) ?: debouncedNote
         overrideRule = if (suggested != null && suggested != id && keyword != null &&
             data.categories[id]?.isSystem == false && noteReady) {
             CategoryRuleDraft(label, id, RuleMatchType.EXACT)
@@ -269,7 +284,7 @@ internal fun TransactionWizard(
                 type, checkNotNull(amount), checkNotNull(source),
                 toAccountId = route.to.takeIf { transfer }, categoryId = category.takeUnless { transfer },
                 note = note.trim().ifEmpty { null }, transactionAt = at, adminFee = checkNotNull(adminFee),
-                rawMerchant = rawMerchant, title = existing?.title,
+                rawMerchant = rawMerchant, title = if (parsed != null) receiptTitle.trim().ifEmpty { null } else existing?.title,
             ),
             if (useSplit) ExpenseSplit(person, checkNotNull(lent)) else null,
         )
@@ -547,6 +562,10 @@ internal fun TransactionWizard(
                                     if (!transferSummary && (!debtMode || parsed != null)) {
                                         RupiahField("Amount", keypad.digits, { keypad = IdrKeypad(it) }, !saving)
                                     }
+                                    if (parsed != null && !debtMode) {
+                                        WalletTextField(receiptTitle, { receiptTitle = it }, "Title",
+                                            Modifier.fillMaxWidth(), placeholder = "Merchant or recipient", enabled = !saving)
+                                    }
                                     DescriptionField(note, { note = it }, data, !saving,
                                         if (editing || debtMode) Modifier else Modifier.focusRequester(focusRequester))
                                     if (!transferSummary) {
@@ -555,7 +574,17 @@ internal fun TransactionWizard(
                                     }
                                     if (transfer) {
                                         FormDivider()
-                                        AdminFeeFields(fee, { fee = it }, amount, data.accounts[route.from]?.details?.name, !saving)
+                                        if (showReceiptFeeToggle) {
+                                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                                .toggleable(recordReceiptFee, enabled = !saving, role = Role.Checkbox) { recordReceiptFee = it },
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                Checkbox(recordReceiptFee, onCheckedChange = null, enabled = !saving)
+                                                Text("Record admin fee (${(fee.toLongOrNull() ?: 0L).formatIdr()}) separately",
+                                                    Modifier.weight(1f).padding(start = AppSpacing.sm), style = typography.bodySm)
+                                            }
+                                        }
+                                        if (recordReceiptFee) AdminFeeFields(fee, { fee = it }, amount,
+                                            data.accounts[route.from]?.details?.name, !saving)
                                     }
                                     if (!debtMode && !editing && type == TransactionType.EXPENSE) {
                                         FormDivider()
@@ -849,7 +878,7 @@ private fun FinanceScreenData.recentWallet(category: Long? = null): Long? =
 
 private fun defaultSource(data: FinanceScreenData, except: Long?, amount: Long?): Long? {
     if (except != null) {
-        val other = data.snapshot.accounts.filter { it.id != except }
+        val other = data.activeAccounts.filter { it.id != except }
         val funding = other.filter { it.details.group != AccountGroup.CREDIT_CARD }
         return (
             funding.firstOrNull { !it.details.isExcluded && it.balance >= (amount ?: 0L) }
@@ -858,6 +887,6 @@ private fun defaultSource(data: FinanceScreenData, except: Long?, amount: Long?)
                 ?: other.firstOrNull()
             )?.id
     }
-    return data.recentWallet() ?: data.snapshot.accounts.firstOrNull()?.id
+    return data.recentWallet() ?: data.activeAccounts.firstOrNull()?.id
 }
 

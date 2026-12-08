@@ -62,7 +62,7 @@ internal object ReminderEngine {
         accounts.mapNotNull { account ->
             val details = account.details
             val dueDay = details.dueDay ?: return@mapNotNull null
-            if (details.group != AccountGroup.CREDIT_CARD || !details.reminderEnabled || account.balance >= 0) return@mapNotNull null
+            if (account.isArchived || details.group != AccountGroup.CREDIT_CARD || !details.reminderEnabled || account.balance >= 0) return@mapNotNull null
             val due = nextDue(today, dueDay)
             val paid = ledger.any { entry ->
                 val row = entry.details

@@ -410,7 +410,7 @@ private fun LedgerBulkToolbar(
 ) = FinanceCard(Modifier.fillMaxWidth(), padding = 8.dp, spacing = 0.dp) {
     val categoryType = selected.map { it.details.type }.distinct().singleOrNull()?.takeUnless { it == TransactionType.TRANSFER }
     val categories = data.snapshot.categories.filter { !it.isHidden && it.type.name == categoryType?.name }
-    val wallets = data.snapshot.accounts.filter { wallet -> selected.none { it.details.toAccountId == wallet.id } }
+    val wallets = data.activeAccounts.filter { wallet -> selected.none { it.details.toAccountId == wallet.id } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         SingleLineText("${selected.size} selected", style = LocalAppTypography.current.labelLg.tabularNumerals())
         ChoiceMenu(categories.map { it.id to it.name.categoryDisplayName() }, { onEdit(LedgerSelectionEdit.Category(it)) }) { open ->
@@ -555,7 +555,7 @@ private fun LedgerInspector(
     val category = data.categories[row.categoryId]
     val wallet = data.accounts[row.accountId]
     val categories = data.snapshot.categories.filter { !it.isHidden && it.type.name == row.type.name }
-    val walletOptions = data.snapshot.accounts.filterNot { it.id == row.toAccountId }
+    val walletOptions = data.activeAccounts.filterNot { it.id == row.toAccountId }
     val amountValue = amount.toLongOrNull()?.takeIf { it > 0 && it <= Long.MAX_VALUE - row.adminFee }
 
     FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 8.dp) {

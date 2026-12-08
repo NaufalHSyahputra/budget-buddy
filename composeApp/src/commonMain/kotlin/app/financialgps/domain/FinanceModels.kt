@@ -34,6 +34,8 @@ data class AccountDetails(
     val reminderDaysBefore: Int = 3,
     val cardStyle: WalletCardStyle? = null,
     val creditType: CreditAccountType? = null,
+    val accountNumber: String? = null,
+    val accountHolderName: String? = null,
 ) {
     init {
         require(name.isNotBlank())
@@ -52,6 +54,7 @@ data class Account(
     val balance: Long,
     val sortOrder: Long,
     val createdAt: Instant,
+    val isArchived: Boolean = false,
 )
 
 data class Category(

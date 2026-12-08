@@ -40,6 +40,7 @@ class DashboardStoreTest {
             val legacy = folder.resolve("version-four.db").absolutePath
             portability.exportDatabaseFile(legacy)
             FinanceSchema.open(legacy).use { db ->
+                db.removeAccountDetailsSchema()
                 listOf("dashboard_widget_prefs", "dashboard_settings", "reviewed_transactions").forEach {
                     db.execSQL("DROP TABLE $it")
                 }
@@ -53,7 +54,7 @@ class DashboardStoreTest {
                 db.execSQL("PRAGMA user_version = 4")
             }
             portability.validateAndRestoreDatabaseFile(legacy)
-            FinanceSchema.open(path).use { assertEquals(9L, it.longValue("PRAGMA user_version")) }
+            FinanceSchema.open(path).use { assertEquals(10L, it.longValue("PRAGMA user_version")) }
             assertEquals(DashboardPreferences().widgets, store.dashboardWidgets.widgets.value)
             assertEquals(35_000L, store.listAccounts().single().balance)
             assertEquals("Pocket", store.snapshot().assetBook.holdings.single().details.name)

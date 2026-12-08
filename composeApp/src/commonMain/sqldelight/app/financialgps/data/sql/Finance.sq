@@ -30,6 +30,12 @@ CREATE TABLE accounts (
     reminder_days_before INTEGER NOT NULL DEFAULT 3 CHECK (reminder_days_before IN (1, 3, 5, 7)),
     wallet_card_style TEXT,
     credit_type TEXT CHECK (credit_type IS NULL OR (account_group = 'CREDIT_CARD' AND credit_type IN ('CREDIT_CARD', 'PAY_LATER'))),
+    account_number TEXT,
+    account_holder_name TEXT,
+    is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+    deleted_at_epoch INTEGER,
+    is_dirty INTEGER NOT NULL DEFAULT 0 CHECK (is_dirty IN (0, 1)),
+    excluded_before_archive INTEGER,
     CHECK (
         (account_group = 'CREDIT_CARD' AND is_excluded = 1 AND balance > -9223372036854775808)
         OR (account_group != 'CREDIT_CARD' AND credit_limit IS NULL AND statement_day IS NULL AND due_day IS NULL)
@@ -93,6 +99,7 @@ CREATE TABLE transactions (
     raw_merchant TEXT,
     spending_tag TEXT CHECK (spending_tag IS NULL OR (type = 'EXPENSE' AND spending_tag IN ('needs', 'self_reward', 'treat_gift', 'impulse'))),
     title TEXT,
+    deleted_at_epoch INTEGER,
     CHECK (
         (type = 'TRANSFER' AND to_account_id IS NOT NULL AND to_account_id != account_id AND category_id IS NULL)
         OR (type IN ('EXPENSE', 'INCOME') AND to_account_id IS NULL AND category_id IS NOT NULL)
@@ -252,6 +259,8 @@ CREATE TABLE savings_investment_accounts (
     is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    wallet_id INTEGER REFERENCES accounts(id),
+    deleted_at_epoch INTEGER,
     CHECK ((asset_type = 'SAVINGS_POCKET') = (module_group = 'SAVINGS')),
     CHECK ((asset_type = 'TIME_DEPOSIT') = (maturity_date_epoch IS NOT NULL)),
     CHECK (maturity_date_epoch IS NULL OR maturity_date_epoch > start_date_epoch),
@@ -316,31 +325,110 @@ updateTheme:
 UPDATE app_settings SET theme_mode = ? WHERE id = 1;
 
 accounts:
-SELECT * FROM accounts ORDER BY sort_order, id;
+SELECT * FROM accounts WHERE deleted_at_epoch IS NULL ORDER BY sort_order, id;
 
 walletCount:
-SELECT count(*) FROM accounts;
+SELECT count(*) FROM accounts WHERE deleted_at_epoch IS NULL AND is_archived = 0;
 
 account:
-SELECT * FROM accounts WHERE id = ?;
+SELECT * FROM accounts WHERE id = ? AND deleted_at_epoch IS NULL;
 
 insertAccount:
-INSERT INTO accounts (name, account_group, color_key, icon_key, is_excluded, credit_limit, statement_day, due_day, sort_order, created_at, reminder_enabled, reminder_days_before, wallet_card_style, credit_type)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO accounts (name, account_group, color_key, icon_key, is_excluded, credit_limit, statement_day, due_day, sort_order, created_at, reminder_enabled, reminder_days_before, wallet_card_style, credit_type, account_number, account_holder_name)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateAccount:
 UPDATE accounts
-SET name = ?, account_group = ?, color_key = ?, icon_key = ?, is_excluded = ?, credit_limit = ?, statement_day = ?, due_day = ?, reminder_enabled = ?, reminder_days_before = ?, wallet_card_style = ?, credit_type = ?
+SET name = ?, account_group = ?, color_key = ?, icon_key = ?, is_excluded = ?, credit_limit = ?, statement_day = ?, due_day = ?, reminder_enabled = ?, reminder_days_before = ?, wallet_card_style = ?, credit_type = ?, account_number = ?, account_holder_name = ?, is_dirty = 1
 WHERE id = ?;
 
 setAccountBalance:
-UPDATE accounts SET balance = ? WHERE id = ?;
+UPDATE accounts SET balance = ?, is_dirty = 1 WHERE id = ?;
 
 orderAccount:
 UPDATE accounts SET sort_order = ? WHERE id = ?;
 
-deleteAccount:
-DELETE FROM accounts WHERE id = ?;
+accountNamed:
+SELECT id FROM accounts WHERE name = ?;
+
+setAccountArchived:
+UPDATE accounts SET is_archived = :archived, is_dirty = 1,
+    excluded_before_archive = CASE WHEN :archived = 1 THEN is_excluded ELSE NULL END,
+    is_excluded = CASE WHEN :archived = 1 OR account_group = 'CREDIT_CARD' THEN 1 ELSE coalesce(excluded_before_archive, is_excluded) END
+WHERE id = :id AND is_archived != :archived;
+
+tombstoneAccount:
+UPDATE accounts SET deleted_at_epoch = :at, is_dirty = 1 WHERE id = :id;
+
+accountLinkedCount:
+SELECT
+    (SELECT count(*) FROM transactions WHERE deleted_at_epoch IS NULL AND (account_id = :wallet OR to_account_id = :wallet)) +
+    (SELECT count(*) FROM recurring_series WHERE deleted_at_epoch IS NULL AND (wallet_id = CAST(:wallet AS TEXT) OR destination_wallet_id = CAST(:wallet AS TEXT))) +
+    (SELECT count(*) FROM savings_investment_accounts WHERE deleted_at_epoch IS NULL AND wallet_id = :wallet) +
+    (SELECT count(*) FROM debt_records WHERE wallet_id = CAST(:wallet AS TEXT)) +
+    (SELECT count(*) FROM debt_repayments WHERE wallet_id = CAST(:wallet AS TEXT))
+AS linked_count;
+
+tombstoneTransaction:
+UPDATE transactions SET deleted_at_epoch = :at, updated_at = :at WHERE id = :id;
+
+detachTransferFee:
+UPDATE transactions SET parent_transaction_id = NULL WHERE id = ?;
+
+tombstoneAccountAssets:
+UPDATE savings_investment_accounts SET deleted_at_epoch = :at, updated_at = :at WHERE wallet_id = :wallet AND deleted_at_epoch IS NULL;
+
+moveAccountAssets:
+UPDATE savings_investment_accounts SET wallet_id = :target, updated_at = :at WHERE wallet_id = :wallet AND deleted_at_epoch IS NULL;
+
+linkAssetWallet:
+UPDATE savings_investment_accounts SET wallet_id = :wallet WHERE id = :id AND wallet_id IS NULL;
+
+tombstoneAccountSchedules:
+UPDATE recurring_series SET deleted_at_epoch = :at, updated_at = :at
+WHERE deleted_at_epoch IS NULL AND (wallet_id = :wallet OR destination_wallet_id = :wallet);
+
+tombstoneCollapsedSchedules:
+UPDATE recurring_series SET deleted_at_epoch = :at, updated_at = :at
+WHERE deleted_at_epoch IS NULL AND ((wallet_id = :wallet AND destination_wallet_id = :target)
+    OR (wallet_id = :target AND destination_wallet_id = :wallet));
+
+moveAccountSchedules:
+UPDATE recurring_series SET wallet_id = CASE WHEN wallet_id = :wallet THEN :target ELSE wallet_id END,
+    destination_wallet_id = CASE WHEN destination_wallet_id = :wallet THEN :target ELSE destination_wallet_id END, updated_at = :at
+WHERE deleted_at_epoch IS NULL AND (wallet_id = :wallet OR destination_wallet_id = :wallet);
+
+removeAccountTemplates:
+DELETE FROM transaction_templates WHERE account_id = :wallet OR to_account_id = :wallet;
+
+removeCollapsedTemplates:
+DELETE FROM transaction_templates WHERE (account_id = :wallet AND to_account_id = :target) OR (account_id = :target AND to_account_id = :wallet);
+
+moveAccountTemplates:
+UPDATE transaction_templates SET account_id = CASE WHEN account_id = :wallet THEN :target ELSE account_id END,
+    to_account_id = CASE WHEN to_account_id = :wallet THEN :target ELSE to_account_id END
+WHERE account_id = :wallet OR to_account_id = :wallet;
+
+moveAccountDebts:
+UPDATE debt_records SET wallet_id = :target, updated_at = :at WHERE wallet_id = :wallet;
+
+moveAccountRepayments:
+UPDATE debt_repayments SET wallet_id = :target WHERE wallet_id = :wallet;
+
+moveAccountRules:
+UPDATE user_category_rules SET wallet_id = :target, updated_at = :at WHERE wallet_id = :wallet;
+
+CREATE TABLE receipt_recipients (
+    normalized_account_number TEXT NOT NULL PRIMARY KEY,
+    last_title TEXT NOT NULL,
+    last_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL
+);
+
+receiptRecipient:
+SELECT * FROM receipt_recipients WHERE normalized_account_number = ?;
+
+saveReceiptRecipient:
+INSERT OR REPLACE INTO receipt_recipients VALUES (?, ?, ?);
 
 categories:
 SELECT * FROM categories ORDER BY sort_order, id;
@@ -374,11 +462,11 @@ SELECT
     (SELECT count(*) FROM recurring_series WHERE category_id = CAST(:id AS TEXT)) AS uses;
 
 transaction:
-SELECT * FROM transactions WHERE id = ?;
+SELECT * FROM transactions WHERE id = ? AND deleted_at_epoch IS NULL;
 
 transactions:
 SELECT * FROM transactions
-WHERE (:start IS NULL OR transaction_at >= :start)
+WHERE deleted_at_epoch IS NULL AND (:start IS NULL OR transaction_at >= :start)
   AND (:end_exclusive IS NULL OR transaction_at < :end_exclusive)
   AND (:wallet IS NULL OR account_id = :wallet OR to_account_id = :wallet)
   AND (:category IS NULL OR category_id = :category)
@@ -387,14 +475,14 @@ WHERE (:start IS NULL OR transaction_at >= :start)
 ORDER BY transaction_at DESC, created_at DESC, id DESC;
 
 transactionIdentities:
-SELECT * FROM transaction_identities;
+SELECT i.* FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id WHERE t.deleted_at_epoch IS NULL;
 
 transactionIdForUuid:
-SELECT transaction_id FROM transaction_identities WHERE uuid = ?;
+SELECT i.transaction_id FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id WHERE i.uuid = ? AND t.deleted_at_epoch IS NULL;
 
 ruleTransactionCandidates:
 SELECT t.* FROM transactions t JOIN categories c ON c.id = t.category_id
-WHERE t.type = :kind AND c.is_system = 0 AND t.parent_transaction_id IS NULL
+WHERE t.deleted_at_epoch IS NULL AND t.type = :kind AND c.is_system = 0 AND t.parent_transaction_id IS NULL
   AND t.debt_record_id IS NULL
   AND (:wallet IS NULL OR t.account_id = :wallet)
   AND (:minimum IS NULL OR t.amount >= :minimum)
@@ -405,7 +493,8 @@ ORDER BY t.transaction_at DESC, t.created_at DESC, t.id DESC;
 
 recentWallet:
 SELECT account_id FROM transactions
-WHERE (:category IS NULL OR category_id = :category)
+WHERE deleted_at_epoch IS NULL AND account_id IN (SELECT id FROM accounts WHERE deleted_at_epoch IS NULL AND is_archived = 0)
+  AND (:category IS NULL OR category_id = :category)
   AND (category_id IS NULL OR category_id IN (SELECT id FROM categories WHERE type != 'SYSTEM'))
 ORDER BY created_at DESC, id DESC LIMIT 1;
 
@@ -473,7 +562,10 @@ reassignBudgets:
 UPDATE budgets SET category_id = ?, updated_at = ? WHERE category_id = ?;
 
 templates:
-SELECT * FROM transaction_templates ORDER BY sort_order, id;
+SELECT * FROM transaction_templates
+WHERE account_id IN (SELECT id FROM accounts WHERE deleted_at_epoch IS NULL AND is_archived = 0)
+  AND (to_account_id IS NULL OR to_account_id IN (SELECT id FROM accounts WHERE deleted_at_epoch IS NULL AND is_archived = 0))
+ORDER BY sort_order, id;
 
 template:
 SELECT * FROM transaction_templates WHERE id = ?;
@@ -500,10 +592,10 @@ SELECT last_insert_rowid();
 
 
 feeForTransfer:
-SELECT * FROM transactions WHERE parent_transaction_id = ?;
+SELECT * FROM transactions WHERE parent_transaction_id = ? AND deleted_at_epoch IS NULL;
 
 allDebts:
-SELECT * FROM debt_records ORDER BY created_at DESC, id;
+SELECT * FROM debt_records WHERE wallet_id IN (SELECT CAST(id AS TEXT) FROM accounts WHERE deleted_at_epoch IS NULL) ORDER BY created_at DESC, id;
 
 debtsFromTransaction:
 SELECT * FROM debt_records WHERE source_transaction_id = ?;
@@ -528,10 +620,10 @@ deleteDebt:
 DELETE FROM debt_records WHERE id = ?;
 
 debtTransactions:
-SELECT * FROM transactions WHERE debt_record_id = ?;
+SELECT * FROM transactions WHERE debt_record_id = ? AND deleted_at_epoch IS NULL;
 
 allRepayments:
-SELECT * FROM debt_repayments ORDER BY paid_at DESC, id;
+SELECT * FROM debt_repayments WHERE debt_record_id IN (SELECT d.id FROM debt_records d JOIN accounts a ON a.id = d.wallet_id WHERE a.deleted_at_epoch IS NULL) AND wallet_id IN (SELECT CAST(id AS TEXT) FROM accounts WHERE deleted_at_epoch IS NULL) ORDER BY paid_at DESC, id;
 
 insertRepayment:
 INSERT INTO debt_repayments (id, debt_record_id, amount, wallet_id, transaction_id, note, paid_at)
@@ -612,10 +704,10 @@ putAssetPreferences:
 INSERT OR REPLACE INTO asset_preferences(id, auto_sync_gold_price, gold_price_base_url, maturity_reminders) VALUES (1, ?, ?, ?);
 
 assets:
-SELECT * FROM savings_investment_accounts ORDER BY created_at, id;
+SELECT * FROM savings_investment_accounts WHERE deleted_at_epoch IS NULL ORDER BY created_at, id;
 
 asset:
-SELECT * FROM savings_investment_accounts WHERE id = ?;
+SELECT * FROM savings_investment_accounts WHERE id = ? AND deleted_at_epoch IS NULL;
 
 insertAsset:
 INSERT INTO savings_investment_accounts(
@@ -713,6 +805,7 @@ CREATE TABLE recurring_series (
     notes TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    deleted_at_epoch INTEGER,
     CHECK ((type = 'TRANSFER' AND destination_wallet_id IS NOT NULL AND destination_wallet_id != wallet_id AND category_id IS NULL)
         OR (type IN ('EXPENSE', 'INCOME') AND destination_wallet_id IS NULL AND category_id IS NOT NULL)),
     CHECK ((cadence IN ('WEEKLY', 'BIWEEKLY') AND day_of_week IS NOT NULL AND day_of_month IS NULL)
@@ -737,16 +830,16 @@ CREATE INDEX recurring_status_due ON recurring_series(status, next_due_date_epoc
 CREATE INDEX occurrence_status_date ON recurring_occurrences(status, scheduled_date_epoch);
 
 recurringSeries:
-SELECT * FROM recurring_series ORDER BY next_due_date_epoch, id;
+SELECT * FROM recurring_series WHERE deleted_at_epoch IS NULL ORDER BY next_due_date_epoch, id;
 
 recurringSeriesById:
-SELECT * FROM recurring_series WHERE id = ?;
+SELECT * FROM recurring_series WHERE id = ? AND deleted_at_epoch IS NULL;
 
 deleteRecurringSeries:
 DELETE FROM recurring_series WHERE id = ?;
 
 recurringOccurrences:
-SELECT * FROM recurring_occurrences ORDER BY scheduled_date_epoch, id;
+SELECT o.* FROM recurring_occurrences o JOIN recurring_series s ON s.id = o.series_id WHERE s.deleted_at_epoch IS NULL ORDER BY o.scheduled_date_epoch, o.id;
 
 recurringForSeries:
 SELECT * FROM recurring_occurrences WHERE series_id = ? ORDER BY scheduled_date_epoch;

@@ -33,7 +33,7 @@ data class CreditCardDueAlert(
 
 object AccountCashflowEngine {
     fun totalLiquidBalance(accounts: Iterable<Account>): Long = accounts
-        .filter { !it.details.isExcluded && it.details.group != AccountGroup.CREDIT_CARD }
+        .filter { !it.isArchived && !it.details.isExcluded && it.details.group != AccountGroup.CREDIT_CARD }
         .fold(0L) { total, account -> addIdr(total, account.balance) }
 
     fun cycleCashflow(

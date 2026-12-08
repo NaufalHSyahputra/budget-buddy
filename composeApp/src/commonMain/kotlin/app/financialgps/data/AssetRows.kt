@@ -55,10 +55,12 @@ internal fun AssetEvents.toEvent() = AssetEvent(
     profit_affects_wallet != 0L, Instant.fromEpochMilliseconds(event_at),
 )
 
-internal fun FinanceQueries.readAssetBook() = AssetBook(
-    readFeatureFlags(), assets().executeAsList().map(Savings_investment_accounts::toHolding),
-    assetEvents().executeAsList().map(AssetEvents::toEvent), readGoldPrices(), readAssetPreferences(),
-)
+internal fun FinanceQueries.readAssetBook(): AssetBook {
+    val holdings = assets().executeAsList().map(Savings_investment_accounts::toHolding)
+    val ids = holdings.mapTo(mutableSetOf()) { it.id }
+    return AssetBook(readFeatureFlags(), holdings,
+        assetEvents().executeAsList().filter { it.asset_id in ids }.map(AssetEvents::toEvent), readGoldPrices(), readAssetPreferences())
+}
 
 internal fun List<LedgerEntry>.attachAssetLinks(events: List<AssetEvent>): List<LedgerEntry> {
     if (events.isEmpty()) return this

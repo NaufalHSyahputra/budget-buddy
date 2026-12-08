@@ -26,9 +26,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.financialgps.domain.AccountGroup
 import app.financialgps.domain.billReminderLeadTimes
 import app.financialgps.ui.components.FinanceCard
-import app.financialgps.ui.components.IconPicker
+import app.financialgps.ui.components.CatalogIconField
 import app.financialgps.ui.theme.AppShapes
 import app.financialgps.ui.theme.AppSpacing
 import app.financialgps.ui.theme.LocalAppColors
@@ -44,12 +45,14 @@ internal fun WalletEditorPreview(draft: WalletDraft, currentBalance: Long?) {
     val opening = draft.openingAmount.toLongOrNull() ?: 0L
     val previewAmount = currentBalance ?: if (draft.isCreditCard && opening > 0L) -opening else opening
     TactileWalletCard(
-        draft.name.ifBlank { "Wallet preview" }, draft.icon, draft.resolvedCardStyle, previewAmount,
+        draft.name.ifBlank { "Wallet preview" }, draft.iconKey, draft.resolvedCardStyle, previewAmount,
     )
 }
 
 @Composable
-internal fun WalletEditor(draft: WalletDraft, update: (WalletDraft) -> Unit, enabled: Boolean, showOpening: Boolean) {
+internal fun WalletEditor(
+    draft: WalletDraft, update: (WalletDraft) -> Unit, enabled: Boolean, showOpening: Boolean, onChooseIcon: () -> Unit,
+) {
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
     val currentType = draft.type
@@ -93,6 +96,24 @@ internal fun WalletEditor(draft: WalletDraft, update: (WalletDraft) -> Unit, ena
         }
     }
 
+    if (draft.group != AccountGroup.CASH) {
+        val numberLabel = when {
+            draft.isCreditCard -> "Card / Account Number"
+            draft.group == AccountGroup.E_WALLET -> "Phone / Account Number"
+            else -> "Account Number"
+        }
+        val holderLabel = if (draft.isCreditCard) "Cardholder Name" else "Account Holder Name"
+        FinanceCard(Modifier.fillMaxWidth(), spacing = AppSpacing.sm) {
+            FieldLabel(numberLabel)
+            WalletTextField(draft.accountNumber, { update(draft.copy(accountNumber = it.take(48))) },
+                numberLabel, Modifier.fillMaxWidth(), placeholder = "Optional", enabled = enabled,
+                keyboardType = KeyboardType.Phone, clearable = true)
+            FieldLabel(holderLabel)
+            WalletTextField(draft.accountHolderName, { update(draft.copy(accountHolderName = it.take(100))) },
+                holderLabel, Modifier.fillMaxWidth(), placeholder = "Optional", enabled = enabled, clearable = true)
+        }
+    }
+
     if (showOpening || draft.isCreditCard) FinanceCard(Modifier.fillMaxWidth(), spacing = AppSpacing.sm) {
         if (showOpening) RupiahField(
             "Initial Balance", draft.openingAmount,
@@ -128,8 +149,7 @@ internal fun WalletEditor(draft: WalletDraft, update: (WalletDraft) -> Unit, ena
     }
 
     FinanceCard(Modifier.fillMaxWidth(), spacing = AppSpacing.lg) {
-        IconPicker(draft.icon, WalletIcon.entries, WalletIcon::resource, WalletIcon::label,
-            { update(draft.copy(icon = it)) }, enabled)
+        CatalogIconField(draft.iconKey, enabled, onChooseIcon)
         WalletCardStylePicker(draft.resolvedCardStyle, enabled) { update(draft.copy(cardStyle = it)) }
     }
 

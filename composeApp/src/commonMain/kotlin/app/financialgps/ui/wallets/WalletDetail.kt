@@ -121,7 +121,7 @@ private fun WalletHero(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.lg),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-            WalletCardIcon(WalletIcon.fromKey(details.iconKey), cardColors)
+            WalletCardIcon(details.iconKey, cardColors)
             SingleLineText(details.name, Modifier.weight(1f), style = typography.headlineMd, color = cardColors.onCard)
             StatusPill(type.label, cardColors.iconBadgeBackground, cardColors.onCard)
         }

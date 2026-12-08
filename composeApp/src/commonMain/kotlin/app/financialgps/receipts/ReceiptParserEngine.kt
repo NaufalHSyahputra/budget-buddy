@@ -1,6 +1,8 @@
 package app.financialgps.receipts
 
 import app.financialgps.domain.Account
+import app.financialgps.domain.AccountMatcher
+import app.financialgps.domain.AccountNumberNormalizer
 import app.financialgps.domain.Category
 import app.financialgps.domain.LedgerEntry
 import app.financialgps.domain.MerchantLexicon
@@ -25,10 +27,18 @@ internal data class ParsedReceipt(
     val categoryId: Long?,
     val at: Instant,
     val historicalCategoryId: Long? = null,
+    val title: String? = merchantName,
+    val note: String = "",
+    val hasRetailItems: Boolean = false,
+    val matchedInternal: Boolean = false,
+    val externalAccountKey: String? = null,
+    val rememberedCategoryId: Long? = null,
 )
 
 internal object ReceiptParserEngine {
     private val principalLabel = Regex("""\b(?:nominal|jumlah transfer|nilai transaksi|subtotal|sub total)\b""", RegexOption.IGNORE_CASE)
+    private val posTotal = Regex("""^\s*(?:total belanja|total bayar|total)\b(?=\s*(?:$|[:=]|[0-9]|rp\.?\s*\d|idr\s*\d))""", RegexOption.IGNORE_CASE)
+    private val channelFee = Regex("""^\s*(?:bi[\s-]*fast|rtol)\b[\s:–-]*(?=rp\b|idr\b|rp\d)""", RegexOption.IGNORE_CASE)
     private val feeLabel = Regex("""\b(?:biaya admin(?:istrasi)?|biaya transaksi|biaya layanan|admin fee)\b""", RegexOption.IGNORE_CASE)
     private val totalLabel = Regex("""\b(?:grand total|total bayar|total pembayaran|total transfer|total transaksi|total)\b""", RegexOption.IGNORE_CASE)
     private val otherMoneyLabel = Regex("""\b(?:harga|jumlah bayar|amount|payment amount|tagihan)\b""", RegexOption.IGNORE_CASE)
@@ -40,7 +50,10 @@ internal object ReceiptParserEngine {
     private val companyHeader = Regex("""^\s*(?:PT|CV)[.\s]+\p{L}""", RegexOption.IGNORE_CASE)
     private val taggedName = Regex("""^\s*(?:nama merchant|nama toko|merchant(?: name)?|toko|dibayar ke|kepada|nama penerima|penerima|tujuan)\s*(?:[:\-]\s*)?(.*)$""", RegexOption.IGNORE_CASE)
     private val income = Regex("""\b(?:transfer masuk|dana masuk|uang masuk|terima dana|kredit|cashback|refund)\b""", RegexOption.IGNORE_CASE)
-    private val transfer = Regex("""\b(?:transfer|bi[\s-]*fast|top[\s-]*up|isi saldo|virtual account)\b""", RegexOption.IGNORE_CASE)
+    private val transfer = Regex("""\b(?:transfer|bi[\s-]*fast|rtol|top[\s-]*up|isi saldo|virtual account)\b""", RegexOption.IGNORE_CASE)
+    private val retailPayment = Regex("""^\s*(?:qris|debit|gopay|ovo|dana|shopeepay|payment|bayar|pembayaran)\b""", RegexOption.IGNORE_CASE)
+    private val channelTopUp = Regex("""\b(?:top[ -]*up|isi saldo)\b""", RegexOption.IGNORE_CASE)
+    private val sourceApp = Regex("""\b(?:mybca|livin|brimo|wondr)\b""", RegexOption.IGNORE_CASE)
     private val qris = Regex("""\bqris\b""", RegexOption.IGNORE_CASE)
     private val statuses = listOf(
         "Menunggu Pembayaran" to "Awaiting payment", "Dibatalkan" to "Canceled",
@@ -120,23 +133,47 @@ internal object ReceiptParserEngine {
         }
         val viaQris = qris.containsMatchIn(fullText)
         val institution = detected?.first ?: "QRIS".takeIf { viaQris }
-        val from = findAccount(accounts, detected?.second ?: listOfNotNull(institution))
-        val recipient = findName(rows)
-        val to = recipient?.let { findAccount(accounts.filterNot { it.id == from }, listOf(it)) }
+        val active = accounts.filterNot(Account::isArchived)
+        val retail = ReceiptContent.retailTitle(rows)
+        val (sourceParty, destinationParty) = if (retail == null) ReceiptContent.parties(rows) else ReceiptParty(null, null) to ReceiptParty(null, null)
+        val incoming = income.containsMatchIn(fullText) && retail == null
+        val matchedDestination = destinationParty.number?.let { AccountMatcher.match(it, destinationParty.holder, active)?.id }
+        val external = destinationParty.externalKey.takeIf { matchedDestination == null && !incoming }
+        val retailerPayment = if (retail == null) null else rows.asReversed().firstNotNullOfOrNull { row ->
+            if (!retailPayment.containsMatchIn(row)) return@firstNotNullOfOrNull null
+            val aliases = institutions.firstOrNull { (_, names) -> names.any { containsWords(row, it) } }?.second
+            findAccount(active, aliases ?: listOf("QRIS").takeIf { qris.containsMatchIn(row) }.orEmpty())
+        }
+        val recipient = if (retail == null) destinationParty.holder ?: findName(rows) else null
+        val matchedSource = sourceParty.number?.let { AccountMatcher.match(it, sourceParty.holder, active)?.id }
+        val institutionWallet = findAccount(active.filterNot { it.id == matchedDestination },
+            detected?.second ?: listOfNotNull(institution))
+        val from = (retailerPayment ?: matchedSource ?: institutionWallet).takeUnless { it == matchedDestination }
+        val to = matchedDestination ?: recipient?.takeIf { destinationParty.number == null }?.let {
+            findAccount(active.filterNot { it.id == from }, listOf(it))
+        }
         val type = when {
-            income.containsMatchIn(fullText) -> TransactionType.INCOME
+            retail != null -> TransactionType.EXPENSE
+            matchedDestination != null -> TransactionType.TRANSFER
+            incoming -> TransactionType.INCOME
+            external != null || destinationParty.number != null -> TransactionType.EXPENSE
             transfer.containsMatchIn(fullText) || (to != null && !viaQris) -> TransactionType.TRANSFER
             else -> TransactionType.EXPENSE
         }
-        val total = anchoredAmount(rows, totalLabel) { !principalLabel.containsMatchIn(it) && !feeLabel.containsMatchIn(it) }
+        val total = anchoredAmount(rows, if (retail == null) totalLabel else posTotal) {
+            !principalLabel.containsMatchIn(it) && !feeLabel.containsMatchIn(it)
+        }
         val principal = anchoredAmount(rows, principalLabel)
-        val fee = anchoredAmount(rows, feeLabel) ?: 0L
+        val fee = if (retail != null) 0L else anchoredAmount(rows, feeLabel) ?: anchoredAmount(rows, channelFee) ?: 0L
         val other = anchoredAmount(rows, otherMoneyLabel)
-        val prefixedFallback = rows.asSequence().filterNot { feeLabel.containsMatchIn(it) || nonMonetaryLabel.containsMatchIn(it) }
+        val prefixedFallback = rows.asSequence().filterNot { feeLabel.containsMatchIn(it) || channelFee.containsMatchIn(it) || nonMonetaryLabel.containsMatchIn(it) }
             .mapNotNull { row -> amounts(row, monetaryRow = false, prefixOnly = true).lastOrNull() }.maxOrNull()
         val transferPrincipal = principal ?: total?.minus(fee)?.takeIf { total >= fee } ?: other ?: prefixedFallback
-        val amount = (if (type == TransactionType.TRANSFER) transferPrincipal else total ?: principal ?: other ?: prefixedFallback)
-            ?.takeIf { it > 0 }
+        val amount = when {
+            retail != null -> total
+            type == TransactionType.TRANSFER -> transferPrincipal
+            else -> total ?: principal?.let { if (external != null && it <= Long.MAX_VALUE - fee) it + fee else it } ?: other ?: prefixedFallback
+        }?.takeIf { it > 0 }
         val mismatch = type == TransactionType.TRANSFER && principal != null && total != null &&
             (principal > Long.MAX_VALUE - fee || principal + fee != total)
         val warning = statuses.firstOrNull { (keyword, _) -> containsWords(fullText, keyword) }?.let { (_, status) -> "$status. Check the payment before saving." }
@@ -144,16 +181,46 @@ internal object ReceiptParserEngine {
             !nonMonetaryLabel.containsMatchIn(row) && !totalLabel.containsMatchIn(row) &&
                 (MerchantLexicon.match(row) != null || companyHeader.containsMatchIn(row))
         }
+        val explicit = ReceiptContent.explicitNote(rows)
+        val retailItems = if (retail == null || explicit != null) null else ReceiptContent.items(rows)
+        val channelRecipient = recipient ?: rows.firstOrNull(channelTopUp::containsMatchIn)
+        val destinationInstitution = to?.let { id -> active.firstOrNull { it.id == id }?.details?.name }
+            ?: institutions.firstOrNull { (_, names) ->
+                names.any { name -> channelRecipient?.let { containsWords(it, name) } == true }
+            }?.first?.removeSuffix(" Mobile")
+        val suffix = destinationInstitution?.let { " ke $it" }.orEmpty()
+        val channel = when {
+            viaQris -> "Pembayaran QRIS"
+            containsWords(fullText, "bi fast") || containsWords(fullText, "bifast") -> "Transfer BI-FAST$suffix"
+            containsWords(fullText, "top up") || containsWords(fullText, "topup") || containsWords(fullText, "isi saldo") ->
+                destinationInstitution?.let { "Top Up $it" } ?: "Top Up E-Wallet"
+            containsWords(fullText, "transfer online") || containsWords(fullText, "rtol") -> "Transfer Online$suffix"
+            else -> null
+        }
+        val note = explicit ?: retailItems ?: ReceiptContent.service(rows)
+            ?: channel?.let(ReceiptContent::clean) ?: detected?.first?.let { label ->
+                val sourceName = when (headerFooter.firstNotNullOfOrNull { sourceApp.find(it)?.value?.lowercase() }) {
+                    "mybca" -> "myBCA"
+                    "livin" -> "Livin'"
+                    "brimo" -> "BRImo"
+                    "wondr" -> "wondr"
+                    else -> label
+                }
+                "Transaksi via $sourceName"
+            }.orEmpty()
         val eligible = categories.filter { !it.isSystem && it.type.name == type.name }
-        val historicalCategory = merchant?.let { historicalCategory(it, type, eligible, history) }
-        val merchantCategory = if (type == TransactionType.EXPENSE) merchant?.let {
+        val title = retail ?: merchant ?: external?.let { "Recipient ${AccountNumberNormalizer.masked(it)}" }
+        val historicalCategory = title?.let { historicalCategory(it, type, eligible, history) }
+        val merchantCategory = if (type == TransactionType.EXPENSE) title?.let {
             MerchantLexicon.match(it)?.resolve(eligible)?.id
         } else null
         return ParsedReceipt(
             type, amount, fee.takeIf { type == TransactionType.TRANSFER && it <= Long.MAX_VALUE - (amount ?: 0L) } ?: 0L,
             institution, viaQris, warning ?: "The receipt total differs from the amount plus fee. Check both before saving.".takeIf { mismatch },
-            merchant, from, to.takeIf { type == TransactionType.TRANSFER },
+            merchant ?: retail, from, to.takeIf { type == TransactionType.TRANSFER },
             historicalCategory ?: merchantCategory, parseTimestamp(fullText, zone) ?: now, historicalCategory,
+            title = title, note = note, hasRetailItems = retailItems != null, matchedInternal = matchedDestination != null,
+            externalAccountKey = external,
         )
     }
 

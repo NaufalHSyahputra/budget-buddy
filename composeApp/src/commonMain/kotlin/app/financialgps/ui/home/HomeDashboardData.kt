@@ -84,7 +84,7 @@ internal class HomeDashboardData(data: FinanceScreenData) {
 
     val safeToSpendToday = allowance(balance, spent)
     val executive by lazy {
-        val excluded = snapshot.accounts.filter { it.details.isExcluded && it.details.group != AccountGroup.CREDIT_CARD }
+        val excluded = snapshot.accounts.filter { !it.isArchived && it.details.isExcluded && it.details.group != AccountGroup.CREDIT_CARD }
         val remainingBudget = budgetLimit?.let { addIdr(it - spent, allocated) }
         val flow = data.cashflow
         ExecutiveKpis(

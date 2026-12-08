@@ -259,10 +259,11 @@ internal object FinanceSchema {
             (SELECT count(*) FROM transactions t JOIN categories c ON c.id = t.category_id
                 WHERE c.type != t.type AND c.type != 'SYSTEM') +
             (SELECT count(*) FROM transactions t LEFT JOIN transactions p ON p.id = t.parent_transaction_id
-                WHERE t.parent_transaction_id IS NOT NULL AND (p.type != 'TRANSFER' OR t.type != 'EXPENSE'
+                WHERE t.deleted_at_epoch IS NULL AND t.parent_transaction_id IS NOT NULL
+                AND (p.deleted_at_epoch IS NOT NULL OR p.type != 'TRANSFER' OR t.type != 'EXPENSE'
                 OR p.admin_fee != t.amount OR p.account_id != t.account_id OR p.transaction_at != t.transaction_at)) +
-            (SELECT count(*) FROM transactions t WHERE t.admin_fee > 0 AND NOT EXISTS
-                (SELECT 1 FROM transactions c WHERE c.parent_transaction_id = CAST(t.id AS TEXT))) +
+            (SELECT count(*) FROM transactions t WHERE t.deleted_at_epoch IS NULL AND t.admin_fee > 0 AND NOT EXISTS
+                (SELECT 1 FROM transactions c WHERE c.parent_transaction_id = CAST(t.id AS TEXT) AND c.deleted_at_epoch IS NULL)) +
             (SELECT count(*) FROM transactions t WHERE (t.debt_record_id IS NULL) != (t.debt_entry_role IS NULL)) +
             (SELECT count(*) FROM asset_ledger_entries a JOIN transactions t ON t.id = a.wallet_transaction_id
                 WHERE t.category_id IS NOT $BALANCE_CORRECTION_CATEGORY OR t.type NOT IN ('INCOME', 'EXPENSE')

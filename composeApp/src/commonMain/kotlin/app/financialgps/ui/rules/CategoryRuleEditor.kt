@@ -65,7 +65,7 @@ internal fun CategoryRuleEditor(
         val type = if (it.type.name == "EXPENSE") "Expense" else "Income"
         it.id to "${it.name.categoryDisplayName()} · $type"
     }
-    val walletOptions = listOf(0L to "Any wallet") + data.snapshot.accounts.map { it.id to it.details.name }
+    val walletOptions = listOf(0L to "Any wallet") + data.activeAccounts.map { it.id to it.details.name }
     val minAmount = minimum.toLongOrNull()
     val maxAmount = maximum.toLongOrNull()
     val invalidRange = (minimum.isNotEmpty() && minAmount == null) || (maximum.isNotEmpty() && maxAmount == null) ||
