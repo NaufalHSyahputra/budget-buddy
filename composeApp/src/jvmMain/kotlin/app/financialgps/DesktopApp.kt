@@ -24,6 +24,8 @@ import app.financialgps.quickactions.rememberShortcutSyncService
 import app.financialgps.receipts.LocalReceiptTextInputFocus
 import app.financialgps.receipts.ReceiptTextInputFocus
 import app.financialgps.ui.navigation.LocalWorkspaceKeyListener
+import app.financialgps.sync.LocalSyncPlatform
+import app.financialgps.sync.desktopSyncPlatform
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -65,6 +67,7 @@ fun main() = application {
         }
         CompositionLocalProvider(
             LocalDesktopLaunchers provides launchers,
+            LocalSyncPlatform provides remember(store, window) { desktopSyncPlatform(store, window) },
             LocalReceiptTextInputFocus provides focus,
             LocalWorkspaceKeyListener provides launchers.workspaceKeyListener,
         ) {

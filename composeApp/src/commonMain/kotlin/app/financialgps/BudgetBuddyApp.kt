@@ -9,6 +9,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import app.financialgps.data.storageDispatcher
+import app.financialgps.sync.*
+import app.financialgps.ui.settings.CloudLinkSheet
+import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +49,29 @@ internal fun BudgetBuddyApp(
     LaunchedEffect(store, shortcutSync) { shortcutSync.observe(store) }
     val settings by store.settings.collectAsState()
     val showHome = settings.onboardingCompleted
+    val platform = LocalSyncPlatform.current
+    val http = remember(platform) { platform?.http?.invoke() }
+    DisposableEffect(http) { onDispose { http?.close() } }
+    val sync = remember(store, platform, http) {
+        if (platform == null || http == null) null else SyncEngine(store, SyncConfigStore(platform.secrets), platform.crypto,
+            { url, token -> TursoHranaClient(http, url, token) })
+    }
+    var linkOpen by remember { mutableStateOf(false) }
+    var pairingKey by remember { mutableStateOf<String?>(null) }
+    val syncState = sync?.state?.collectAsState()?.value
+    val activeWallets by store.walletCount.collectAsState()
+    LaunchedEffect(sync, platform) { if (sync != null && platform != null) sync.run(platform.foreground) }
+    LaunchedEffect(platform) {
+        platform?.incomingPairing?.collect {
+            pairingKey = it
+            linkOpen = true
+        }
+    }
+    LaunchedEffect(syncState?.status, activeWallets, showHome) {
+        if (!showHome && syncState?.status == SyncStatus.SYNCED && activeWallets > 0L) {
+            withContext(storageDispatcher) { store.completeLinkedOnboarding() }
+        }
+    }
     val goldPrices = remember(store) { GoldPriceSyncService(store) }
     LaunchedEffect(goldPrices, showHome) { if (showHome) goldPrices.run() }
     SideEffect { launchInbox?.setReady(showHome) }
@@ -51,16 +81,29 @@ internal fun BudgetBuddyApp(
     BudgetBuddyTheme(if (showHome) settings.themeMode else draftTheme, onResolvedThemeChanged,
         if (showHome) settings.accentTheme else draftAccent) {
         val colors = LocalAppColors.current
-        Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-                if (showHome) {
-                    MainShell(store, settings, reminders, launchInbox, receiptPlatform, goldPrices)
-                } else {
-                    Box(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
-                        OnboardingFlow(store, draftTheme, { draftTheme = it }, draftAccent) { draftAccent = it }
+        CompositionLocalProvider(LocalSyncEngine provides sync) {
+            Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                    if (showHome) {
+                        MainShell(store, settings, reminders, launchInbox, receiptPlatform, goldPrices)
+                    } else {
+                        Box(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
+                            OnboardingFlow(store, draftTheme, { draftTheme = it }, draftAccent, { draftAccent = it },
+                                onLinkSync = sync?.let { { linkOpen = true } },
+                                syncMessage = syncState?.takeIf { it.host != null }?.let {
+                                    it.problem ?: if (it.status == SyncStatus.SYNCED && activeWallets == 0L)
+                                        "Sync is connected. Add your first wallet to continue"
+                                    else it.label(Clock.System.now().toEpochMilliseconds())
+                                },
+                            )
+                        }
                     }
                 }
             }
+            if (linkOpen && sync != null) CloudLinkSheet(sync, pairingKey, close = {
+                pairingKey = null
+                linkOpen = false
+            })
         }
     }
 }

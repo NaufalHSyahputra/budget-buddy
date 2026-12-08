@@ -134,7 +134,7 @@ class SmartCategorizationStoreTest {
         assertEquals("Legacy note", store.listTransactions().single().details.note)
         assertNull(store.listTransactions().single().details.rawMerchant)
         assertTrue(store.listCategories().none { it.name == "Others" })
-        FinanceSchema.open(store.path.toString()).use { assertEquals(10L, it.longValue("PRAGMA user_version")) }
+        FinanceSchema.open(store.path.toString()).use { assertEquals(11L, it.longValue("PRAGMA user_version")) }
 
         val fuel = store.createSuggestedCategory(MissingCategorySuggestion("Fuel", "gas-pump", "amber"))
         assertEquals(fuel, store.createSuggestedCategory(MissingCategorySuggestion("Fuel", "gas-pump", "amber")))

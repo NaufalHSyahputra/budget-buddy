@@ -1,0 +1,285 @@
+package app.financialgps.sync
+
+import app.financialgps.data.FinanceSchema
+import app.financialgps.data.FinanceStore
+import app.financialgps.data.FileDatabasePortabilityService
+import app.financialgps.data.OpeningWallet
+import app.financialgps.data.SQLiteConnection
+import app.financialgps.data.longValue
+import app.financialgps.data.removeSyncSchema
+import app.financialgps.domain.*
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import kotlin.test.*
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+class SQLiteSyncTest {
+    private class TestClock(var value: Long) : Clock {
+        override fun now() = Instant.fromEpochMilliseconds(value)
+    }
+
+    @Test
+    fun javaCryptoAndStorageCipherConform() = runBlocking {
+        verifySyncCrypto(JvmSyncCrypto)
+    }
+
+    @Test
+    fun twoDevicesConvergeWithDifferentLocalIdsAndConcurrentWrites() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-sync").toFile()
+        try {
+            val leftClock = TestClock(1_800_000_000_000)
+            val rightClock = TestClock(1_799_900_000_000)
+            val left = FinanceStore(folder.resolve("left.db").path, leftClock)
+            val right = FinanceStore(folder.resolve("right.db").path, rightClock)
+            val remote = MockHrana()
+            val a = engine(left, remote, leftClock)
+            val b = engine(right, remote, rightClock)
+            val cash = left.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 100_000))
+            val bank = left.createAccount(OpeningWallet(AccountDetails("Main bank", AccountGroup.BANK,
+                accountNumber = "0812-3456-7890", accountHolderName = "Sari"), 20_000))
+            val other = right.createAccount(OpeningWallet(AccountDetails("Travel", AccountGroup.BANK), 3000))
+            val expenseCategory = left.listCategories(CategoryType.EXPENSE).first { !it.isSystem }.id
+            val incomeCategory = left.listCategories(CategoryType.INCOME).first().id
+            val expense = left.recordTransaction(TransactionDetails(TransactionType.EXPENSE, 4000, cash,
+                categoryId = expenseCategory, note = "Lunch", transactionAt = leftClock.now())).single()
+            left.recordTransaction(TransactionDetails(TransactionType.TRANSFER, 6000, cash, bank, note = "Transfer",
+                transactionAt = leftClock.now(), adminFee = 250)).also { assertEquals(2, it.size) }
+            val inputs = SyncSettingsInput("libsql://example.turso.io", "demo-token", true, "a sync passphrase")
+            assertTrue(a.connect(inputs))
+            assertFalse(a.syncOnce())
+            assertTrue(b.connect(inputs))
+            assertFalse(b.syncOnce())
+            assertFalse(a.syncOnce())
+            val rightCash = right.listAccounts().single { it.details.name == "Cash" }
+            assertNotEquals(cash, rightCash.id)
+            assertEquals(other, right.listAccounts().single { it.details.name == "Travel" }.id)
+            assertEquals("Sari", right.listAccounts().single { it.details.name == "Main bank" }.details.accountHolderName)
+            assertTrue(remote.all("wallets").any {
+                it.text("account_number")?.startsWith(SyncFieldCipher.prefix) == true
+            })
+            assertTrue(remote.all("transactions").none { it.text("note") == "Lunch" })
+
+            val rightExpense = right.listTransactions().first { it.details.note == "Lunch" }
+            leftClock.value += 100
+            right.editTransaction(rightExpense.id, rightExpense.details.copy(amount = 5200))
+            left.editTransaction(expense, left.listTransactions().single { it.id == expense }.details.copy(amount = 8000))
+            right.recordTransaction(TransactionDetails(TransactionType.INCOME, 12_000, rightCash.id,
+                categoryId = right.listCategories(CategoryType.INCOME).single { it.id == incomeCategory }.id,
+                note = "Late offline income", transactionAt = rightClock.now()))
+            assertFalse(a.syncOnce())
+            assertFalse(b.syncOnce())
+            assertFalse(a.syncOnce())
+            assertEquals(8000L, right.listTransactions().single { it.id == rightExpense.id }.details.amount)
+            assertEquals(mapOf("Cash" to 97_750L, "Main bank" to 26_000L, "Travel" to 3000L), balances(left))
+            assertEquals(balances(left), balances(right))
+
+            left.deleteTransaction(expense)
+            right.editTransaction(rightExpense.id, right.listTransactions().single { it.id == rightExpense.id }.details.copy(amount = 9000))
+            assertFalse(a.syncOnce())
+            assertFalse(b.syncOnce())
+            assertFalse(a.syncOnce())
+            assertFalse(right.listTransactions().any { it.id == rightExpense.id })
+            assertEquals(105_750L, balances(right)["Cash"])
+            assertEquals(balances(left), balances(right))
+            FinanceSchema.open(right.path.toString()).use(FinanceSchema::validateBackup)
+
+            val closing = left.createAccount(OpeningWallet(AccountDetails("Closing wallet", AccountGroup.BANK), 0))
+            assertSynced(a)
+            assertSynced(b)
+            val closingOnRight = right.listAccounts().single { it.details.name == "Closing wallet" }.id
+            left.deleteAccount(closing)
+            right.recordTransaction(TransactionDetails(TransactionType.TRANSFER, 1000L, rightCash.id, closingOnRight,
+                note = "Sent offline", transactionAt = rightClock.now(), adminFee = 100L))
+            assertSynced(a)
+            assertSynced(b)
+            assertSynced(a)
+            assertSynced(b)
+            for (store in listOf(left, right)) {
+                assertFalse(store.listAccounts().any { it.details.name == "Closing wallet" })
+                assertEquals(104_650L, balances(store)["Cash"])
+                assertEquals(TransactionType.EXPENSE, store.listTransactions().single {
+                    it.details.note?.startsWith("Sent offline") == true
+                }.details.type)
+            }
+
+            assertFalse(b.connect(inputs.copy(passphrase = "wrong")))
+            assertEquals(SyncStatus.ATTENTION, b.state.value.status)
+            assertEquals("Incorrect passphrase or encryption setting", b.state.value.problem)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun migrationBackfillsAndKeepsIntegerBalances() {
+        val folder = Files.createTempDirectory("budgetbuddy-sync-migration").toFile()
+        try {
+            val path = folder.resolve("finance.db").path
+            val original = FinanceStore(path)
+            val account = original.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 55_000L))
+            FinanceSchema.open(path).use { db ->
+                db.removeSyncSchema()
+                db.execute("PRAGMA user_version = 10")
+            }
+            val upgraded = FinanceStore(path)
+            assertEquals(55_000L, upgraded.listAccounts().single { it.id == account }.balance)
+            assertNotNull(upgraded.syncChanges("").singleOrNull { it.table.local == "accounts" })
+            assertEquals(1, upgraded.syncChanges("").count { it.table.local == "transactions" })
+            FinanceSchema.open(path).use { db ->
+                assertEquals(11L, db.longValue("PRAGMA user_version"))
+                FinanceSchema.validateBackup(db)
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun restoringAnotherDevicesBackupKeepsTheInstallIdentityAndResetsDatabaseLineage() {
+        val folder = Files.createTempDirectory("budgetbuddy-sync-restore").toFile()
+        try {
+            val clock = TestClock(1_800_000_000_000)
+            val source = FinanceStore(folder.resolve("source.db").path, clock)
+            val local = FinanceStore(folder.resolve("local.db").path, clock)
+            source.createAccount(OpeningWallet(AccountDetails("Travel", AccountGroup.BANK), 53_000L))
+            clock.value += 10_000L
+            local.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 20_000L))
+            val beforeRestore = local.syncIdentity()
+            val previousWatermark = local.syncChanges("").maxOf(SyncRecord::hlc)
+            val backup = folder.resolve("backup.db").path
+            FileDatabasePortabilityService(source).exportDatabaseFile(backup)
+            val service = FileDatabasePortabilityService(local)
+            service.validateAndRestoreDatabaseFile(backup)
+            val restored = local.syncIdentity()
+            assertEquals(beforeRestore.device, restored.device)
+            assertNotEquals(beforeRestore.database, restored.database)
+            val wallet = local.listAccounts().single()
+            assertEquals(53_000L, wallet.balance)
+            clock.value -= 20_000L
+            local.adjustBalance(wallet.id, 50_000L)
+            assertEquals(restored.device, local.syncChanges(previousWatermark).single().device)
+            service.resetAllData()
+            assertEquals(restored.device, local.syncIdentity().device)
+            assertNotEquals(restored.database, local.syncIdentity().database)
+            assertTrue(local.listAccounts().isEmpty())
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun twoOfflineDevicesAutoPostTheSameOccurrenceOnlyOnce() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-sync-auto-post").toFile()
+        try {
+            val clock = TestClock(Instant.parse("2026-10-01T12:00:00Z").toEpochMilliseconds())
+            val left = FinanceStore(folder.resolve("left.db").path, clock)
+            val right = FinanceStore(folder.resolve("right.db").path, clock)
+            val remote = MockHrana()
+            val a = engine(left, remote, clock)
+            val b = engine(right, remote, clock)
+            val wallet = left.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 10_000))
+            left.completeLinkedOnboarding()
+            val category = left.listCategories(CategoryType.EXPENSE).first { !it.isSystem }.id
+            left.recurring.save(RecurringSeries("", "Monthly bill", null, TransactionType.EXPENSE, 1500,
+                wallet, category, RecurringSchedule(RecurringCadence.MONTHLY, dayOfMonth = 2),
+                LocalDate(2026, 10, 2), mode = RecurringMode.AUTO_RECORD), TimeZone.UTC)
+
+            val settings = SyncSettingsInput("libsql://example.turso.io", "demo-token", false, "")
+            assertTrue(a.connect(settings))
+            assertSynced(a)
+            assertTrue(b.connect(settings))
+            assertSynced(b)
+            right.completeLinkedOnboarding()
+            clock.value = Instant.parse("2026-10-02T12:00:00Z").toEpochMilliseconds()
+            left.recurring.refresh(TimeZone.UTC, scan = false)
+            right.recurring.refresh(TimeZone.UTC, scan = false)
+            assertSynced(a)
+            assertSynced(b)
+            assertSynced(a)
+            for (store in listOf(left, right)) {
+                assertEquals(1, store.listTransactions().count { it.details.note == "Monthly bill" })
+                assertEquals(8500L, store.listAccounts().single().balance)
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    private suspend fun assertSynced(engine: SyncEngine) {
+        assertFalse(engine.syncOnce())
+        assertEquals(SyncStatus.SYNCED, engine.state.value.status)
+    }
+
+    private fun balances(store: FinanceStore) = store.listAccounts().associate { it.details.name to it.balance }
+
+    private fun engine(store: FinanceStore, remote: MockHrana, clock: Clock): SyncEngine {
+        val secret = object : SyncSecretStorage {
+            var content: String? = null
+            override suspend fun load() = content
+            override suspend fun save(value: String?) { content = value }
+        }
+        return SyncEngine(store, SyncConfigStore(secret), JvmSyncCrypto, { _, _ -> remote }, clock)
+    }
+}
+
+/** Exercises the same parameterized SQL as the HTTP client through a transaction-scoped SQLite mock. */
+private class MockHrana : HranaTransport {
+    private val database = FinanceSchema.open(":memory:")
+
+    override suspend fun <T> transaction(write: Boolean, run: suspend HranaSession.() -> T): T {
+        database.execute("BEGIN")
+        return try {
+            val result = session.run()
+            database.execute("COMMIT")
+            result
+        } catch (failure: Throwable) {
+            database.execute("ROLLBACK")
+            throw failure
+        }
+    }
+
+    private val session = object : HranaSession {
+        override suspend fun execute(statements: List<SyncStatement>, ignoreDuplicateColumns: Boolean): List<HranaResult> =
+            statements.map { stmt ->
+                if (!stmt.wantRows) {
+                    database.execute(stmt.sql, *stmt.args.toTypedArray())
+                    HranaResult(emptyList())
+                } else HranaResult(when {
+                    stmt.sql.startsWith("PRAGMA table_info") -> database.select(stmt.sql) { mapOf("name" to SqlValue.Text(it.getText(1))) }
+                    stmt.sql.startsWith("SELECT 1") -> listOf(mapOf("1" to SqlValue.Integer(1L)))
+                    stmt.sql.startsWith("SELECT coalesce") -> database.select(stmt.sql) { mapOf("seq" to SqlValue.Integer(it.getLong(0))) }
+                    stmt.sql.startsWith("SELECT e2ee") -> database.select(stmt.sql) {
+                        mapOf("e2ee" to SqlValue.Integer(it.getLong(0)), "salt" to it.readText(1), "verifier" to it.readText(2))
+                    }
+                    else -> selectWire(stmt.sql, stmt.args)
+                })
+            }
+    }
+
+    fun all(table: String) = selectWire("SELECT t.* FROM $table t", emptyList())
+
+    private fun selectWire(sql: String, args: List<SqlValue>): List<Map<String, SqlValue>> {
+        val tableName = sql.substringAfter("FROM ").substringBefore(' ')
+        val table = syncTables.single { it.remote == tableName }
+        val cols = listOf(Fields("id", Kind.TEXT), Fields("updated_hlc", Kind.TEXT),
+            Fields("deleted_at_epoch", Kind.INTEGER), Fields("origin_device_id", Kind.TEXT)) +
+            table.fields.map { it.copy(kind = it.remoteKind) }
+        return database.select(sql.replace("t.*", cols.joinToString { "t.${it.name}" }), *args.toTypedArray()) { row ->
+            cols.mapIndexed { index, field ->
+                val value = if (row.isNull(index)) SqlValue.Null else when (field.kind) {
+                    Kind.INTEGER -> SqlValue.Integer(row.getLong(index))
+                    Kind.REAL -> SqlValue.Real(row.getDouble(index))
+                    Kind.BLOB -> SqlValue.Blob(row.getBlob(index))
+                    Kind.TEXT -> SqlValue.Text(row.getText(index))
+                }
+                field.name to value
+            }.toMap()
+        }
+    }
+
+    private fun app.financialgps.data.SQLiteStatement.readText(index: Int): SqlValue =
+        if (isNull(index)) SqlValue.Null else SqlValue.Text(getText(index))
+}

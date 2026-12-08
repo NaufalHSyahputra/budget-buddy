@@ -3,6 +3,7 @@ package app.financialgps.data
 
 /** Reconstructs migration fixtures created with the current schema. */
 internal fun SQLiteConnection.removeAccountDetailsSchema() {
+    removeSyncSchema()
     execSQL("DROP TABLE receipt_recipients")
     listOf("excluded_before_archive", "is_dirty", "deleted_at_epoch", "is_archived", "account_holder_name", "account_number")
         .forEach { execSQL("ALTER TABLE accounts DROP COLUMN $it") }

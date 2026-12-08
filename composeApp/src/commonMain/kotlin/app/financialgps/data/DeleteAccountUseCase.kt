@@ -29,16 +29,9 @@ internal class DeleteAccountUseCase(private val store: FinanceStore) {
         if (resolution == AccountRemoval.EMPTY) {
             require(accountLinkedCount(id).executeAsOne() == 0L) { "Account has linked records" }
         } else {
-            val history = planAccountHistory(filteredTransactions(TransactionFilter()), account, target) { type ->
-                with(store) { defaultCategory(
-                    if (type == TransactionType.INCOME) "Other Income" else "Others", "mauve", "package",
-                    type = CategoryType.valueOf(type.name),
-                ) }
-            }
+            val history = historyFor(account, target)
             with(store) { applyLedgerChanges(history.previous, history.replacements) }
-            history.detachedFees.forEach(::detachTransferFee)
-            history.replacements.forEach { with(store) { updateLedger(it.id, it.details, now) } }
-            history.tombstones.forEach { tombstoneTransaction(at, it) }
+            persistHistory(history, now)
         }
 
         if (target != null) {
@@ -56,6 +49,28 @@ internal class DeleteAccountUseCase(private val store: FinanceStore) {
             removeAccountTemplates(id)
         }
         tombstoneAccount(at, id)
+    }
+
+    fun repairSyncedHistory(queries: FinanceQueries, now: Instant) = with(queries) {
+        for (account in deletedAccountsWithLiveEntries().executeAsList()) {
+            // Preserve the live transfer leg when another device used a wallet while offline.
+            // The sync write gate reconciles all balances after these ledger changes.
+            persistHistory(historyFor(account.toDomain(), target = null), now)
+        }
+    }
+
+    private fun FinanceQueries.historyFor(account: Account, target: Long?) =
+        planAccountHistory(filteredTransactions(TransactionFilter()), account, target) { type ->
+            with(store) { defaultCategory(
+                if (type == TransactionType.INCOME) "Other Income" else "Others", "mauve", "package",
+                type = CategoryType.valueOf(type.name),
+            ) }
+        }
+
+    private fun FinanceQueries.persistHistory(history: AccountHistoryPlan, now: Instant) {
+        history.detachedFees.forEach(::detachTransferFee)
+        history.replacements.forEach { with(store) { updateLedger(it.id, it.details, now) } }
+        history.tombstones.forEach { tombstoneTransaction(now.toEpochMilliseconds(), it) }
     }
 }
 

@@ -148,6 +148,8 @@ import app.financialgps.ui.settings.MoreDestination
 import app.financialgps.ui.settings.MoreHub
 import app.financialgps.ui.settings.SettingsPane
 import app.financialgps.ui.settings.SettingsSection
+import app.financialgps.ui.settings.rememberCloudStatus
+import app.financialgps.sync.LocalSyncEngine
 import app.financialgps.ui.settings.SettingsWorkspace
 import app.financialgps.ui.settings.moreHubUiState
 import app.financialgps.ui.templates.TemplateDeleteSheet
@@ -844,6 +846,8 @@ private fun MainShellContent(
         }
     }
 
+    val cloudAvailable = LocalSyncEngine.current != null
+    val cloudLabel = rememberCloudStatus().second.takeIf { cloudAvailable }
     val settingsPane: @Composable (FinanceScreenData, Page.Settings) -> Unit = { screen, route ->
         SettingsPane(route.section, screen, settings, store,
             historyFilters.copy(
@@ -929,7 +933,7 @@ private fun MainShellContent(
                                 if (result?.isFailure == true) SetupError("Couldn't load your data.")
                             } else when (page) {
                                 is Page.Settings -> if (wide) {
-                                    SettingsWorkspace(moreHubUiState(data, settings, masked), page.section, available, ::selectSettings, ::back) {
+                                    SettingsWorkspace(moreHubUiState(data, settings, masked, cloudLabel), page.section, available, ::selectSettings, ::back) {
                                         settingsPane(data, page)
                                     }
                                 } else {
@@ -1235,7 +1239,7 @@ private fun MainShellContent(
                                             masked, { masked = it }, { openAsset(it.group, it.id) }, ledger)
                                     }
                                     MainTab.MORE -> {
-                                        val state = remember(data, settings, masked) { moreHubUiState(data, settings, masked) }
+                                        val state = remember(data, settings, masked, cloudLabel) { moreHubUiState(data, settings, masked, cloudLabel) }
                                         if (wide) SettingsWorkspace(state, null, available, ::selectSettings, ::back) { section ->
                                             settingsPane(data, Page.Settings(section))
                                         } else MoreHub(state, available) { destination ->

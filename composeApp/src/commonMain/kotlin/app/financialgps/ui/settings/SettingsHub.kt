@@ -54,6 +54,7 @@ import app.financialgps.ui.theme.PresetColor
 import app.financialgps.ui.theme.tabularNumerals
 import kotlinx.coroutines.CancellationException
 import app.financialgps.data.storageDispatcher
+import app.financialgps.sync.LocalSyncEngine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.DrawableResource
@@ -80,6 +81,7 @@ internal fun SettingsPane(
     val colors = LocalAppColors.current
     val scope = rememberCoroutineScope()
     val portability = remember(store) { SQLitePortabilityService(store) }
+    val cloudSync = LocalSyncEngine.current
     var openSheet by remember { mutableStateOf<SettingsSheet?>(SettingsSheet.EXPORT.takeIf { initialExport }) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -106,7 +108,7 @@ internal fun SettingsPane(
         openSheet = sheet
     }
 
-    fun <T> runTask(failure: String, operation: () -> T, onSuccess: (T) -> Unit = {}) {
+    fun <T> runTask(failure: String, operation: suspend () -> T, onSuccess: (T) -> Unit = {}) {
         if (busy) return
         error = null
         message = null
@@ -237,6 +239,7 @@ internal fun SettingsPane(
                 destructive = true)
         }
 
+        SettingsSection.CLOUD_SYNC -> CloudSyncPane()
         SettingsSection.ABOUT -> AboutBudgetBuddy()
     }
     if (openSheet == null) error?.let { SetupError(it) }
@@ -316,8 +319,11 @@ internal fun SettingsPane(
             }
         }
 
-        SettingsSheet.RESET -> ResetSheet(busy, error, ::closeSheet) {
-            runTask("Couldn't reset the local database.", portability::resetAllData) {
+        SettingsSheet.RESET -> ResetSheet(busy, error, cloudSync?.state?.value?.host != null, ::closeSheet) {
+            runTask("Couldn't reset the local database.", {
+                check(cloudSync?.disconnect() != false)
+                portability.resetAllData()
+            }) {
                 closeSheet()
                 onDatabaseReplaced()
             }
@@ -394,7 +400,7 @@ private fun ActiveCycleBanner(range: DateRange, adjustment: WeekendAdjustment?) 
 }
 
 @Composable
-private fun ResetSheet(saving: Boolean, error: String?, onClose: () -> Unit, onReset: () -> Unit) {
+private fun ResetSheet(saving: Boolean, error: String?, connected: Boolean, onClose: () -> Unit, onReset: () -> Unit) {
     var confirmationStep by remember { mutableStateOf(false) }
     var phrase by remember { mutableStateOf("") }
     val typography = LocalAppTypography.current
@@ -410,6 +416,8 @@ private fun ResetSheet(saving: Boolean, error: String?, onClose: () -> Unit, onR
                 "This permanently deletes your Wallets, transactions, Budgets, templates, debts, and custom categories from this device.",
                 style = typography.bodyMd, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
             )
+            if (connected) Text("This also disconnects Cloud Sync on this device.", style = typography.bodyMd,
+                color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
             FinanceCard(Modifier.fillMaxWidth(), padding = AppSpacing.md, containerColor = colors.warningContainer) {
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     FinanceIcon(Res.drawable.ph_download_simple, 18.dp, colors.onWarningContainer)

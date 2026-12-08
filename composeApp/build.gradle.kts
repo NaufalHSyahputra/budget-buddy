@@ -63,7 +63,9 @@ kotlin {
             dependencies { implementation(libs.androidx.sqlite.bundled) }
         }
         val notificationTargetMain by creating { dependsOn(commonMain.get()) }
+        val syncJvmMain by creating { dependsOn(commonMain.get()) }
         val jvmMain by getting {
+            dependsOn(syncJvmMain)
             dependsOn(notificationTargetMain)
             dependsOn(sqliteNativeMain)
             dependencies {
@@ -76,7 +78,10 @@ kotlin {
         val wasmJsMain by getting {
             languageSettings.optIn("kotlin.js.ExperimentalWasmJsInterop")
             dependsOn(notificationTargetMain)
-            dependencies { implementation("com.squareup.okio:okio-fakefilesystem:3.16.0") }
+            dependencies {
+                implementation("com.squareup.okio:okio-fakefilesystem:3.16.0")
+                implementation(libs.ktor.client.js)
+            }
         }
         iosMain.get().dependsOn(sqliteNativeMain)
 
@@ -89,6 +94,7 @@ kotlin {
         }
 
         androidMain {
+            dependsOn(syncJvmMain)
             dependsOn(notificationTargetMain)
             dependsOn(sqliteNativeMain)
             dependencies {
@@ -97,6 +103,7 @@ kotlin {
                 implementation("androidx.glance:glance-appwidget:1.1.1")
                 implementation("androidx.exifinterface:exifinterface:1.4.1")
                 implementation("com.google.mlkit:text-recognition:16.0.1")
+                implementation("com.google.zxing:core:3.5.3")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
             }
         }
