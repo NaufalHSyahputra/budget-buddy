@@ -1,0 +1,319 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BudgetBuddy — New Wallet</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-accent': '#7287FD',
+        'primary': '#4F63D8',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#DEE0FF',
+        'on-primary-container': '#2038AE',
+        'surface': '#EFF1F5',
+        'on-surface': '#4C4F69',
+        'surface-container': '#FFFFFF',
+        'surface-container-low': '#F6F7FA',
+        'surface-container-high': '#E6E9EF',
+        'on-surface-variant': '#6C6F85',
+        'outline': '#DCE0E8',
+        'outline-variant': '#E6E9EF',
+        'success': '#40A02B',
+        'on-success': '#262626',
+        'success-container': '#E6F4E3',
+        'on-success-container': '#1E5C11',
+        'warning': '#DF8E1D',
+        'on-warning': '#373737',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#653E00',
+        'error': '#D20F39',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#93000A',
+        'transfer': '#1E66F5',
+        'on-transfer': '#FFFFFF',
+        'transfer-container': '#E8F0FE',
+        'on-transfer-container': '#1446A0',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col justify-between" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <div>
+      <!-- 1. Top Bar -->
+      <header class="px-lg pt-xl pb-md flex items-center justify-between gap-sm">
+        <button type="button" aria-label="Close" class="w-10 h-10 rounded-full bg-surface-container border border-outline text-on-surface flex items-center justify-center shrink-0 transition-colors duration-state-change ease-state-change hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+          <i class="ph ph-x text-[18px]" aria-hidden="true"></i>
+        </button>
+        <h1 class="font-headline text-title-md text-on-surface truncate" data-design-text-token="title-md">New Wallet</h1>
+        <div class="w-10 h-10 shrink-0" aria-hidden="true"></div>
+      </header>
+
+      <!-- Form Cards -->
+      <main class="px-lg pt-xs flex flex-col gap-md">
+
+        <!-- 2. Wallet Identity Card -->
+        <section aria-label="Wallet identity" class="bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-lg">
+          <!-- Wallet Name with Live Preview Badge on Left -->
+          <div class="flex flex-col gap-sm">
+            <label for="wallet-name" class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Wallet Name</label>
+            <div class="flex items-center gap-sm">
+              <span id="live-preview-badge" class="w-12 h-12 rounded-md flex items-center justify-center shrink-0 transition-colors duration-state-change ease-state-change" style="background-color: #F3EAFF; color: #8839EF;" aria-hidden="true">
+                <i id="live-preview-icon" class="ph ph-bank text-[22px]"></i>
+              </span>
+              <input id="wallet-name" type="text" value="Bank Jago" class="w-full min-h-[48px] px-md rounded-md bg-surface-container-low border border-outline-variant font-label text-label-lg text-on-surface focus:outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent">
+            </div>
+          </div>
+
+          <!-- Account Group -->
+          <div class="flex flex-col gap-sm">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Account Group</span>
+            <div class="flex flex-wrap items-center gap-xs" role="radiogroup" aria-label="Account Group">
+              <button type="button" role="radio" aria-checked="false" class="group-pill min-h-[36px] px-md rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change">Cash</button>
+              <button type="button" role="radio" aria-checked="true" class="group-pill min-h-[36px] px-md rounded-full bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change">Bank</button>
+              <button type="button" role="radio" aria-checked="false" class="group-pill min-h-[36px] px-md rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change">E-Wallet</button>
+              <button type="button" role="radio" aria-checked="false" class="group-pill min-h-[36px] px-md rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change">Savings</button>
+              <button type="button" role="radio" aria-checked="false" class="group-pill min-h-[36px] px-md rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change">Credit Card</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Appearance Picker Card (12-Color Grid + 10-Icon Grid) -->
+        <section aria-label="Appearance picker" class="bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-lg">
+          <!-- Color Swatches (2 rows x 6 columns, active ring on Mauve #8839EF) -->
+          <div class="flex flex-col gap-sm">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Color</span>
+            <div class="grid grid-cols-6 gap-y-sm justify-items-center" role="radiogroup" aria-label="Wallet color">
+              <button type="button" role="radio" aria-checked="false" aria-label="Lavender" data-color="#7287FD" data-tint="#EEF0FF" class="color-swatch w-8 h-8 rounded-full bg-brand-accent"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Sapphire" data-color="#1E66F5" data-tint="#E8F0FE" class="color-swatch w-8 h-8 rounded-full bg-transfer"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Sky" data-color="#04A5E5" data-tint="#E5F6FD" class="color-swatch w-8 h-8 rounded-full" style="background-color: #04A5E5;"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Teal" data-color="#179299" data-tint="#E4F5F6" class="color-swatch w-8 h-8 rounded-full" style="background-color: #179299;"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Green" data-color="#40A02B" data-tint="#E6F4E3" class="color-swatch w-8 h-8 rounded-full bg-success"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Olive" data-color="#7C9A2E" data-tint="#EFF5E1" class="color-swatch w-8 h-8 rounded-full" style="background-color: #7C9A2E;"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Amber" data-color="#DF8E1D" data-tint="#FFF3E0" class="color-swatch w-8 h-8 rounded-full bg-warning"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Peach" data-color="#FE640B" data-tint="#FFF0E6" class="color-swatch w-8 h-8 rounded-full" style="background-color: #FE640B;"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Red" data-color="#D20F39" data-tint="#FFEDEA" class="color-swatch w-8 h-8 rounded-full bg-error"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Flamingo" data-color="#DD7878" data-tint="#FBECEC" class="color-swatch w-8 h-8 rounded-full" style="background-color: #DD7878;"></button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Pink" data-color="#EA76CB" data-tint="#FDECF8" class="color-swatch w-8 h-8 rounded-full" style="background-color: #EA76CB;"></button>
+              <button type="button" role="radio" aria-checked="true" aria-label="Mauve" data-color="#8839EF" data-tint="#F3EAFF" class="color-swatch w-8 h-8 rounded-full" style="background-color: #8839EF; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #8839EF;"></button>
+            </div>
+          </div>
+
+          <!-- Icon Grid Picker (2 rows x 5 columns, Bank selected) -->
+          <div class="flex flex-col gap-sm">
+            <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Icon</span>
+            <div class="grid grid-cols-5 gap-sm" role="radiogroup" aria-label="Wallet icon">
+              <button type="button" role="radio" aria-checked="true" aria-label="Bank" data-icon="ph-bank" class="icon-tile h-11 rounded-md bg-[#F3EAFF] border-2 border-[#8839EF] text-[#8839EF] flex items-center justify-center">
+                <i class="ph ph-bank text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Wallet" data-icon="ph-wallet" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-wallet text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Money" data-icon="ph-money" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-money text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Credit Card" data-icon="ph-credit-card" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-credit-card text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Piggy Bank" data-icon="ph-piggy-bank" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-piggy-bank text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Coins" data-icon="ph-coins" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-coins text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Building" data-icon="ph-buildings" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-buildings text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Phone" data-icon="ph-phone" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-phone text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Briefcase" data-icon="ph-briefcase" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-briefcase text-[20px]" aria-hidden="true"></i>
+              </button>
+              <button type="button" role="radio" aria-checked="false" aria-label="Star" data-icon="ph-star" class="icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent">
+                <i class="ph ph-star text-[20px]" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Initial Balance & Exclude Toggle Card -->
+        <section aria-label="Initial balance and settings" class="bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-md">
+          <div class="flex flex-col gap-sm">
+            <label for="initial-balance" class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Initial Balance</label>
+            <div class="w-full min-h-[48px] px-md rounded-md bg-surface-container-low border border-outline-variant flex items-center gap-sm focus-within:border-brand-accent focus-within:ring-1 focus-within:ring-brand-accent">
+              <span class="font-label text-label-lg text-on-surface-variant shrink-0" data-design-text-token="label-lg">Rp</span>
+              <input id="initial-balance" type="text" inputmode="numeric" value="2.500.000" class="w-full bg-transparent border-0 p-0 font-headline text-title-md text-on-surface tabular-nums focus:ring-0">
+            </div>
+          </div>
+
+          <div class="h-px bg-outline-variant" aria-hidden="true"></div>
+
+          <div class="flex items-center justify-between gap-md">
+            <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Exclude from Total Balance</span>
+            <button id="exclude-switch" type="button" role="switch" aria-checked="false" aria-label="Exclude from Total Balance" class="w-12 h-7 rounded-full bg-surface-container-high p-xs flex items-center justify-start shrink-0 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+              <span class="w-5 h-5 rounded-full bg-surface-container border border-outline"></span>
+            </button>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- 5. Bottom CTA -->
+    <footer class="px-lg pb-lg pt-md">
+      <button type="button" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="w-full min-h-[48px] px-xl rounded-md bg-primary text-on-primary font-label text-label-lg flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+        <span data-design-text-token="label-lg">Save Wallet</span>
+      </button>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const previewBadge = document.getElementById('live-preview-badge');
+      const previewIcon = document.getElementById('live-preview-icon');
+      let selectedColor = '#8839EF';
+      let selectedTint = '#F3EAFF';
+      let selectedIcon = 'ph-bank';
+
+      function syncIconTiles() {
+        document.querySelectorAll('.icon-tile').forEach(function (tile) {
+          const active = tile.getAttribute('data-icon') === selectedIcon;
+          tile.setAttribute('aria-checked', String(active));
+          if (active) {
+            tile.style.backgroundColor = selectedTint;
+            tile.style.borderColor = selectedColor;
+            tile.style.color = selectedColor;
+            tile.className = 'icon-tile h-11 rounded-md border-2 flex items-center justify-center';
+          } else {
+            tile.style.backgroundColor = '';
+            tile.style.borderColor = '';
+            tile.style.color = '';
+            tile.className = 'icon-tile h-11 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant flex items-center justify-center hover:border-brand-accent';
+          }
+        });
+        if (previewBadge) {
+          previewBadge.style.backgroundColor = selectedTint;
+          previewBadge.style.color = selectedColor;
+        }
+        if (previewIcon) {
+          previewIcon.className = 'ph ' + selectedIcon + ' text-[22px]';
+        }
+      }
+
+      document.querySelectorAll('.color-swatch').forEach(function (swatch) {
+        swatch.addEventListener('click', function () {
+          selectedColor = swatch.getAttribute('data-color');
+          selectedTint = swatch.getAttribute('data-tint');
+          document.querySelectorAll('.color-swatch').forEach(function (s) {
+            const active = s === swatch;
+            s.setAttribute('aria-checked', String(active));
+            s.style.boxShadow = active ? '0 0 0 2px #FFFFFF, 0 0 0 4px ' + selectedColor : '';
+          });
+          syncIconTiles();
+        });
+      });
+
+      document.querySelectorAll('.icon-tile').forEach(function (tile) {
+        tile.addEventListener('click', function () {
+          selectedIcon = tile.getAttribute('data-icon');
+          syncIconTiles();
+        });
+      });
+
+      const groupPills = document.querySelectorAll('.group-pill');
+      groupPills.forEach(function (pill) {
+        pill.addEventListener('click', function () {
+          groupPills.forEach(function (p) {
+            const active = p === pill;
+            p.setAttribute('aria-checked', String(active));
+            p.className = active
+              ? 'group-pill min-h-[36px] px-md rounded-full bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change'
+              : 'group-pill min-h-[36px] px-md rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change';
+          });
+        });
+      });
+
+      const excludeSwitch = document.getElementById('exclude-switch');
+      if (excludeSwitch) {
+        excludeSwitch.addEventListener('click', function () {
+          const checked = excludeSwitch.getAttribute('aria-checked') === 'true';
+          const next = !checked;
+          excludeSwitch.setAttribute('aria-checked', String(next));
+          excludeSwitch.className = next
+            ? 'w-12 h-7 rounded-full bg-primary p-xs flex items-center justify-end shrink-0 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent'
+            : 'w-12 h-7 rounded-full bg-surface-container-high p-xs flex items-center justify-start shrink-0 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent';
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

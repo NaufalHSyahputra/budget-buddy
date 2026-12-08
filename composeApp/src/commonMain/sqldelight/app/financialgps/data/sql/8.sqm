@@ -1,0 +1,42 @@
+ALTER TABLE transactions ADD COLUMN title TEXT;
+
+ALTER TABLE user_category_rules RENAME TO previous_user_category_rules;
+DROP INDEX user_category_rules_category;
+DROP INDEX user_category_rules_wallet;
+DROP INDEX user_category_rules_keyword;
+
+CREATE TABLE user_category_rules (
+    id TEXT NOT NULL PRIMARY KEY,
+    keyword TEXT NOT NULL CHECK (length(trim(keyword)) > 0),
+    normalized_keyword TEXT NOT NULL CHECK (length(trim(normalized_keyword)) > 0),
+    match_type TEXT NOT NULL DEFAULT 'CONTAINS' CHECK (match_type IN ('CONTAINS', 'STARTS_WITH', 'EXACT')),
+    category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    wallet_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    min_amount INTEGER CHECK (min_amount IS NULL OR (typeof(min_amount) = 'integer' AND min_amount >= 0)),
+    max_amount INTEGER CHECK (max_amount IS NULL OR (typeof(max_amount) = 'integer' AND max_amount >= 0)),
+    is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    priority INTEGER CHECK (priority IS NULL OR priority >= 0),
+    CHECK (min_amount IS NULL OR max_amount IS NULL OR min_amount <= max_amount)
+);
+
+INSERT INTO user_category_rules (id, keyword, normalized_keyword, match_type, category_id, wallet_id, min_amount, max_amount, is_enabled, created_at, updated_at)
+SELECT id, keyword, normalized_keyword, match_type, category_id, wallet_id, min_amount, max_amount, is_enabled, created_at, updated_at
+FROM previous_user_category_rules;
+
+DROP TABLE previous_user_category_rules;
+CREATE INDEX user_category_rules_category ON user_category_rules(category_id);
+CREATE INDEX user_category_rules_wallet ON user_category_rules(wallet_id);
+CREATE INDEX user_category_rules_keyword ON user_category_rules(normalized_keyword, is_enabled);
+
+-- UUID identities keep existing integer references valid in restored backups.
+CREATE TABLE IF NOT EXISTS transaction_identities (
+    uuid TEXT NOT NULL PRIMARY KEY,
+    transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE
+);
+
+INSERT INTO transaction_identities (uuid, transaction_id)
+SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) ||
+        '-' || substr('89ab', (random() & 3) + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))), t.id FROM transactions t
+WHERE NOT EXISTS (SELECT 1 FROM transaction_identities i WHERE i.transaction_id = t.id);

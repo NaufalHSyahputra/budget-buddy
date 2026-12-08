@@ -1,0 +1,254 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BudgetBuddy — Wallets &amp; Accounts</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-accent': '#7287FD',
+        'primary': '#4F63D8',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#DEE0FF',
+        'on-primary-container': '#2038AE',
+        'surface': '#EFF1F5',
+        'on-surface': '#4C4F69',
+        'surface-container': '#FFFFFF',
+        'surface-container-low': '#F6F7FA',
+        'surface-container-high': '#E6E9EF',
+        'on-surface-variant': '#6C6F85',
+        'outline': '#DCE0E8',
+        'outline-variant': '#E6E9EF',
+        'success': '#40A02B',
+        'on-success': '#262626',
+        'success-container': '#E6F4E3',
+        'on-success-container': '#1E5C11',
+        'warning': '#DF8E1D',
+        'on-warning': '#373737',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#653E00',
+        'error': '#D20F39',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#93000A',
+        'transfer': '#1E66F5',
+        'on-transfer': '#FFFFFF',
+        'transfer-container': '#E8F0FE',
+        'on-transfer-container': '#1446A0',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col pb-2xl" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- 1. Top Bar -->
+    <header class="px-lg pt-xl pb-md flex items-center justify-between gap-sm">
+      <button type="button" aria-label="Back" class="w-10 h-10 rounded-full bg-surface-container border border-outline text-on-surface flex items-center justify-center shrink-0 transition-colors duration-state-change ease-state-change hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+        <i class="ph ph-arrow-left text-[18px]" aria-hidden="true"></i>
+      </button>
+      <h1 class="font-headline text-title-md text-on-surface truncate" data-design-text-token="title-md">Wallets &amp; Accounts</h1>
+      <button type="button" class="inline-flex items-center gap-xs px-md min-h-[36px] rounded-full bg-primary-container text-on-primary-container font-label text-label-md shrink-0 transition-colors duration-state-change ease-state-change hover:bg-primary hover:text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+        <i class="ph ph-plus text-[16px]" aria-hidden="true"></i>
+        <span data-design-text-token="label-md">Add</span>
+      </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="px-lg pt-xs flex flex-col gap-md">
+
+      <!-- 2. Net Liquid Summary Card -->
+      <section aria-label="Total liquid balance summary">
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="w-full bg-surface-container border border-outline rounded-lg p-xl flex flex-col gap-xs">
+          <span class="font-label text-label-md text-on-surface-variant" data-design-text-token="label-md">Total Liquid Balance</span>
+          <p class="font-display text-display-lg-mobile text-on-surface tabular-nums" data-design-text-token="display-lg-mobile">Rp 14.850.000</p>
+          <span class="font-body text-body-sm text-on-surface-variant tabular-nums" data-design-text-token="body-sm">4 Included · 2 Excluded</span>
+        </article>
+      </section>
+
+      <!-- 3. Colored Account Cards List (12px vertical spacing) -->
+      <!-- Section: Cash & Bank -->
+      <section aria-label="Cash and Bank" class="flex flex-col gap-md">
+        <h2 class="font-label text-label-md text-on-surface px-xs" data-design-text-token="label-md">Cash &amp; Bank</h2>
+
+        <!-- Row 1: BCA Main (Sapphire Blue) -->
+        <a href="#wallet-bca-main" class="relative w-full min-h-[64px] bg-surface-container border border-outline rounded-lg pl-lg pr-md py-md flex items-center justify-between gap-sm overflow-hidden transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="absolute left-0 top-0 bottom-0 w-1 bg-transfer" aria-hidden="true"></span>
+          <div class="flex items-center gap-md min-w-0">
+            <span class="w-10 h-10 rounded-md bg-transfer-container text-transfer flex items-center justify-center shrink-0">
+              <i class="ph ph-bank text-[18px]" aria-hidden="true"></i>
+            </span>
+            <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">BCA Main</span>
+          </div>
+          <div class="flex items-center gap-sm shrink-0">
+            <span class="font-label text-label-lg text-on-surface tabular-nums" data-design-text-token="label-lg">Rp 8.500.000</span>
+            <i class="ph ph-dots-six-vertical text-[18px] text-on-surface-variant" aria-hidden="true"></i>
+          </div>
+        </a>
+
+        <!-- Row 2: Cash (Emerald Green) -->
+        <a href="#wallet-cash" class="relative w-full min-h-[64px] bg-surface-container border border-outline rounded-lg pl-lg pr-md py-md flex items-center justify-between gap-sm overflow-hidden transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="absolute left-0 top-0 bottom-0 w-1 bg-success" aria-hidden="true"></span>
+          <div class="flex items-center gap-md min-w-0">
+            <span class="w-10 h-10 rounded-md bg-success-container text-success flex items-center justify-center shrink-0">
+              <i class="ph ph-money text-[18px]" aria-hidden="true"></i>
+            </span>
+            <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Cash</span>
+          </div>
+          <div class="flex items-center gap-sm shrink-0">
+            <span class="font-label text-label-lg text-on-surface tabular-nums" data-design-text-token="label-lg">Rp 500.000</span>
+            <i class="ph ph-dots-six-vertical text-[18px] text-on-surface-variant" aria-hidden="true"></i>
+          </div>
+        </a>
+      </section>
+
+      <!-- Section: E-Wallets -->
+      <section aria-label="E-Wallets" class="flex flex-col gap-md">
+        <h2 class="font-label text-label-md text-on-surface px-xs" data-design-text-token="label-md">E-Wallets</h2>
+
+        <!-- Row 3: GoPay (Sky Cyan) -->
+        <a href="#wallet-gopay" class="relative w-full min-h-[64px] bg-surface-container border border-outline rounded-lg pl-lg pr-md py-md flex items-center justify-between gap-sm overflow-hidden transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="absolute left-0 top-0 bottom-0 w-1 bg-[#04A5E5]" aria-hidden="true"></span>
+          <div class="flex items-center gap-md min-w-0">
+            <span class="w-10 h-10 rounded-md bg-[#E5F6FD] text-[#04A5E5] flex items-center justify-center shrink-0">
+              <i class="ph ph-wallet text-[18px]" aria-hidden="true"></i>
+            </span>
+            <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">GoPay</span>
+          </div>
+          <div class="flex items-center gap-sm shrink-0">
+            <span class="font-label text-label-lg text-on-surface tabular-nums" data-design-text-token="label-lg">Rp 1.350.000</span>
+            <i class="ph ph-dots-six-vertical text-[18px] text-on-surface-variant" aria-hidden="true"></i>
+          </div>
+        </a>
+
+        <!-- Row 4: OVO (Mauve Purple) -->
+        <a href="#wallet-ovo" class="relative w-full min-h-[64px] bg-surface-container border border-outline rounded-lg pl-lg pr-md py-md flex items-center justify-between gap-sm overflow-hidden transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="absolute left-0 top-0 bottom-0 w-1 bg-[#8839EF]" aria-hidden="true"></span>
+          <div class="flex items-center gap-md min-w-0">
+            <span class="w-10 h-10 rounded-md bg-[#F3EAFF] text-[#8839EF] flex items-center justify-center shrink-0">
+              <i class="ph ph-wallet text-[18px]" aria-hidden="true"></i>
+            </span>
+            <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">OVO</span>
+          </div>
+          <div class="flex items-center gap-sm shrink-0">
+            <span class="font-label text-label-lg text-on-surface tabular-nums" data-design-text-token="label-lg">Rp 450.000</span>
+            <i class="ph ph-dots-six-vertical text-[18px] text-on-surface-variant" aria-hidden="true"></i>
+          </div>
+        </a>
+      </section>
+
+      <!-- Section: Savings & Credit -->
+      <section aria-label="Savings and Credit" class="flex flex-col gap-md">
+        <h2 class="font-label text-label-md text-on-surface px-xs" data-design-text-token="label-md">Savings &amp; Credit</h2>
+
+        <!-- Row 5: Emergency Fund (Amber Gold) -->
+        <a href="#wallet-emergency" class="relative w-full min-h-[68px] bg-surface-container border border-outline rounded-lg pl-lg pr-md py-md flex items-center justify-between gap-sm overflow-hidden transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="absolute left-0 top-0 bottom-0 w-1 bg-warning" aria-hidden="true"></span>
+          <div class="flex items-center gap-md min-w-0">
+            <span class="w-10 h-10 rounded-md bg-[#FFF3E0] text-warning flex items-center justify-center shrink-0">
+              <i class="ph ph-piggy-bank text-[18px]" aria-hidden="true"></i>
+            </span>
+            <div class="flex flex-col gap-xs min-w-0">
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Emergency Fund</span>
+              <div class="flex items-center gap-xs">
+                <span class="inline-flex items-center px-sm py-0 rounded-full bg-surface-container-high font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Excluded</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center gap-sm shrink-0">
+            <span class="font-label text-label-lg text-on-surface tabular-nums" data-design-text-token="label-lg">Rp 4.050.000</span>
+            <i class="ph ph-dots-six-vertical text-[18px] text-on-surface-variant" aria-hidden="true"></i>
+          </div>
+        </a>
+
+        <!-- Row 6: BCA Visa (Crimson Red) -->
+        <a href="#wallet-bca-visa" class="relative w-full min-h-[68px] bg-surface-container border border-outline rounded-lg pl-lg pr-md py-md flex items-center justify-between gap-sm overflow-hidden transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+          <span class="absolute left-0 top-0 bottom-0 w-1 bg-error" aria-hidden="true"></span>
+          <div class="flex items-center gap-md min-w-0">
+            <span class="w-10 h-10 rounded-md bg-error-container text-error flex items-center justify-center shrink-0">
+              <i class="ph ph-credit-card text-[18px]" aria-hidden="true"></i>
+            </span>
+            <div class="flex flex-col gap-xs min-w-0">
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">BCA Visa</span>
+              <div class="flex flex-wrap items-center gap-xs">
+                <span class="inline-flex items-center px-sm py-0 rounded-full bg-surface-container-high font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Excluded</span>
+                <span class="inline-flex items-center px-sm py-0 rounded-full bg-warning-container font-label text-label-sm text-on-warning-container tabular-nums" data-design-text-token="label-sm">Due 3d</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center gap-sm shrink-0">
+            <span class="font-label text-label-lg text-error tabular-nums" data-design-text-token="label-lg">-Rp 1.200.000</span>
+            <i class="ph ph-dots-six-vertical text-[18px] text-on-surface-variant" aria-hidden="true"></i>
+          </div>
+        </a>
+      </section>
+
+    </main>
+
+  </div>
+
+
+</body></html>

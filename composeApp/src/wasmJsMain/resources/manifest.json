@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "BudgetBuddy",
+  "version": "1.7.1",
+  "short_name": "BudgetBuddy",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "launch_handler": { "client_mode": "navigate-existing" },
+  "theme_color": "#1E1E2E",
+  "background_color": "#1E1E2E",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New Expense", "url": "./?action=new&type=expense" },
+    { "name": "New Income", "url": "./?action=new&type=income" },
+    { "name": "New Transfer", "url": "./?action=new&type=transfer" },
+    { "name": "Scan Receipt", "url": "./?action=scan" }
+  ]
+}

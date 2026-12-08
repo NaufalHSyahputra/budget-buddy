@@ -1,0 +1,44 @@
+CREATE TABLE debt_records (
+    id TEXT NOT NULL PRIMARY KEY,
+    direction TEXT NOT NULL CHECK (direction IN ('LEND', 'BORROW')),
+    counterparty_name TEXT NOT NULL CHECK (length(trim(counterparty_name)) > 0),
+    counterparty_normalized TEXT NOT NULL,
+    principal_amount INTEGER NOT NULL CHECK (typeof(principal_amount) = 'integer' AND principal_amount > 0),
+    repaid_amount INTEGER NOT NULL DEFAULT 0 CHECK (typeof(repaid_amount) = 'integer' AND repaid_amount BETWEEN 0 AND principal_amount),
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'PARTIAL', 'SETTLED', 'WRITTEN_OFF')),
+    wallet_id TEXT NOT NULL REFERENCES accounts(id),
+    source_transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+    linked_category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+    due_date INTEGER,
+    note TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE debt_repayments (
+    id TEXT NOT NULL PRIMARY KEY,
+    debt_record_id TEXT NOT NULL REFERENCES debt_records(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+    wallet_id TEXT NOT NULL REFERENCES accounts(id),
+    transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+    note TEXT,
+    paid_at INTEGER NOT NULL
+);
+
+ALTER TABLE app_settings ADD COLUMN daily_reminder_enabled INTEGER NOT NULL DEFAULT 1 CHECK (daily_reminder_enabled IN (0, 1));
+ALTER TABLE app_settings ADD COLUMN daily_reminder_hour INTEGER NOT NULL DEFAULT 20 CHECK (daily_reminder_hour BETWEEN 0 AND 23);
+ALTER TABLE app_settings ADD COLUMN daily_reminder_minute INTEGER NOT NULL DEFAULT 30 CHECK (daily_reminder_minute BETWEEN 0 AND 59);
+ALTER TABLE app_settings ADD COLUMN daily_reminder_skip_if_logged INTEGER NOT NULL DEFAULT 1 CHECK (daily_reminder_skip_if_logged IN (0, 1));
+ALTER TABLE accounts ADD COLUMN reminder_enabled INTEGER NOT NULL DEFAULT 1 CHECK (reminder_enabled IN (0, 1));
+ALTER TABLE accounts ADD COLUMN reminder_days_before INTEGER NOT NULL DEFAULT 3 CHECK (reminder_days_before IN (1, 3, 5, 7));
+ALTER TABLE transactions ADD COLUMN admin_fee INTEGER NOT NULL DEFAULT 0 CHECK (typeof(admin_fee) = 'integer' AND admin_fee >= 0 AND (type = 'TRANSFER' OR admin_fee = 0));
+ALTER TABLE transactions ADD COLUMN parent_transaction_id TEXT REFERENCES transactions(id) ON DELETE CASCADE;
+ALTER TABLE transactions ADD COLUMN debt_record_id TEXT REFERENCES debt_records(id) ON DELETE CASCADE;
+ALTER TABLE transactions ADD COLUMN debt_entry_role TEXT CHECK (debt_entry_role IN ('INITIAL_LEND', 'INITIAL_BORROW', 'COLLECT_LEND', 'REPAY_BORROW', 'WRITE_OFF_EXPENSE'));
+ALTER TABLE transaction_templates ADD COLUMN admin_fee INTEGER NOT NULL DEFAULT 0 CHECK (typeof(admin_fee) = 'integer' AND admin_fee >= 0 AND (type = 'TRANSFER' OR admin_fee = 0));
+
+CREATE UNIQUE INDEX transactions_parent ON transactions(parent_transaction_id);
+CREATE INDEX transactions_debt ON transactions(debt_record_id);
+CREATE INDEX debt_source ON debt_records(source_transaction_id);
+CREATE INDEX debt_counterparty ON debt_records(counterparty_normalized);
+CREATE INDEX repayments_debt ON debt_repayments(debt_record_id);

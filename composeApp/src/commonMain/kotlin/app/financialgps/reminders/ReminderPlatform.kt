@@ -1,0 +1,121 @@
+package app.financialgps.reminders
+
+import app.financialgps.data.FinanceSnapshot
+import app.financialgps.data.FinanceStore
+import app.financialgps.data.RecurringPosted
+import app.financialgps.data.storageDispatcher
+import app.financialgps.domain.AppSettings
+import app.financialgps.domain.ReminderEngine
+import app.financialgps.domain.ReminderTrigger
+import app.financialgps.domain.RecurringMode
+import app.financialgps.domain.RecurringStatus
+import app.financialgps.domain.TransactionType
+import app.financialgps.domain.formatIdr
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+internal enum class PermissionState { AVAILABLE, PROMPT, DENIED }
+
+internal data class ReminderDestination(
+    val accountId: Long? = null, val assetId: String? = null, val recurringId: String? = null,
+)
+
+internal interface ReminderPlatform {
+    val permission: StateFlow<PermissionState>
+    val destination: StateFlow<ReminderDestination?>
+    val canOpenSettings: Boolean get() = false
+    val exactScheduleAllowed: StateFlow<Boolean>? get() = null
+    val fallbackBanner: Boolean get() = false
+    fun requestPermission() = Unit
+    fun requestExactSchedule() = Unit
+    fun openSettings() = Unit
+    fun consumeDestination() = Unit
+    fun notifyRecurring(trigger: ReminderTrigger) = Unit
+    suspend fun run(store: FinanceStore) = Unit
+
+    companion object {
+        val None = object : ReminderPlatform {
+            override val permission = MutableStateFlow(PermissionState.AVAILABLE)
+            override val destination = MutableStateFlow<ReminderDestination?>(null)
+        }
+    }
+}
+
+internal fun reminderTriggers(snapshot: FinanceSnapshot, settings: AppSettings, now: Instant, zone: TimeZone): List<ReminderTrigger> {
+    if (!settings.onboardingCompleted || snapshot.accounts.isEmpty()) return emptyList()
+    val today = now.toLocalDateTime(zone).date
+    val bills = ReminderEngine.bills(snapshot.accounts, snapshot.ledger, today, zone)
+    val logged = ReminderEngine.loggedToday(snapshot.ledger, snapshot.categories, today, zone)
+    return ReminderEngine.billTriggers(bills, zone) + ReminderEngine.depositTriggers(snapshot.assetBook, zone) +
+        listOfNotNull(ReminderEngine.nextDaily(settings.dailyReminder, now, zone, logged)) +
+        recurringReminders(snapshot, settings.defaultPrivacyMask, zone)
+}
+
+private fun recurringReminders(snapshot: FinanceSnapshot, masked: Boolean, zone: TimeZone): List<ReminderTrigger> {
+    val active = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE }.associateBy { it.id }
+    return snapshot.recurringOccurrences.filter { it.status.isOpen }.flatMap { occurrence ->
+        val series = active[occurrence.seriesId] ?: return@flatMap emptyList()
+        val due = ReminderEngine.at(occurrence.date, 9, 0, zone)
+        if (series.mode == RecurringMode.AUTO_RECORD) {
+            listOf(ReminderTrigger(due, recurringId = occurrence.id, runRecurring = true))
+        } else if (series.reminderDays >= 0) {
+            val amount = if (masked) "Rp •••••••" else occurrence.expected.formatIdr()
+            val whenDue = ReminderTrigger(due, title = "Recurring transaction due",
+                body = "${series.title} · $amount", recurringId = occurrence.id)
+            if (series.reminderDays == 0) listOf(whenDue) else {
+                val early = occurrence.date.plus(DatePeriod(days = -series.reminderDays))
+                listOf(whenDue, whenDue.copy(at = ReminderEngine.at(early, 9, 0, zone), title = "Upcoming recurring transaction"))
+            }
+        } else emptyList()
+    }
+}
+
+internal fun RecurringPosted.notification(at: Instant, masked: Boolean): ReminderTrigger {
+    val signed = if (type == TransactionType.EXPENSE) -amount else amount
+    return ReminderTrigger(at, title = "Auto-recorded: $title",
+        body = if (masked) "Rp •••••••" else signed.formatIdr(), recurringId = occurrenceId)
+}
+
+internal suspend fun runReminderTimer(store: FinanceStore, deliver: (ReminderTrigger) -> Unit) = coroutineScope {
+    store.revision.collectLatest {
+        while (true) {
+            val current = Clock.System.now()
+            val zone = TimeZone.currentSystemDefault()
+            val next = withContext(storageDispatcher) {
+                reminderTriggers(store.snapshot(), store.settings.value, current, zone)
+                    .filter { it.at > current }.minOfOrNull(ReminderTrigger::at)
+            }
+            if (next == null) {
+                delay(60_000)
+                continue
+            }
+            val wait = (next - current).inWholeMilliseconds.coerceAtLeast(1)
+            delay(minOf(wait, 60_000))
+            if (wait <= 60_000 && (Clock.System.now() - next).inWholeSeconds < 60) {
+                val fresh = withContext(storageDispatcher) {
+                    reminderTriggers(store.snapshot(), store.settings.value, current, TimeZone.currentSystemDefault())
+                        .filter { it.at == next }
+                }
+                fresh.filterNot(ReminderTrigger::runRecurring).forEach(deliver)
+                if (fresh.any(ReminderTrigger::runRecurring)) this@coroutineScope.launch {
+                    val posted = withContext(storageDispatcher) {
+                        store.recurring.refresh(TimeZone.currentSystemDefault(), scan = false).posted
+                    }
+                    posted.forEach { deliver(it.notification(next, store.settings.value.defaultPrivacyMask)) }
+                }
+                delay(1)
+            }
+        }
+    }
+}

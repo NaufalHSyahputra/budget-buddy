@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#1E1E2E">
+    <title>BudgetBuddy</title>
+    <link rel="icon" href="./favicon.ico">
+    <link rel="manifest" href="./manifest.json">
+    <style>
+        html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+        #startup { margin: 2rem auto; padding: 1rem; max-width: 25rem; font: 1rem system-ui; }
+    </style>
+    <script src="./sqlite/sql-wasm-browser.js"></script>
+    <script src="./browser.js"></script>
+    <script src="./ocr/tesseract.min.js"></script>
+    <script src="./receipts.js"></script>
+</head>
+<body>
+<p id="startup" role="status">Opening BudgetBuddy…</p>
+<script type="module">
+    if ("serviceWorker" in navigator) {
+        try {
+            await navigator.serviceWorker.register("./offline.js");
+            await Promise.race([
+                navigator.serviceWorker.ready,
+                new Promise((resolve) => setTimeout(resolve, 3000)),
+            ]);
+            if (!navigator.serviceWorker.controller) {
+                await Promise.race([
+                    new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true })),
+                    new Promise((resolve) => setTimeout(resolve, 1500)),
+                ]);
+            }
+        } catch (error) {
+            console.warn("Could not cache the app for offline reopening.", error);
+        }
+    }
+    try {
+        await import("./composeApp.js");
+    } catch (error) {
+        document.getElementById("startup").textContent = "Could not load BudgetBuddy.";
+        console.error(error);
+    }
+</script>
+</body>
+</html>

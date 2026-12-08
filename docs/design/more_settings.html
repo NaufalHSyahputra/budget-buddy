@@ -1,0 +1,347 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BudgetBuddy — More</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-accent': '#7287FD',
+        'primary': '#4F63D8',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#DEE0FF',
+        'on-primary-container': '#2038AE',
+        'surface': '#EFF1F5',
+        'on-surface': '#4C4F69',
+        'surface-container': '#FFFFFF',
+        'surface-container-low': '#F6F7FA',
+        'surface-container-high': '#E6E9EF',
+        'on-surface-variant': '#6C6F85',
+        'outline': '#DCE0E8',
+        'outline-variant': '#E6E9EF',
+        'success': '#40A02B',
+        'on-success': '#262626',
+        'success-container': '#E6F4E3',
+        'on-success-container': '#1E5C11',
+        'warning': '#DF8E1D',
+        'on-warning': '#373737',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#653E00',
+        'error': '#D20F39',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#93000A',
+        'transfer': '#1E66F5',
+        'on-transfer': '#FFFFFF',
+        'transfer-container': '#E8F0FE',
+        'on-transfer-container': '#1446A0',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col relative pb-[104px]" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- 1. Top Header -->
+    <header class="px-lg pt-xl pb-md flex items-center justify-between gap-md">
+      <div class="flex items-center gap-sm">
+        <div class="w-9 h-9 rounded-md bg-surface-container border border-outline text-primary flex items-center justify-center">
+          <i class="ph ph-dots-three-outline text-[18px]" aria-hidden="true"></i>
+        </div>
+        <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">More</h1>
+      </div>
+      <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-sm">
+        <i class="ph ph-shield-check text-[14px]" aria-hidden="true"></i>
+        <span data-design-text-token="label-sm">Offline First</span>
+      </span>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="px-lg flex flex-col gap-lg">
+
+      <!-- 1. Section "Master Data" -->
+      <section aria-label="Master Data" class="flex flex-col gap-sm">
+        <h2 class="font-label text-label-md text-on-surface px-xs" data-design-text-token="label-md">Master Data</h2>
+        <div class="w-full bg-surface-container border border-outline rounded-lg divide-y divide-outline-variant overflow-hidden">
+          <a href="#wallets-accounts" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-primary-container text-primary flex items-center justify-center shrink-0">
+                <i class="ph ph-wallet text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Wallets &amp; Accounts (4)</span>
+            </div>
+            <i class="ph ph-caret-right text-[16px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+          </a>
+
+          <a href="#categories" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
+                <i class="ph ph-tag text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Categories (18)</span>
+            </div>
+            <i class="ph ph-caret-right text-[16px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+          </a>
+
+          <a href="#pinned-templates" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+                <i class="ph ph-push-pin text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Pinned Templates (5)</span>
+            </div>
+            <i class="ph ph-caret-right text-[16px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+          </a>
+        </div>
+      </section>
+
+      <!-- 2. Section "Financial Cycle" -->
+      <section aria-label="Financial Cycle" class="flex flex-col gap-sm">
+        <h2 class="font-label text-label-md text-on-surface px-xs" data-design-text-token="label-md">Financial Cycle</h2>
+        <div class="w-full bg-surface-container border border-outline rounded-lg divide-y divide-outline-variant overflow-hidden">
+          <button type="button" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-surface-container-low text-on-surface-variant flex items-center justify-center shrink-0">
+                <i class="ph ph-calendar-blank text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Global Payday Date</span>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <span class="font-body text-body-md text-on-surface-variant tabular-nums" data-design-text-token="body-md">25th of month</span>
+              <i class="ph ph-caret-right text-[16px] text-on-surface-variant" aria-hidden="true"></i>
+            </div>
+          </button>
+
+          <button type="button" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-surface-container-low text-on-surface-variant flex items-center justify-center shrink-0">
+                <i class="ph ph-clock-clockwise text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Weekend Adjustment</span>
+            </div>
+            <span class="inline-flex items-center px-md py-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-sm shrink-0" data-design-text-token="label-sm">
+              Previous Friday
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. Section "Appearance & Privacy" -->
+      <section aria-label="Appearance and Privacy" class="flex flex-col gap-sm">
+        <h2 class="font-label text-label-md text-on-surface px-xs" data-design-text-token="label-md">Appearance &amp; Privacy</h2>
+        <div class="w-full bg-surface-container border border-outline rounded-lg divide-y divide-outline-variant overflow-hidden">
+          <!-- Row: Theme -->
+          <div class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md">
+            <span class="font-label text-label-lg text-on-surface shrink-0" data-design-text-token="label-lg">Theme</span>
+            <div role="radiogroup" aria-label="Theme" class="inline-flex items-center bg-surface-container-low border border-outline-variant rounded-full p-xs gap-xs">
+              <button type="button" role="radio" aria-checked="false" class="theme-pill min-h-[32px] px-sm rounded-full text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change">System</button>
+              <button type="button" role="radio" aria-checked="true" class="theme-pill min-h-[32px] px-sm rounded-full bg-primary text-on-primary font-label text-label-sm transition-colors duration-state-change ease-state-change">Light</button>
+              <button type="button" role="radio" aria-checked="false" class="theme-pill min-h-[32px] px-sm rounded-full text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change">Dark</button>
+            </div>
+          </div>
+
+          <!-- Row: Default Privacy Mask -->
+          <div class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-surface-container-low text-on-surface-variant flex items-center justify-center shrink-0">
+                <i class="ph ph-eye-slash text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Default Privacy Mask</span>
+            </div>
+            <button id="privacy-mask-switch" type="button" role="switch" aria-checked="false" aria-label="Default Privacy Mask" class="w-12 h-7 rounded-full bg-surface-container-high p-xs flex items-center justify-start shrink-0 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+              <span class="w-5 h-5 rounded-full bg-surface-container border border-outline"></span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Section "Local SQLite Data" -->
+      <section aria-label="Local SQLite Data" class="flex flex-col gap-sm">
+        <h2 class="font-label text-label-md text-on-surface px-xs" data-design-text-token="label-md">Local SQLite Data</h2>
+        <div class="w-full bg-surface-container border border-outline rounded-lg divide-y divide-outline-variant overflow-hidden">
+          <button type="button" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-surface-container-low text-on-surface-variant flex items-center justify-center shrink-0">
+                <i class="ph ph-database text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Backup Database (.db)</span>
+            </div>
+            <i class="ph ph-caret-right text-[16px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+          </button>
+
+          <button type="button" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-surface-container-low text-on-surface-variant flex items-center justify-center shrink-0">
+                <i class="ph ph-upload-simple text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Restore from SQLite Backup</span>
+            </div>
+            <i class="ph ph-caret-right text-[16px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+          </button>
+
+          <button type="button" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-surface-container-low text-on-surface-variant flex items-center justify-center shrink-0">
+                <i class="ph ph-file-csv text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Export Transactions (CSV)</span>
+            </div>
+            <i class="ph ph-caret-right text-[16px] text-on-surface-variant shrink-0" aria-hidden="true"></i>
+          </button>
+
+          <button type="button" class="w-full min-h-[56px] px-lg py-md flex items-center justify-between gap-md text-left transition-colors duration-state-change ease-state-change hover:bg-error-container">
+            <div class="flex items-center gap-md min-w-0">
+              <span class="w-9 h-9 rounded-sm bg-error-container text-error flex items-center justify-center shrink-0">
+                <i class="ph ph-trash text-[18px]" aria-hidden="true"></i>
+              </span>
+              <span class="font-label text-label-lg text-error truncate" data-design-text-token="label-lg">Reset All Data</span>
+            </div>
+            <i class="ph ph-caret-right text-[16px] text-error shrink-0" aria-hidden="true"></i>
+          </button>
+        </div>
+      </section>
+
+      <section aria-label="About" class="flex flex-col gap-sm">
+        <h2 class="font-label text-label-md text-on-surface px-xs">About</h2>
+        <div class="flex items-center gap-md p-md rounded-lg border border-outline bg-surface-container">
+          <img class="w-12 h-12 shrink-0" alt="" src="../../composeApp/src/commonMain/composeResources/drawable/budgetbuddy-icon-transparent.svg">
+          <div class="min-w-0">
+            <p class="font-headline text-title-md truncate">BudgetBuddy</p>
+            <p class="text-body-sm text-on-surface-variant">Your offline money companion. Your data stays on this device.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar: Exact shell parity with HomeDashboard (More active) -->
+    <nav aria-label="Primary Navigation" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-40 bg-surface-container/85 backdrop-blur-md border-t border-outline px-xs py-sm">
+      <div class="grid grid-cols-5 items-center">
+        <!-- Tab 1: Home -->
+        <a href="#home" class="flex flex-col items-center justify-center gap-xs min-h-[48px] min-w-0 text-on-surface-variant hover:text-on-surface">
+          <i class="ph ph-house text-[20px]" aria-hidden="true"></i>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Home</span>
+        </a>
+
+        <!-- Tab 2: Transactions -->
+        <a href="#transactions" class="flex flex-col items-center justify-center gap-xs min-h-[48px] min-w-0 text-on-surface-variant hover:text-on-surface">
+          <i class="ph ph-receipt text-[20px]" aria-hidden="true"></i>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Transactions</span>
+        </a>
+
+        <!-- Slot 3: Elevated Center Circular [+] Button -->
+        <div class="flex items-center justify-center">
+          <button type="button" aria-label="Quick-entry transaction" class="relative -top-2 w-[52px] h-[52px] rounded-full bg-primary text-on-primary border-4 border-surface flex items-center justify-center transition-transform duration-state-change ease-state-change active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent">
+            <i class="ph ph-plus text-[20px]" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <!-- Tab 4: Budgets -->
+        <a href="#budgets" class="flex flex-col items-center justify-center gap-xs min-h-[48px] min-w-0 text-on-surface-variant hover:text-on-surface">
+          <i class="ph ph-chart-pie-slice text-[20px]" aria-hidden="true"></i>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Budgets</span>
+        </a>
+
+        <!-- Tab 5: More (Active) -->
+        <a href="#more" aria-current="page" class="flex flex-col items-center justify-center gap-xs min-h-[48px] min-w-0 text-primary">
+          <i class="ph ph-dots-three-outline text-[20px]" aria-hidden="true"></i>
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">More</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      const themePills = document.querySelectorAll('.theme-pill');
+      themePills.forEach(function (pill) {
+        pill.addEventListener('click', function () {
+          themePills.forEach(function (p) {
+            const active = p === pill;
+            p.setAttribute('aria-checked', String(active));
+            p.className = active
+              ? 'theme-pill min-h-[32px] px-sm rounded-full bg-primary text-on-primary font-label text-label-sm transition-colors duration-state-change ease-state-change'
+              : 'theme-pill min-h-[32px] px-sm rounded-full text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change';
+          });
+        });
+      });
+
+      const privacySwitch = document.getElementById('privacy-mask-switch');
+      if (privacySwitch) {
+        privacySwitch.addEventListener('click', function () {
+          const checked = privacySwitch.getAttribute('aria-checked') === 'true';
+          const next = !checked;
+          privacySwitch.setAttribute('aria-checked', String(next));
+          privacySwitch.className = next
+            ? 'w-12 h-7 rounded-full bg-primary p-xs flex items-center justify-end shrink-0 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent'
+            : 'w-12 h-7 rounded-full bg-surface-container-high p-xs flex items-center justify-start shrink-0 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent';
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

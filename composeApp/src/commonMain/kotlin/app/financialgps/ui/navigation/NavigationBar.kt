@@ -1,0 +1,92 @@
+package app.financialgps.ui.navigation
+
+import app.financialgps.ui.components.SingleLineText
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.financialgps.resources.Res
+import app.financialgps.resources.ph_chart_pie_slice
+import app.financialgps.resources.ph_squares_four
+import app.financialgps.resources.ph_house
+import app.financialgps.resources.ph_plus
+import app.financialgps.resources.ph_list_bullets
+import app.financialgps.ui.components.FinanceIcon
+import app.financialgps.ui.theme.AppShapes
+import app.financialgps.ui.theme.AppSpacing
+import app.financialgps.ui.theme.LocalAppColors
+import app.financialgps.ui.theme.LocalAppTypography
+import org.jetbrains.compose.resources.DrawableResource
+
+internal enum class MainTab(val label: String, val icon: DrawableResource) {
+    HOME("Home", Res.drawable.ph_house),
+    TRANSACTIONS("Transaction", Res.drawable.ph_list_bullets),
+    REPORTS("Reports", Res.drawable.ph_chart_pie_slice),
+    MORE("More", Res.drawable.ph_squares_four),
+}
+
+internal val compactNavigationSlots = listOf(MainTab.HOME, MainTab.TRANSACTIONS, null, MainTab.REPORTS, MainTab.MORE)
+
+@Composable
+internal fun NavigationBar(selected: MainTab, onTab: (MainTab) -> Unit, onAdd: () -> Unit, enabled: Boolean) {
+    val colors = LocalAppColors.current
+    Column(Modifier.fillMaxWidth().background(colors.surfaceContainer.copy(alpha = if (colors.isDark) 0.88f else 0.85f))) {
+        HorizontalDivider(color = colors.outline)
+        Row(
+            Modifier.fillMaxWidth().selectableGroup().padding(horizontal = AppSpacing.xs, vertical = AppSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            compactNavigationSlots.forEach { tab ->
+                if (tab != null) NavigationTab(tab, selected, onTab, enabled, Modifier.weight(1f))
+                else {
+                    Box(Modifier.width(60.dp), contentAlignment = Alignment.Center) {
+                        Surface(
+                            onClick = onAdd, enabled = enabled,
+                            modifier = Modifier.offset(y = (-8).dp).size(48.dp),
+                            shape = AppShapes.pill, color = colors.primary,
+                            border = BorderStroke(2.dp, colors.surface),
+                            shadowElevation = 3.dp,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                FinanceIcon(Res.drawable.ph_plus, 22.dp, colors.onPrimary, "Add Transaction")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationTab(tab: MainTab, selected: MainTab, onTab: (MainTab) -> Unit, enabled: Boolean, modifier: Modifier) {
+    val colors = LocalAppColors.current
+    val tint = if (tab == selected) colors.primary else colors.onSurfaceVariant
+    Column(
+        modifier.height(56.dp)
+            .selectable(selected = tab == selected, enabled = enabled, role = Role.Tab, onClick = { onTab(tab) }),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.xs, Alignment.CenterVertically),
+    ) {
+        FinanceIcon(tab.icon, 20.dp, tint)
+        SingleLineText(tab.label, color = tint, style = LocalAppTypography.current.labelSm, textAlign = TextAlign.Center)
+    }
+}

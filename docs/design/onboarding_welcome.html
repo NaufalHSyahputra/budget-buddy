@@ -1,0 +1,146 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BudgetBuddy — Welcome</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-accent': '#7287FD',
+        'primary': '#4F63D8',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#DEE0FF',
+        'on-primary-container': '#2038AE',
+        'surface': '#EFF1F5',
+        'on-surface': '#4C4F69',
+        'surface-container': '#FFFFFF',
+        'surface-container-low': '#F6F7FA',
+        'surface-container-high': '#E6E9EF',
+        'on-surface-variant': '#6C6F85',
+        'outline': '#DCE0E8',
+        'outline-variant': '#E6E9EF',
+        'success': '#40A02B',
+        'on-success': '#262626',
+        'success-container': '#E6F4E3',
+        'on-success-container': '#1E5C11',
+        'warning': '#DF8E1D',
+        'on-warning': '#373737',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#653E00',
+        'error': '#D20F39',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#93000A',
+        'transfer': '#1E66F5',
+        'on-transfer': '#FFFFFF',
+        'transfer-container': '#E8F0FE',
+        'on-transfer-container': '#1446A0',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        '3xl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-dvh max-w-[480px] mx-auto flex flex-col gap-md px-lg">
+    <header class="flex min-h-11 items-center pt-xs">
+      
+      <span class="ml-auto text-label-md text-on-surface-variant tabular-nums">Step 1 of 3</span>
+    </header>
+    <main class="flex flex-col gap-md">
+      <div aria-label="Theme" class="grid grid-cols-3 rounded-full bg-surface-container-low p-xs text-label-sm">
+        <span class="rounded-full bg-primary text-on-primary text-center p-sm">System</span>
+        <span class="text-center p-sm">Light</span>
+        <span class="text-center p-sm">Dark</span>
+      </div>
+      <div class="flex flex-col items-center gap-xs py-md text-center">
+        <img width="104" height="104" alt="" src="../../composeApp/src/commonMain/composeResources/drawable/budgetbuddy-icon-transparent.svg">
+        <h1 class="font-headline text-headline-md">Welcome to BudgetBuddy</h1>
+        <p class="text-body-md text-on-surface-variant">Your friendly offline money companion.</p>
+      </div>
+      <section aria-label="Highlights" class="bg-surface-container border border-outline rounded-lg p-md divide-y divide-outline-variant">
+        <div class="flex gap-md py-sm">
+          <i class="ph ph-compass text-primary text-xl" aria-hidden="true"></i>
+          <div class="min-w-0"><h2 class="text-label-lg truncate">Daily Safe-to-Spend</h2><p class="text-body-sm text-on-surface-variant">See how much you can safely spend each day until payday.</p></div>
+        </div>
+        <div class="flex gap-md py-sm">
+          <i class="ph ph-wallet text-primary text-xl" aria-hidden="true"></i>
+          <div class="min-w-0"><h2 class="text-label-lg truncate">Wallets &amp; Split Bills</h2><p class="text-body-sm text-on-surface-variant">Track cash, banks, e-wallets, and money lent or borrowed.</p></div>
+        </div>
+        <div class="flex gap-md py-sm">
+          <i class="ph ph-sparkle text-primary text-xl" aria-hidden="true"></i>
+          <div class="min-w-0"><h2 class="text-label-lg truncate">Private &amp; Smart</h2><p class="text-body-sm text-on-surface-variant">100% offline on your device with automatic receipt &amp; category sorting.</p></div>
+        </div>
+      </section>
+    </main>
+    <footer class="mt-auto pb-md flex flex-col gap-xs">
+      <a class="flex items-center justify-center min-h-12 w-full rounded-md bg-primary text-on-primary text-label-lg" href="onboarding_first_wallet.html">Get Started</a>
+      <label class="grid min-h-11 place-items-center text-label-lg text-primary cursor-pointer">
+        Restore from backup
+        <input class="sr-only" type="file" accept=".db,.sqlite">
+      </label>
+    </footer>
+  </div>
+</body>
+</html>

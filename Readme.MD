@@ -1,0 +1,97 @@
+# BudgetBuddy
+
+BudgetBuddy is an offline personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Your records stay in a local SQLite database, and the app works without an account or an internet connection.
+
+## Features
+
+- **Payday dashboard** shows spendable balances, Daily Safe-to-Spend, and cycle cash flow. Use **Customize Home** from Home or Settings to reorder seven widgets, choose which ones appear, and show or hide the cycle savings rate. The eye toggle masks amounts.
+- **Appearance** offers five accent palettes in Light and Dark mode and 16 wallet card styles.
+- **Wallets and accounts** cover cash, bank accounts, e-wallets, savings, and Credit & PayLater. Tap a wallet on Home to see its balance, payday cycle, and transactions. Balances update when you record a transaction, and you can reconcile a wallet with a balance adjustment.
+- **Transactions** include expenses, income, and transfers with optional admin fees. Use the IDR keypad and calculator for quick entry, pin templates for recurring transactions, or search and filter the ledger by date, type, wallet, and category.
+- **Recurring transactions** can wait for confirmation or post automatically. BudgetBuddy finds patterns in local history and shows upcoming bills on Home and in the ledger.
+- **Reports** show cashflow, net balance history, spending pace, and category changes for a payday cycle or custom date range. Tap a category, wallet, or debt to open its matching transactions. Open Budgets from More or the optional Category Budgets widget.
+- **Savings** tracks pockets with or without a goal. Fund them from a wallet or enter an existing balance.
+- **Investments** adds deposits, gold, mutual fund units, and foreign currency holdings. Enable it from **More → Settings → Optional Features**. Gold prices can be entered manually or fetched from an opted-in provider. Cached prices work offline.
+- **Receipt scanning** reads receipts and payment screenshots on-device. Review the suggested amounts, wallet route, fee, and date before saving. The receipt image is discarded when the review ends.
+- **Quick actions** open transaction entry from Android widgets and launcher shortcuts, the Desktop tray and keyboard, or an installed Web app. Pinned amounts respect the default privacy mask.
+- **Borrow & Lend** tracks loans, split bills, repayments, and write-offs. Only your share of a split bill counts as spending until you write off any uncollected amount.
+- **Categories and budgets** let you customize expense and income categories and track spending with repeated or one-time budgets. Repeated budgets can carry forward unused amounts.
+- **Reminders** cover Credit & PayLater bills and a configurable evening prompt to log expenses.
+- **Settings and data** let you configure payday and weekend rules, choose System, Light, or Dark appearance, back up or restore a SQLite file, and export all or filtered transactions to CSV.
+
+## Run locally
+
+### Android
+
+Use JDK 17, Android SDK Platform 36, and an emulator or device running Android 7.0 (API 24) or later. Open the project root in Android Studio, let Gradle sync, and run the `composeApp` configuration. If Gradle cannot find the SDK, set `sdk.dir` to your Android SDK path in `local.properties`.
+
+From the project root, you can also build or install the debug app with the Gradle wrapper. Connect a device or start an emulator before installing.
+
+```sh
+./gradlew :composeApp:assembleDebug
+./gradlew :composeApp:installDebug
+```
+
+Use `gradlew.bat` on Windows.
+
+To scan a receipt, open **Scan Receipt** from transaction entry or choose **Share to BudgetBuddy** from another app. Android has small and medium home screen widgets. The medium widget shows up to three pinned templates.
+
+### Desktop
+
+Use JDK 17 and start the desktop app from the project root.
+
+```sh
+./gradlew :composeApp:run
+```
+
+Desktop receipt OCR bundles the English and Indonesian models. On Linux and macOS, install the Tesseract and Leptonica native libraries for your platform. The Windows DLLs are included through Tess4J and require the Visual C++ redistributable. [Tess4J platform setup](https://tess4j.sourceforge.net/tutorial/)
+
+Use **Ctrl/Cmd + K** to open the command palette, **N** to start an expense in the wide workspace, or **Ctrl/Cmd + V** to paste a receipt image. **Ctrl/Cmd + 1–4** also picks a transaction type on Desktop. You can also drop an image onto the window or choose **Scan Receipt**.
+
+### Web
+
+Use a current browser with WebAssembly and Web Locks. The development server runs on localhost. Deploy the contents of the production distribution to an HTTPS static host.
+
+```sh
+./gradlew :composeApp:wasmJsBrowserDevelopmentRun
+./gradlew :composeApp:wasmJsBrowserDistribution
+```
+
+The browser keeps a SQLite snapshot in local storage for its current origin and caches the app for offline reopening after the first load. Browser storage quotas apply. Use **Backup Database (.db)** before clearing site data. Browser notifications require permission and an active tab. The offline cache includes the OCR worker and both language models. Install the Web app to use its launcher shortcuts. Use **Ctrl/Cmd + K** to find a screen, wallet, category, or quick action. Press **N** to start an expense in the wide workspace. You can also paste or drop a receipt image into the app.
+
+### iOS
+
+Use macOS with Xcode and JDK 17. Open [iosApp.xcodeproj](iosApp/iosApp.xcodeproj), select the [BudgetBuddy scheme](iosApp/iosApp.xcodeproj/xcshareddata/xcschemes/BudgetBuddy.xcscheme), and run it on a simulator or device. The Xcode build phase builds and embeds the shared Kotlin framework. The app targets iOS 14.0 or later. Configure signing in Xcode if you run on a physical device.
+
+## Back up and restore
+
+Open **More → Backup and data → Back up data (.db)** to save a complete snapshot. On a new installation, you can restore it during onboarding. To restore into an existing installation, use **Restore from backup** in More and confirm the replacement. The app validates the backup before replacing local records.
+
+**Export Transactions (CSV)** saves a spreadsheet-readable ledger. Use a SQLite backup to restore wallets, categories, budgets, templates, and settings along with transactions and debt records.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| [`composeApp/src/commonMain`](composeApp/src/commonMain) | Shared Compose UI, finance rules, SQLite schema and queries, and bundled assets |
+| [`composeApp/src/androidMain`](composeApp/src/androidMain), [`composeApp/src/jvmMain`](composeApp/src/jvmMain), and [`composeApp/src/wasmJsMain`](composeApp/src/wasmJsMain) | Entry points, receipt capture and OCR, quick launchers, and reminder delivery |
+| [`composeApp/src/iosMain`](composeApp/src/iosMain) | Existing iOS platform integration |
+| [`composeApp/src/commonTest`](composeApp/src/commonTest) and [`composeApp/src/androidInstrumentedTest`](composeApp/src/androidInstrumentedTest) | Shared unit tests and Android SQLite integration tests |
+| [`iosApp`](iosApp) | Xcode project and Swift app entry point |
+| [`docs`](docs) | Feature specifications, [design system](docs/financial_gps_design_system.md), and [HTML prototypes](docs/design) |
+
+The app uses Kotlin Multiplatform, Compose Multiplatform, SQLDelight with bundled SQLite, and `kotlinx-datetime`. Currency amounts are stored as whole-rupiah `Long` values. Transaction timestamps are stored in UTC and displayed in the device's local time zone.
+
+## Tests
+
+```sh
+./gradlew :composeApp:jvmTest :composeApp:testDebugUnitTest :composeApp:lintDebug
+./gradlew :composeApp:connectedDebugAndroidTest
+./gradlew :composeApp:wasmJsBrowserTest
+```
+
+The instrumentation tests require a connected Android device or running emulator. The Wasm tests run in headless Chromium.
+
+The Web app bundles [sql.js 1.14.1](composeApp/src/wasmJsMain/resources/sqlite/LICENSE) for SQLite, plus Tesseract.js 6.0.1 and the Tesseract.js Core 6.0.0 LSTM builds for OCR. The English and Indonesian models come from tessdata_fast 4.1.0. [Web OCR licenses](composeApp/src/wasmJsMain/resources/ocr) [Model license](composeApp/src/jvmMain/resources/ocr/MODEL-LICENSE)
+
+Bundled font and icon licenses are in [`composeResources/files/licenses`](composeApp/src/commonMain/composeResources/files/licenses).
