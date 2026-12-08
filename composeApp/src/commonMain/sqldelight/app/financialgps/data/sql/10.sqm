@@ -1,0 +1,103 @@
+ALTER TABLE categories ADD COLUMN sync_id TEXT;
+ALTER TABLE categories ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE categories ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE categories ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_categories_id ON categories(sync_id);
+CREATE INDEX sync_categories_hlc ON categories(updated_hlc);
+ALTER TABLE accounts ADD COLUMN sync_id TEXT;
+ALTER TABLE accounts ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_accounts_id ON accounts(sync_id);
+CREATE INDEX sync_accounts_hlc ON accounts(updated_hlc);
+ALTER TABLE budgets ADD COLUMN sync_id TEXT;
+ALTER TABLE budgets ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE budgets ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE budgets ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_budgets_id ON budgets(sync_id);
+CREATE INDEX sync_budgets_hlc ON budgets(updated_hlc);
+ALTER TABLE savings_investment_accounts ADD COLUMN sync_id TEXT;
+ALTER TABLE savings_investment_accounts ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE savings_investment_accounts ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_savings_investment_accounts_id ON savings_investment_accounts(sync_id);
+CREATE INDEX sync_savings_investment_accounts_hlc ON savings_investment_accounts(updated_hlc);
+ALTER TABLE recurring_series ADD COLUMN sync_id TEXT;
+ALTER TABLE recurring_series ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE recurring_series ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_recurring_series_id ON recurring_series(sync_id);
+CREATE INDEX sync_recurring_series_hlc ON recurring_series(updated_hlc);
+ALTER TABLE debt_records ADD COLUMN sync_id TEXT;
+ALTER TABLE debt_records ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE debt_records ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE debt_records ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_debt_records_id ON debt_records(sync_id);
+CREATE INDEX sync_debt_records_hlc ON debt_records(updated_hlc);
+ALTER TABLE user_category_rules ADD COLUMN sync_id TEXT;
+ALTER TABLE user_category_rules ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE user_category_rules ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE user_category_rules ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_user_category_rules_id ON user_category_rules(sync_id);
+CREATE INDEX sync_user_category_rules_hlc ON user_category_rules(updated_hlc);
+ALTER TABLE transaction_templates ADD COLUMN sync_id TEXT;
+ALTER TABLE transaction_templates ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE transaction_templates ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE transaction_templates ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_transaction_templates_id ON transaction_templates(sync_id);
+CREATE INDEX sync_transaction_templates_hlc ON transaction_templates(updated_hlc);
+ALTER TABLE transactions ADD COLUMN sync_id TEXT;
+ALTER TABLE transactions ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE transactions ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_transactions_id ON transactions(sync_id);
+CREATE INDEX sync_transactions_hlc ON transactions(updated_hlc);
+ALTER TABLE debt_repayments ADD COLUMN sync_id TEXT;
+ALTER TABLE debt_repayments ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE debt_repayments ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE debt_repayments ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_debt_repayments_id ON debt_repayments(sync_id);
+CREATE INDEX sync_debt_repayments_hlc ON debt_repayments(updated_hlc);
+ALTER TABLE budget_revisions ADD COLUMN sync_id TEXT;
+ALTER TABLE budget_revisions ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE budget_revisions ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE budget_revisions ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_budget_revisions_id ON budget_revisions(sync_id);
+CREATE INDEX sync_budget_revisions_hlc ON budget_revisions(updated_hlc);
+ALTER TABLE asset_ledger_entries ADD COLUMN sync_id TEXT;
+ALTER TABLE asset_ledger_entries ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE asset_ledger_entries ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE asset_ledger_entries ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_asset_ledger_entries_id ON asset_ledger_entries(sync_id);
+CREATE INDEX sync_asset_ledger_entries_hlc ON asset_ledger_entries(updated_hlc);
+ALTER TABLE recurring_occurrences ADD COLUMN sync_id TEXT;
+ALTER TABLE recurring_occurrences ADD COLUMN updated_hlc TEXT NOT NULL DEFAULT '';
+ALTER TABLE recurring_occurrences ADD COLUMN deleted_at_epoch INTEGER;
+ALTER TABLE recurring_occurrences ADD COLUMN origin_device_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX sync_recurring_occurrences_id ON recurring_occurrences(sync_id);
+CREATE INDEX sync_recurring_occurrences_hlc ON recurring_occurrences(updated_hlc);
+CREATE TABLE sync_local_state (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    device_id TEXT NOT NULL,
+    database_id TEXT NOT NULL,
+    clock_hlc TEXT NOT NULL DEFAULT '',
+    capture INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE sync_dirty (
+    table_name TEXT NOT NULL,
+    local_rowid INTEGER NOT NULL,
+    PRIMARY KEY (table_name, local_rowid)
+);
+
+CREATE TABLE sync_deleted (
+    table_name TEXT NOT NULL,
+    sync_id TEXT NOT NULL,
+    local_rowid INTEGER NOT NULL,
+    PRIMARY KEY (table_name, sync_id)
+);
+
+CREATE TABLE sync_tombstones (
+    table_name TEXT NOT NULL,
+    sync_id TEXT NOT NULL,
+    updated_hlc TEXT NOT NULL,
+    deleted_at_epoch INTEGER NOT NULL,
+    origin_device_id TEXT NOT NULL,
+    PRIMARY KEY (table_name, sync_id)
+);

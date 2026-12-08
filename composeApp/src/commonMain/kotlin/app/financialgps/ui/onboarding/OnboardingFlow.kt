@@ -32,6 +32,7 @@ private enum class SetupWork { PICKING, RESTORING, SAVING }
 internal fun OnboardingFlow(
     store: FinanceStore, theme: ThemePreference, onThemeChange: (ThemePreference) -> Unit,
     accent: AccentTheme, onAccentChange: (AccentTheme) -> Unit,
+    onLinkSync: (() -> Unit)? = null, syncMessage: String? = null,
 ) {
     var step by remember { mutableStateOf(SetupStep.WELCOME) }
     var work by remember { mutableStateOf<SetupWork?>(null) }
@@ -115,6 +116,7 @@ internal fun OnboardingFlow(
             restoring = work == SetupWork.RESTORING,
             error = error,
             onStartFresh = { goTo(SetupStep.WALLET) },
+            onLinkSync = onLinkSync, syncMessage = syncMessage,
             onRestore = {
                 if (work == null) {
                     error = null

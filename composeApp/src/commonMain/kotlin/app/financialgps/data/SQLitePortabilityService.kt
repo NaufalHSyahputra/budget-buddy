@@ -3,6 +3,7 @@ package app.financialgps.data
 import app.financialgps.data.sql.Accounts
 import app.financialgps.data.sql.Categories
 import app.financialgps.domain.AppSettings
+import app.financialgps.sync.LocalSyncLedger
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import okio.BufferedSink
@@ -104,7 +105,15 @@ class FileDatabasePortabilityService(private val store: FinanceStore) {
     private fun replaceLive(staged: Path) {
         // All store operations share the same gate. Closing this connection clears any
         // live WAL/rollback journal before the atomic replacement in the same directory.
-        FinanceSchema.open(store.path.toString()).use { it.prepareFileReplacement() }
+        val (identity, watermark) = FinanceSchema.open(store.path.toString()).use {
+            val current = LocalSyncLedger.identity(it) to LocalSyncLedger.clockWatermark(it)
+            it.prepareFileReplacement()
+            current
+        }
+        FinanceSchema.open(staged.toString()).use {
+            LocalSyncLedger.renewDatabaseIdentity(it, identity, watermark)
+            it.prepareFileReplacement()
+        }
         fs.atomicMove(staged, store.path)
         persistDatabaseFile(store.path)
         store.reloadSettings()

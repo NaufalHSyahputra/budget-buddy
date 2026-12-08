@@ -17,6 +17,8 @@ import app.financialgps.quickactions.rememberShortcutSyncService
 import app.financialgps.ui.navigation.LocalWorkspaceKeyListener
 import app.financialgps.ui.navigation.WorkspaceKeyListener
 import kotlin.js.JsAny
+import app.financialgps.sync.LocalSyncPlatform
+import app.financialgps.sync.browserSyncPlatform
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
@@ -27,8 +29,9 @@ fun main() {
                 val store = FinanceStore(BROWSER_DATABASE)
                 val inbox = AppLaunchInbox()
                 AppDeepLinkRouter.parse(launchQuery())?.let { inbox.route(it, ::clearLaunchQuery) }
+                val sync = browserSyncPlatform()
                 ComposeViewport {
-                    CompositionLocalProvider(LocalWorkspaceKeyListener provides browserWorkspaceKeys) {
+                    CompositionLocalProvider(LocalWorkspaceKeyListener provides browserWorkspaceKeys, LocalSyncPlatform provides sync) {
                         BudgetBuddyApp(
                             store, onResolvedThemeChanged = {}, reminders = rememberReminderPlatform(), launchInbox = inbox,
                             receiptPlatform = rememberReceiptPlatform(inbox), shortcutSync = rememberShortcutSyncService(),

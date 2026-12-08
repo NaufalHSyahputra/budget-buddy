@@ -1,6 +1,6 @@
 # BudgetBuddy
 
-BudgetBuddy is an offline personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Your records stay in a local SQLite database, and the app works without an account or an internet connection.
+BudgetBuddy is a local-first personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Every device keeps its ledger in a local SQLite database. The app works without an account or an internet connection.
 
 ## Features
 
@@ -69,6 +69,12 @@ Open **More → Backup and data → Back up data (.db)** to save a complete snap
 
 **Export Transactions (CSV)** saves a spreadsheet-readable ledger. Use a SQLite backup to restore wallets, categories, budgets, templates, and settings along with transactions and debt records.
 
+## Connect another device
+
+Cloud Sync is off by default. Open **More → Cloud Sync** on a compact screen or **Settings → Cloud Sync** on a wider screen. Enter the URL and write token for your Turso database. If you enable encryption, use the same sync passphrase on every device. Encryption covers sensitive text and account details. Amounts, dates, and ledger references remain readable by the database.
+
+Use **Pair Another Device** to get a connection key. On the second device, choose **Link Existing Sync** and paste the key. On Android, you can also scan its QR code. The key contains the database token, so share it only with a device you trust. You can disconnect at any time and keep your local ledger.
+
 ## Project layout
 
 | Path | Contents |
@@ -94,4 +100,4 @@ The instrumentation tests require a connected Android device or running emulator
 
 The Web app bundles [sql.js 1.14.1](composeApp/src/wasmJsMain/resources/sqlite/LICENSE) for SQLite, plus Tesseract.js 6.0.1 and the Tesseract.js Core 6.0.0 LSTM builds for OCR. The English and Indonesian models come from tessdata_fast 4.1.0. [Web OCR licenses](composeApp/src/wasmJsMain/resources/ocr) [Model license](composeApp/src/jvmMain/resources/ocr/MODEL-LICENSE)
 
-Bundled font and icon licenses are in [`composeResources/files/licenses`](composeApp/src/commonMain/composeResources/files/licenses).
+Bundled font, icon, and QR encoder licenses are in [`composeResources/files/licenses`](composeApp/src/commonMain/composeResources/files/licenses).

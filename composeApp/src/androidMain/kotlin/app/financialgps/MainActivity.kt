@@ -8,6 +8,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.Color.TRANSPARENT
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.runtime.CompositionLocalProvider
+import app.financialgps.sync.LocalSyncPlatform
+import app.financialgps.sync.rememberAndroidSyncPlatform
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -55,7 +60,8 @@ class MainActivity : ComponentActivity() {
             val currentLink = if (link.startsWith("financialgps://", ignoreCase = true)) {
                 "budgetbuddy://${link.substringAfter("://")}"
             } else link
-            AppDeepLinkRouter.parse(currentLink)?.let(quickLaunch.inbox::route)
+            if (currentLink.startsWith("budgetbuddy://pair?data=")) quickLaunch.pairing.trySend(currentLink)
+            else AppDeepLinkRouter.parse(currentLink)?.let(quickLaunch.inbox::route)
         } else if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
             val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
@@ -92,12 +98,15 @@ class MainActivity : ComponentActivity() {
         // Match the first app frame to the saved choice before composing any views.
         applyTheme(initialColors)
 
+        val pairing = quickLaunch.pairing.receiveAsFlow()
         setContent {
-            BudgetBuddyApp(
-                settings, onResolvedThemeChanged = ::applyTheme, reminders = rememberReminderPlatform(),
-                launchInbox = quickLaunch.inbox, receiptPlatform = rememberReceiptPlatform(quickLaunch.inbox),
-                shortcutSync = rememberShortcutSyncService(),
-            )
+            CompositionLocalProvider(LocalSyncPlatform provides rememberAndroidSyncPlatform(this, pairing)) {
+                BudgetBuddyApp(
+                    settings, onResolvedThemeChanged = ::applyTheme, reminders = rememberReminderPlatform(),
+                    launchInbox = quickLaunch.inbox, receiptPlatform = rememberReceiptPlatform(quickLaunch.inbox),
+                    shortcutSync = rememberShortcutSyncService(),
+                )
+            }
         }
     }
 
@@ -112,6 +121,7 @@ class MainActivity : ComponentActivity() {
 
 internal class QuickLaunchState : ViewModel() {
     val inbox = AppLaunchInbox()
+    val pairing = Channel<String>(Channel.CONFLATED)
 
     override fun onCleared() {
         inbox.clear()

@@ -47,6 +47,8 @@ internal fun WelcomeScreen(
     error: String?,
     onStartFresh: () -> Unit,
     onRestore: () -> Unit,
+    onLinkSync: (() -> Unit)? = null,
+    syncMessage: String? = null,
 ) {
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
@@ -54,6 +56,10 @@ internal fun WelcomeScreen(
         TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
             SingleLineText(if (restoring) "Restoring backup…" else "Restore from backup", style = typography.labelLg)
         }
+        if (onLinkSync != null) TextButton(onClick = onLinkSync, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+            SingleLineText("Link Existing Sync", style = typography.labelLg)
+        }
+        syncMessage?.let { SingleLineText(it, color = colors.onSurfaceVariant, style = typography.bodySm) }
     }) {
         ThemePicker(theme, onThemeChange, enabled = !busy)
         AccentPicker(accent, !busy, onAccentChange)
@@ -67,7 +73,7 @@ internal fun WelcomeScreen(
             val highlights = listOf(
                 Triple(Res.drawable.ph_compass, "Daily Safe-to-Spend", "See how much you can safely spend each day until payday."),
                 Triple(Res.drawable.ph_wallet, "Wallets & Split Bills", "Track cash, banks, e-wallets, and money lent or borrowed."),
-                Triple(Res.drawable.ph_sparkle, "Private & Smart", "100% offline on your device with automatic receipt & category sorting."),
+                Triple(Res.drawable.ph_sparkle, "Private & Smart", "Works offline with receipt scanning and automatic category suggestions."),
             )
             highlights.forEachIndexed { index, (icon, title, description) ->
                 if (index != 0) HorizontalDivider(color = colors.outlineVariant)

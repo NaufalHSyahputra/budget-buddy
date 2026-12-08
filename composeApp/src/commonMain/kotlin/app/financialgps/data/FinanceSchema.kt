@@ -1,6 +1,9 @@
 package app.financialgps.data
 
 import app.cash.sqldelight.db.use
+import app.financialgps.sync.LocalSyncLedger
+import app.financialgps.sync.localSyncTriggers
+import kotlin.time.Clock
 import app.financialgps.data.sql.FinanceDatabase
 import app.financialgps.data.sql.FinanceQueries
 
@@ -29,12 +32,12 @@ internal object FinanceSchema {
         }
     }
 
-    fun initialize(path: String) {
+    fun initialize(path: String, now: Long = Clock.System.now().toEpochMilliseconds()) {
         val connection = open(path)
         BundledSqlDelightDriver(connection).use { driver ->
             val version = connection.longValue("PRAGMA user_version")
             if (version == 0L) {
-                initializeVersionZero(connection, driver)
+                initializeVersionZero(connection, driver, now)
             } else {
                 check(connection.longValue("PRAGMA application_id") == APPLICATION_ID) {
                     "Unexpected BudgetBuddy database application ID"
@@ -49,6 +52,14 @@ internal object FinanceSchema {
                             seedExpenseIfMissing(database.financeQueries, "Admin & Bank Fees", "sapphire")
                             seedExpenseIfMissing(database.financeQueries, "Others", "indigo")
                         }
+                        if (version < 11L) {
+                            for (name in listOf("budget_category_insert", "budget_category_update", "protect_category_type")) {
+                                connection.execSQL("DROP TRIGGER IF EXISTS $name")
+                                triggers.single { it.startsWith("CREATE TRIGGER $name\n") }.let(connection::execSQL)
+                            }
+                            localSyncTriggers.forEach(connection::execSQL)
+                            LocalSyncLedger.initialize(connection, now)
+                        }
                         connection.execSQL("PRAGMA user_version = ${schema.version}")
                     }
                 }
@@ -56,7 +67,7 @@ internal object FinanceSchema {
         }
     }
 
-    private fun initializeVersionZero(connection: SQLiteConnection, driver: BundledSqlDelightDriver) {
+    private fun initializeVersionZero(connection: SQLiteConnection, driver: BundledSqlDelightDriver, now: Long) {
         val database = FinanceDatabase(driver)
         database.transaction {
             val objects = objects(connection)
@@ -72,6 +83,7 @@ internal object FinanceSchema {
             schema.create(driver).value
             triggers.forEach(connection::execSQL)
             seed(database)
+            LocalSyncLedger.initialize(connection, now)
             if (legacyTheme != null) database.financeQueries.updateTheme(legacyTheme)
             connection.execSQL("PRAGMA application_id = $APPLICATION_ID")
             connection.execSQL("PRAGMA user_version = ${schema.version}")
@@ -204,9 +216,9 @@ internal object FinanceSchema {
         BEFORE UPDATE OF type, is_system ON categories
         WHEN (OLD.is_system != NEW.is_system)
             OR (OLD.type != NEW.type AND (OLD.is_system = 1
-                OR EXISTS (SELECT 1 FROM transactions WHERE category_id = OLD.id)
-                OR EXISTS (SELECT 1 FROM budgets WHERE category_id = OLD.id)
-                OR EXISTS (SELECT 1 FROM transaction_templates WHERE category_id = OLD.id)))
+                OR EXISTS (SELECT 1 FROM transactions WHERE category_id = OLD.id AND deleted_at_epoch IS NULL)
+                OR EXISTS (SELECT 1 FROM budgets WHERE category_id = OLD.id AND deleted_at_epoch IS NULL)
+                OR EXISTS (SELECT 1 FROM transaction_templates WHERE category_id = OLD.id AND deleted_at_epoch IS NULL)))
         BEGIN
             SELECT RAISE(ABORT, 'Category type is protected or in use');
         END;
@@ -214,12 +226,12 @@ internal object FinanceSchema {
         """
         CREATE TRIGGER budget_category_insert
         BEFORE INSERT ON budgets
-        WHEN NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id AND type = 'EXPENSE')
+        WHEN NEW.deleted_at_epoch IS NULL AND (NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id AND type = 'EXPENSE')
             OR EXISTS (
-                SELECT 1 FROM budgets WHERE category_id = NEW.category_id
+                SELECT 1 FROM budgets WHERE deleted_at_epoch IS NULL AND category_id = NEW.category_id
                 AND (end_date IS NULL OR end_date >= NEW.start_date)
                 AND (NEW.end_date IS NULL OR start_date <= NEW.end_date)
-            )
+            ))
         BEGIN
             SELECT RAISE(ABORT, 'Budgets require an expense category and disjoint active dates');
         END;
@@ -227,12 +239,12 @@ internal object FinanceSchema {
         """
         CREATE TRIGGER budget_category_update
         BEFORE UPDATE OF category_id, start_date, end_date ON budgets
-        WHEN NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id AND type = 'EXPENSE')
+        WHEN NEW.deleted_at_epoch IS NULL AND (NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id AND type = 'EXPENSE')
             OR EXISTS (
-                SELECT 1 FROM budgets WHERE category_id = NEW.category_id AND id != OLD.id
+                SELECT 1 FROM budgets WHERE deleted_at_epoch IS NULL AND category_id = NEW.category_id AND id != OLD.id
                 AND (end_date IS NULL OR end_date >= NEW.start_date)
                 AND (NEW.end_date IS NULL OR start_date <= NEW.end_date)
-            )
+            ))
         BEGIN
             SELECT RAISE(ABORT, 'Budgets require an expense category and disjoint active dates');
         END;
@@ -251,13 +263,13 @@ internal object FinanceSchema {
             END
             """.trimIndent()
         }
-    }
+    } + localSyncTriggers
 
     private val invalidReferences = """
         SELECT
             (SELECT count(*) FROM transactions t LEFT JOIN transaction_identities i ON i.transaction_id = t.id WHERE i.uuid IS NULL) +
             (SELECT count(*) FROM transactions t JOIN categories c ON c.id = t.category_id
-                WHERE c.type != t.type AND c.type != 'SYSTEM') +
+                WHERE t.deleted_at_epoch IS NULL AND c.type != t.type AND c.type != 'SYSTEM') +
             (SELECT count(*) FROM transactions t LEFT JOIN transactions p ON p.id = t.parent_transaction_id
                 WHERE t.deleted_at_epoch IS NULL AND t.parent_transaction_id IS NOT NULL
                 AND (p.deleted_at_epoch IS NOT NULL OR p.type != 'TRANSFER' OR t.type != 'EXPENSE'
@@ -270,10 +282,10 @@ internal object FinanceSchema {
                   OR t.amount != abs(a.wallet_delta_idr) OR (t.type = 'INCOME') != (a.wallet_delta_idr > 0)) +
             (SELECT count(*) FROM asset_ledger_entries a JOIN asset_ledger_entries b
                 ON a.wallet_transaction_id = b.profit_transaction_id) +
-            (SELECT count(*) FROM transaction_templates t JOIN categories c ON c.id = t.category_id WHERE c.type != t.type) +
-            (SELECT count(*) FROM budgets b JOIN categories c ON c.id = b.category_id WHERE c.type != 'EXPENSE') +
+            (SELECT count(*) FROM transaction_templates t JOIN categories c ON c.id = t.category_id WHERE t.deleted_at_epoch IS NULL AND c.type != t.type) +
+            (SELECT count(*) FROM budgets b JOIN categories c ON c.id = b.category_id WHERE b.deleted_at_epoch IS NULL AND c.type != 'EXPENSE') +
             (SELECT count(*) FROM budgets a JOIN budgets b ON a.category_id = b.category_id AND a.id < b.id
-                WHERE (a.end_date IS NULL OR a.end_date >= b.start_date)
+                WHERE a.deleted_at_epoch IS NULL AND b.deleted_at_epoch IS NULL AND (a.end_date IS NULL OR a.end_date >= b.start_date)
                   AND (b.end_date IS NULL OR b.end_date >= a.start_date))
     """.trimIndent()
 }

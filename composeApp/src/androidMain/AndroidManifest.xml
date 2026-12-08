@@ -35,6 +35,7 @@
                 <data android:scheme="budgetbuddy" android:host="transaction" />
                 <data android:scheme="budgetbuddy" android:host="templates" />
                 <data android:scheme="budgetbuddy" android:host="investments" />
+                <data android:scheme="budgetbuddy" android:host="pair" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>

@@ -23,6 +23,7 @@ internal enum class SettingsSection(val title: String, val icon: DrawableResourc
     APPEARANCE("Appearance & Theme", Res.drawable.ph_circle_half),
     REMINDERS("Reminders & Notifications", Res.drawable.ph_clock_clockwise),
     PRIVACY("Security & Privacy", Res.drawable.ph_shield_check),
+    CLOUD_SYNC("Cloud Sync", Res.drawable.ph_arrows_clockwise),
     BACKUP_AND_DATA("Backup & Restore", Res.drawable.ph_database),
     ABOUT("About BudgetBuddy", Res.drawable.ph_wallet),
 }
@@ -43,6 +44,7 @@ internal enum class MoreDestination(
     CYCLE(SettingsSection.CYCLE_AND_HOME.title, SettingsSection.CYCLE_AND_HOME.icon, SettingsSection.CYCLE_AND_HOME),
     REMINDERS(SettingsSection.REMINDERS.title, SettingsSection.REMINDERS.icon, SettingsSection.REMINDERS),
     PRIVACY(SettingsSection.PRIVACY.title, SettingsSection.PRIVACY.icon, SettingsSection.PRIVACY),
+    CLOUD_SYNC(SettingsSection.CLOUD_SYNC.title, SettingsSection.CLOUD_SYNC.icon, SettingsSection.CLOUD_SYNC),
     BACKUP(SettingsSection.BACKUP_AND_DATA.title, SettingsSection.BACKUP_AND_DATA.icon, SettingsSection.BACKUP_AND_DATA),
     EXPORT("Export CSV", Res.drawable.ph_file_csv, SettingsSection.BACKUP_AND_DATA),
     ABOUT(SettingsSection.ABOUT.title, SettingsSection.ABOUT.icon, SettingsSection.ABOUT),
@@ -52,7 +54,7 @@ internal data class MoreHubItem(val destination: MoreDestination, val summary: S
 internal data class MoreHubGroup(val title: String, val items: List<MoreHubItem>)
 internal data class MoreHubUiState(val groups: List<MoreHubGroup>)
 
-internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, masked: Boolean): MoreHubUiState {
+internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, masked: Boolean, syncLabel: String? = "Not configured"): MoreHubUiState {
     val snapshot = data.snapshot
     val assets = snapshot.assetBook
     val activeBudgets = data.budgets.filter { it.progress.lifecycle == BudgetLifecycle.ACTIVE }
@@ -90,10 +92,11 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
             }.joinToString(" · ")),
             item(MoreDestination.PRIVACY, if (settings.defaultPrivacyMask) "Amounts hidden by default" else "Amounts shown by default"),
         )),
-        MoreHubGroup("Data & App Info", listOf(
+        MoreHubGroup("Data & App Info", listOfNotNull(
+            syncLabel?.let { item(MoreDestination.CLOUD_SYNC, it) },
             item(MoreDestination.BACKUP, "Local SQLite"),
             item(MoreDestination.EXPORT),
-            item(MoreDestination.ABOUT, "v${AppInfo.VERSION_NAME} · 100% Offline"),
+            item(MoreDestination.ABOUT, "v${AppInfo.VERSION_NAME} · Works offline"),
         )),
     ))
 }

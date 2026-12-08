@@ -1,6 +1,9 @@
 package app.financialgps.data
 
 import app.cash.sqldelight.db.use
+import app.financialgps.sync.LocalSyncLedger
+import app.financialgps.sync.LocalSyncIdentity
+import app.financialgps.sync.SyncRecord
 import app.financialgps.data.sql.Accounts
 import app.financialgps.data.sql.Categories
 import app.financialgps.data.sql.Debt_records
@@ -65,7 +68,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     private val currentSettings = MutableStateFlow(
         withDatabaseLock {
             databaseFileSystem.createDirectories(checkNotNull(path.parent))
-            FinanceSchema.initialize(path.toString())
+            FinanceSchema.initialize(path.toString(), clock.now().toEpochMilliseconds())
             persistDatabaseFile(path)
             read(FinanceQueries::readSettings)
         },
@@ -77,6 +80,8 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
 
     private val currentRevision = MutableStateFlow(0L)
     internal val revision = currentRevision.asStateFlow()
+    private val currentSyncRevision = MutableStateFlow(0L)
+    internal val syncRevision = currentSyncRevision.asStateFlow()
     private val currentTemplateRevision = MutableStateFlow(0L)
     internal val templateRevision = currentTemplateRevision.asStateFlow()
 
@@ -154,6 +159,14 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         }
         currentSettings.value = completed
         currentWalletCount.value = count
+    }
+
+    internal fun completeLinkedOnboarding() = withDatabaseLock {
+        val linked = write {
+            check(walletCount().executeAsOne() > 0L)
+            readSettings().copy(onboardingCompleted = true).also(::writeSettings)
+        }
+        currentSettings.value = linked
     }
 
     fun listAccounts(): List<Account> = read { accounts().executeAsList().map(Accounts::toDomain) }
@@ -341,7 +354,14 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         if (confirmed.categoryId != previous.details.categoryId) clearCategoryReview(id)
         when {
             nextFee != null && previousFee != null -> updateLedger(previousFee.id, nextFee, now)
-            nextFee != null -> insertLedger(nextFee, now, parent = id, applyBalance = false)
+            nextFee != null -> {
+                val retired = deletedFeeForTransfer(id.toString()).executeAsOneOrNull()
+                if (retired == null) insertLedger(nextFee, now, parent = id, applyBalance = false)
+                else {
+                    updateLedger(retired.id, nextFee, now)
+                    restoreTransferFee(retired.id)
+                }
+            }
             previousFee != null -> deleteTransaction(previousFee.id)
         }
         if (confirmed.categoryId != previous.details.categoryId || confirmed.type != previous.details.type ||
@@ -602,6 +622,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         dashboardWidgets.reload()
         currentRevision.value++
         currentTemplateRevision.value++
+        currentSyncRevision.value++
     }
 
     internal fun <T> read(block: FinanceQueries.() -> T): T = withDatabaseLock {
@@ -610,15 +631,81 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         }
     }
 
-    internal fun <T> write(templatesChanged: Boolean = false, block: FinanceQueries.() -> T): T = withDatabaseLock {
-        val result = BundledSqlDelightDriver(FinanceSchema.open(path.toString())).use { driver ->
+    internal fun <T> write(templatesChanged: Boolean = false, block: FinanceQueries.() -> T): T =
+        writeAtomically(templatesChanged) { block() }
+
+    private fun <T> writeAtomically(
+        templatesChanged: Boolean, block: FinanceQueries.(SQLiteConnection) -> T,
+    ): T = withDatabaseLock {
+        val connection = FinanceSchema.open(path.toString())
+        var syncChanged = false
+        val result = BundledSqlDelightDriver(connection).use { driver ->
             val database = FinanceDatabase(driver)
-            database.transactionWithResult { database.financeQueries.block() }
+            database.transactionWithResult {
+                val result = database.financeQueries.block(connection)
+                syncChanged = LocalSyncLedger.stamp(connection, clock.now().toEpochMilliseconds())
+                result
+            }
         }
         persistDatabaseFile(path)
         currentRevision.value++
+        if (syncChanged) currentSyncRevision.value++
         if (templatesChanged) currentTemplateRevision.value++
         result
+    }
+
+    internal fun syncIdentity(): LocalSyncIdentity = withDatabaseLock {
+        FinanceSchema.open(path.toString()).use(LocalSyncLedger::identity)
+    }
+
+    internal fun syncChanges(after: String, identity: LocalSyncIdentity = syncIdentity()): List<SyncRecord> = withDatabaseLock {
+        FinanceSchema.open(path.toString()).use {
+            check(LocalSyncLedger.identity(it) == identity) { "The local database changed during sync" }
+            LocalSyncLedger.changes(it, after)
+        }
+    }
+
+    internal fun mergeSyncChanges(records: List<SyncRecord>, identity: LocalSyncIdentity) {
+        withDatabaseLock {
+            check(syncIdentity() == identity) { "The local database changed during sync" }
+            if (records.isEmpty()) return@withDatabaseLock
+            currentWalletCount.value = writeAtomically(templatesChanged = true) { connection ->
+                val now = clock.now()
+                LocalSyncLedger.merge(connection, records, now.toEpochMilliseconds())
+                accountDeletion.repairSyncedHistory(this, now)
+                repairSyncedTransferFees(now)
+                reconcileWalletBalances()
+                walletCount().executeAsOne()
+            }
+        }
+    }
+
+    private fun FinanceQueries.repairSyncedTransferFees(now: Instant) {
+        retireInvalidTransferFees()
+        for (parent in transfersWithIncompleteFee().executeAsList()) {
+            val parentId = parent.id.toString()
+            val active = feeForTransfer(parentId).executeAsOneOrNull()?.let { it.id to it.category_id }
+            val keep = active ?: deletedFeeForTransfer(parentId).executeAsOneOrNull()?.let { it.id to it.category_id }
+            val expected = checkNotNull(feeExpense(parent.toDomain().details, keep?.second))
+            if (keep == null) {
+                insertLedger(expected, now, parent = parent.id, applyBalance = false, allowArchived = true)
+            } else {
+                updateLedger(keep.first, expected, now)
+                if (active == null) restoreTransferFee(keep.first)
+            }
+        }
+    }
+
+    private fun FinanceQueries.reconcileWalletBalances() {
+        val ledgerByAccount = mutableMapOf<Long, MutableList<LedgerEntry>>()
+        for (entry in filteredTransactions(TransactionFilter())) {
+            ledgerByAccount.getOrPut(entry.details.accountId, ::mutableListOf).add(entry)
+            entry.details.toAccountId?.let { ledgerByAccount.getOrPut(it, ::mutableListOf).add(entry) }
+        }
+        for (account in accounts().executeAsList()) {
+            val balance = balanceAfterLedgerChanges(0L, account.id, emptyList(), ledgerByAccount[account.id].orEmpty())
+            if (balance != account.balance) setAccountBalance(balance, account.id)
+        }
     }
 
     private fun FinanceQueries.createWallet(wallet: OpeningWallet, now: Instant): Long {
@@ -641,10 +728,13 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
 
     internal fun FinanceQueries.insertLedger(
         details: TransactionDetails, now: Instant, parent: Long? = null,
-        debtId: String? = null, role: DebtEntryRole? = null, applyBalance: Boolean = true,
+        debtId: String? = null, role: DebtEntryRole? = null, applyBalance: Boolean = true, allowArchived: Boolean = false,
     ): Long {
-        requireActiveAccount(details.accountId)
-        details.toAccountId?.let { requireActiveAccount(it) }
+        fun validate(id: Long) {
+            if (allowArchived) requireAccount(id) else requireActiveAccount(id)
+        }
+        validate(details.accountId)
+        details.toAccountId?.let(::validate)
         if (applyBalance) applyLedgerChanges(emptyList(), listOf(LedgerEntry(0L, details, debtRole = role)))
         insertTransaction(
             details.type.name, details.amount, details.accountId, details.toAccountId, details.categoryId,
