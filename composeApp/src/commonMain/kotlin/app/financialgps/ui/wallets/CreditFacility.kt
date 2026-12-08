@@ -87,7 +87,7 @@ internal fun CreditFacility(
                     if (overdue) colors.onErrorContainer else colors.onSurface)
             }
         }
-        if (unbilled > 0L) {
+        if (unbilled > 0L && upcoming.isNotEmpty()) {
             SingleLineText("Unbilled balance", style = type.labelSm, color = colors.onSurfaceVariant)
             PrivacyAmountText(unbilled, masked, style = type.labelMd)
         }
