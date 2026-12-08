@@ -1,5 +1,8 @@
 package app.financialgps.ui.assets
 
+import app.financialgps.ui.components.MascotEmptyContext
+import app.financialgps.ui.components.MascotEmptyState
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +47,7 @@ import app.financialgps.resources.ph_shield_check
 import app.financialgps.resources.ph_compass
 import app.financialgps.resources.ph_wallet
 import app.financialgps.ui.budgets.dateLabel
+import app.financialgps.ui.components.AdaptiveSheetOrDialog
 import app.financialgps.ui.components.FinanceCard
 import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.PastelIconBubble
@@ -113,6 +117,7 @@ internal fun AssetsScreen(
     val visible = book.visible.filter { it.group == group }
     val holding = book.holdings.firstOrNull { it.id == selected && it.group == group }
     var showClosed by remember { mutableStateOf(false) }
+    var choosingInvestment by remember { mutableStateOf(false) }
 
     ScreenHeader(holding?.details?.name ?: if (savings) "Savings" else "Investments", onBack) {
         if (holding?.active == true) SecondaryAction("Edit", { onEdit(holding) })
@@ -131,7 +136,11 @@ internal fun AssetsScreen(
             SingleLineText("$count $noun${if (count == 1) "" else "s"}",
                 style = type.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
         }
-        if (savings) {
+        if (visible.isEmpty()) {
+            MascotEmptyState(MascotEmptyContext.SAVINGS_AND_INVESTMENTS,
+                actionLabel = if (savings) MascotEmptyContext.SAVINGS_AND_INVESTMENTS.action else "+ Add Investment",
+                onAction = { if (savings) onCreate(AssetType.SAVINGS_POCKET) else choosingInvestment = true })
+        } else if (savings) {
             PrimaryButton("New Pocket", { onCreate(AssetType.SAVINGS_POCKET) }, Modifier.fillMaxWidth()) {
                 FinanceIcon(Res.drawable.ph_plus, 18.dp, colors.onPrimary)
             }
@@ -147,10 +156,14 @@ internal fun AssetsScreen(
                 sources.forEach { GoldRefreshStatus(it, refreshResults[it], it in book.quotes) }
             }
         }
-        if (visible.isEmpty()) {
-            Text(if (savings) "Create a pocket to set money aside for a goal or an emergency."
-                else "Add a time deposit or a unit-based holding to track its value.",
-                style = type.bodyMd, color = colors.onSurfaceVariant)
+        if (choosingInvestment) {
+            val close = { choosingInvestment = false }
+            AdaptiveSheetOrDialog(true, close, "Add Investment") {
+                ScreenHeader("Add Investment", close)
+                for (type in listOf(AssetType.TIME_DEPOSIT, AssetType.UNIT_ASSET)) {
+                    SecondaryAction(type.label, { close(); onCreate(type) }, Modifier.fillMaxWidth())
+                }
+            }
         }
         visible.forEach { asset ->
             AssetCard(asset, book, today, masked, onOpen = { onOpen(asset) }, onAction = { onAction(asset, it) })

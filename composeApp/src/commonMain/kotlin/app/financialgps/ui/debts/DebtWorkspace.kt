@@ -60,6 +60,10 @@ internal fun ColumnScope.DebtWorkspace(
         ChoiceChip("Settled", settled, true) { settled = true }
         WorkspaceLink(if (history) "Hide Settlement History" else "Settlement History", { history = !history })
     }
+    if (!settled && !history && data.snapshot.debts.none { it.isOpen }) {
+        MascotEmptyState(MascotEmptyContext.BORROW_AND_LEND, onAction = onAdd, enabled = !busy)
+        return
+    }
     Row(Modifier.weight(if (history) 0.65f else 1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         DebtColumn("Owed to You", "Receivables", ledger.receivables, selected, masked, busy, !settled,
             { selected = it }, onRecord, Modifier.weight(1f))

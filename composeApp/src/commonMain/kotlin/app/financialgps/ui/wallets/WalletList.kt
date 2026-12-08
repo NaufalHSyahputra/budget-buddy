@@ -1,5 +1,8 @@
 package app.financialgps.ui.wallets
 
+import app.financialgps.ui.components.MascotEmptyContext
+import app.financialgps.ui.components.MascotEmptyState
+
 import app.financialgps.ui.navigation.workspaceRow
 
 import app.financialgps.ui.components.SingleLineText
@@ -78,6 +81,7 @@ internal fun WalletsScreen(
     busy: Boolean,
     onBack: () -> Unit,
     onAdd: () -> Unit,
+    onAddCredit: () -> Unit,
     onWallet: (Long) -> Unit,
     onOrder: (List<Long>) -> Unit,
     onDebts: () -> Unit,
@@ -89,7 +93,7 @@ internal fun WalletsScreen(
     }
     CashBalanceSummary(data.snapshot.accounts, masked)
     WalletAccountSections(data, focusWalletId, focusCredit, masked, busy, dense = false, onOrder,
-        onWallet, onWallet, actions)
+        onAdd, onAddCredit, onWallet, onWallet, actions)
     if (!masked && data.snapshot.debts.any { it.isOpen }) DebtPosition(data.snapshot.debts, onDebts)
 }
 
@@ -114,6 +118,8 @@ internal fun WalletAccountSections(
     busy: Boolean,
     dense: Boolean,
     onOrder: (List<Long>) -> Unit,
+    onAddWallet: () -> Unit,
+    onAddCredit: () -> Unit,
     onSelect: (Long) -> Unit,
     onDetails: (Long) -> Unit,
     actions: WalletActions,
@@ -128,15 +134,17 @@ internal fun WalletAccountSections(
         creditHeading.bringIntoView()
     }
     SingleLineText("Cash & Accounts", Modifier.padding(horizontal = 4.dp), style = typography.titleMd)
-    if (accounts.none { it.details.group.isCashAccount }) {
+    if (accounts.isEmpty()) {
+        MascotEmptyState(MascotEmptyContext.WALLETS, onAction = onAddWallet, enabled = !busy)
+    } else if (accounts.none { it.details.group.isCashAccount }) {
         Text("Add a cash, bank, or e-wallet account", style = typography.bodySm, color = colors.onSurfaceVariant)
     }
     for (section in WalletSection.entries) {
         val group = accounts.filter { it.details.group.listSection == section }
-        if (section == WalletSection.CREDIT && (hasCredit || scrollToCredit)) {
+        if (section == WalletSection.CREDIT) {
             SingleLineText(section.label, Modifier.fillMaxWidth().bringIntoViewRequester(creditHeading).padding(horizontal = 4.dp),
                 style = typography.titleMd)
-            if (!hasCredit) Text("No credit or PayLater accounts yet", style = typography.bodySm, color = colors.onSurfaceVariant)
+            if (!hasCredit) MascotEmptyState(MascotEmptyContext.CREDIT_AND_PAYLATER, onAction = onAddCredit, enabled = !busy)
         }
         if (section == WalletSection.SAVINGS && group.isNotEmpty()) {
             SingleLineText("Savings wallets", Modifier.padding(start = 4.dp), style = typography.labelMd, color = colors.onSurfaceVariant)

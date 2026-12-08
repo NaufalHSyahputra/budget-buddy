@@ -266,7 +266,13 @@ internal fun ColumnScope.TransactionsWorkspace(
                             }, onCheck = { toggle(row, it) })
                     }
                     if (rows.isEmpty()) item {
-                        SingleLineText("No transactions match these filters", Modifier.padding(12.dp), style = type.bodyMd)
+                        val empty = transactionEmptyContext(filters, data.cycle, projectedOnly)
+                        MascotEmptyState(empty, enabled = !busy,
+                            onAction = if (empty == MascotEmptyContext.TRANSACTIONS) actions.add else ({
+                                projectedOnly = false
+                                showProjected = true
+                                onFilters(HistoryFilters())
+                            }))
                     }
                 }
             }

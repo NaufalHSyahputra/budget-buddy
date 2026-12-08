@@ -36,6 +36,7 @@ internal fun ColumnScope.WalletWorkspace(
     busy: Boolean,
     onBack: () -> Unit,
     onAdd: () -> Unit,
+    onAddCredit: () -> Unit,
     onOrder: (List<Long>) -> Unit,
     onDebts: () -> Unit,
     actions: WalletActions,
@@ -78,7 +79,7 @@ internal fun ColumnScope.WalletWorkspace(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CashBalanceSummary(accounts, masked)
             WalletAccountSections(data, selected, focusCredit && orderedWallets(accounts, creditOnly = true).isEmpty(),
-                masked, busy, denseCards, onOrder, { requested = it }, { requested = it }, actions)
+                masked, busy, denseCards, onOrder, onAdd, onAddCredit, { requested = it }, { requested = it }, actions)
             if (!masked && data.snapshot.debts.any { it.isOpen }) DebtPosition(data.snapshot.debts, onDebts)
         }
         VerticalDivider(color = colors.outlineVariant)

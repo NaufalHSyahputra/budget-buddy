@@ -116,6 +116,10 @@ internal fun ColumnScope.BudgetWorkspace(
         }
     }
     error?.takeIf { !copying }?.let { SetupError(it) }
+    if (all.isEmpty()) {
+        MascotEmptyState(MascotEmptyContext.BUDGETS, onAction = onNew, enabled = !busy)
+        return
+    }
     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.68f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WalletTextField(keyword, { keyword = it }, "Search budgets", Modifier.fillMaxWidth().focusRequester(search),

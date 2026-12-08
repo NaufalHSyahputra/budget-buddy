@@ -103,7 +103,15 @@ internal fun ColumnScope.PortfolioWorkspace(
                 if (sources.any { it in retryLimited }) GoldRetryStatus()
                 sources.forEach { GoldRefreshStatus(it, refreshResults[it], it in book.quotes) }
             }
-            if (rows.isEmpty()) Text("No matching holdings", style = type.bodySm, color = colors.onSurfaceVariant)
+            if (rows.isEmpty()) {
+                val emptyPortfolio = book.visible.none { filter.group == null || it.group == filter.group }
+                if (emptyPortfolio && keyword.isBlank()) {
+                    val investment = filter == PortfolioFilter.INVESTMENTS
+                    MascotEmptyState(MascotEmptyContext.SAVINGS_AND_INVESTMENTS,
+                        actionLabel = if (investment) "+ Add Investment" else MascotEmptyContext.SAVINGS_AND_INVESTMENTS.action,
+                        onAction = { if (investment) create() else actions.create(AssetType.SAVINGS_POCKET) }, enabled = !busy)
+                } else Text("No matching holdings", style = type.bodySm, color = colors.onSurfaceVariant)
+            }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = if (maxWidth >= 368.dp) 2 else 1
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

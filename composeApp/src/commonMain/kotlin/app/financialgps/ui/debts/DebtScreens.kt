@@ -81,7 +81,9 @@ internal fun DebtPosition(records: List<DebtRecord>, onOpen: (() -> Unit)? = nul
 }
 
 @Composable
-internal fun DebtHub(data: FinanceScreenData, person: String?, onBack: () -> Unit, onPerson: (String) -> Unit, onRecord: (String) -> Unit) {
+internal fun DebtHub(data: FinanceScreenData, person: String?, onBack: () -> Unit,
+    onPerson: (String) -> Unit, onRecord: (String) -> Unit, onAdd: () -> Unit,
+) {
     val typography = LocalAppTypography.current
     val colors = LocalAppColors.current
     var filter by remember { mutableStateOf(DebtFilter.ALL) }
@@ -103,7 +105,11 @@ internal fun DebtHub(data: FinanceScreenData, person: String?, onBack: () -> Uni
             DebtFilter.BORROW -> record.direction == DebtDirection.BORROW
         }
     }
-    if (visible.isEmpty()) Text(if (settled) "No settled debts" else "No open debts", style = typography.bodyMd, color = colors.onSurfaceVariant)
+    if (!settled && records.none { it.isOpen }) {
+        MascotEmptyState(MascotEmptyContext.BORROW_AND_LEND, onAction = onAdd)
+    } else if (visible.isEmpty()) {
+        Text(if (settled) "No settled debts" else "No matching debts", style = typography.bodyMd, color = colors.onSurfaceVariant)
+    }
     visible.groupBy { it.normalized }.values.forEach { group ->
         FinanceCard(Modifier.fillMaxWidth().clip(AppShapes.card()).clickable {
             val personKey = group.first().normalized

@@ -41,8 +41,7 @@ internal fun BudgetBuddyApp(
     LaunchedEffect(store, reminders) { reminders.run(store) }
     LaunchedEffect(store, shortcutSync) { shortcutSync.observe(store) }
     val settings by store.settings.collectAsState()
-    val walletCount by store.walletCount.collectAsState()
-    val showHome = settings.onboardingCompleted && walletCount > 0L
+    val showHome = settings.onboardingCompleted
     val goldPrices = remember(store) { GoldPriceSyncService(store) }
     LaunchedEffect(goldPrices, showHome) { if (showHome) goldPrices.run() }
     SideEffect { launchInbox?.setReady(showHome) }

@@ -1,6 +1,12 @@
 package app.financialgps.domain
 
-internal enum class MascotMood { HAPPY_RELAXED, CAREFUL_SAVING, CELEBRATING, COZY_RESTING }
+internal enum class MascotMood(val description: String, val speech: String) {
+    HAPPY_RELAXED("Buddy looks relaxed", "You're pacing nicely! Plenty of wiggle room left until payday."),
+    CAREFUL_SAVING("Buddy is watching the spending pace", "Heads up—spending is running a little hot this cycle."),
+    CELEBRATING("Buddy is celebrating", "Awesome! Another money win in the books."),
+    COZY_RESTING("Buddy is resting", "100% offline & private. Your money stays right on this device."),
+    CURIOUS_SEARCHING("Buddy is looking around", "Let's try a different search."),
+}
 
 internal object MascotMoodResolver {
     fun resolve(

@@ -100,6 +100,7 @@ import app.financialgps.ui.debts.DebtHub
 import app.financialgps.ui.debts.DebtSheet
 import androidx.compose.runtime.LaunchedEffect
 import app.financialgps.domain.AppSettings
+import app.financialgps.domain.DebtStatus
 import app.financialgps.domain.AssetGroup
 import app.financialgps.domain.AssetType
 import app.financialgps.domain.FeatureFlag
@@ -184,6 +185,11 @@ import app.financialgps.domain.clearedCreditBalance
 import app.financialgps.domain.reachedSavingsTarget
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountGroup
+import app.financialgps.ui.components.LocalMascotSpeech
+import app.financialgps.ui.components.MascotSpeech
+import app.financialgps.ui.components.MascotSpeechOverlay
+import app.financialgps.ui.components.MascotEmptyContext
+import app.financialgps.ui.components.MascotEmptyState
 import app.financialgps.ui.components.PastelConfettiOverlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -610,13 +616,28 @@ private fun MainShellContent(
         }
     }
 
+    fun commitWithMilestone(creditWallet: Long?, newIncome: Boolean, commit: () -> Unit): Boolean = withDatabaseLock {
+        val before = creditWallet?.let { id ->
+            store.listAccounts().firstOrNull { it.id == id && it.details.group == AccountGroup.CREDIT_CARD }?.balance
+        }
+        commit()
+        val after = if (before != null && before < 0L)
+            store.listAccounts().firstOrNull { it.id == creditWallet }?.balance else null
+        newIncome || clearedCreditBalance(before, after)
+    }
+
     fun confirmOccurrence(item: RecurringItem) {
         val (series, occurrence) = item
         val payment = TransactionDetails(series.type, occurrence.expected, series.walletId, series.destinationId,
             series.categoryId, series.notes ?: series.title, today.atStartOfDayIn(zone), rawMerchant = series.matchedRawName)
-        change("Couldn't confirm this occurrence.", {
-            store.recurring.resolve(occurrence.id, zone, occurrence.expected, RecurringAmountScope.ONLY_THIS, payment)
-        }) { recurringRefresh++ }
+        changeWithResult("Couldn't confirm this occurrence.", {
+            commitWithMilestone(payment.toAccountId, payment.type == TransactionType.INCOME) {
+                store.recurring.resolve(occurrence.id, zone, occurrence.expected, RecurringAmountScope.ONLY_THIS, payment)
+            }
+        }) { milestone ->
+            if (milestone) celebrate()
+            recurringRefresh++
+        }
     }
 
     fun closeDeletion() {
@@ -677,6 +698,7 @@ private fun MainShellContent(
     val activeEditor = page?.takeIf { wide && it.isEditor() }
     val workspace = remember { WorkspaceKeyboard() }
     val modals = remember { WorkspaceModals() }
+    val mascotSpeech = remember { MascotSpeech() }
     val dispatcher = remember { KeyboardShortcutDispatcher() }
     val editable = LocalReceiptTextInputFocus.current
     val workspaceFocus = remember { FocusRequester() }
@@ -853,6 +875,7 @@ private fun MainShellContent(
     CompositionLocalProvider(
         LocalWorkspaceKeyboard provides workspace.takeIf { wide },
         LocalWorkspaceModals provides modals,
+        LocalMascotSpeech provides mascotSpeech,
         LocalModalShortcutHandler provides { handleShortcut(it, fromModal = true) },
     ) {
         val dashboardBackground = if (customizingHome) {
@@ -931,6 +954,10 @@ private fun MainShellContent(
                                 } else {
                                     if (page == Page.AssetOverview) {
                                         ScreenHeader("Savings & Investments", ::back)
+                                        if (data.snapshot.assetBook.visible.isEmpty()) {
+                                            MascotEmptyState(MascotEmptyContext.SAVINGS_AND_INVESTMENTS, enabled = !saving,
+                                                onAction = { assetSheet = AssetSheet.Editor(AssetType.SAVINGS_POCKET) })
+                                        }
                                         FinanceCard(Modifier.fillMaxWidth()) {
                                             SecondaryAction("Savings", { openAsset(AssetGroup.SAVINGS) }, Modifier.fillMaxWidth(), icon = Res.drawable.ph_piggy_bank)
                                             if (data.snapshot.assetBook.investmentsEnabled) {
@@ -976,6 +1003,7 @@ private fun MainShellContent(
                                     val focusCredit = page is Page.CreditWallets
                                     val initialId = (page as? Page.Wallet)?.id ?: (page as? Page.CreditWallets)?.accountId
                                     val addWallet = { open(Page.EditWallet(null, creditDefault = focusCredit)) }
+                                    val addCredit = { open(Page.EditWallet(null, creditDefault = true)) }
                                     val orderWallets: (List<Long>) -> Unit = { ids ->
                                         change("Couldn't save the wallet order.", { store.reorderAccounts(ids) })
                                     }
@@ -988,12 +1016,12 @@ private fun MainShellContent(
                                     if (wide) {
                                         error?.takeUnless { modalIsOpen }?.let { SetupError(it) }
                                         WalletWorkspace(data, initialId, focusCredit, masked, saving, ::back,
-                                            addWallet, orderWallets, { open(Page.Debts()) }, actions, ::openEntry)
+                                            addWallet, addCredit, orderWallets, { open(Page.Debts()) }, actions, ::openEntry)
                                     } else if (page is Page.Wallet) {
                                         WalletDetail(data, page.id, ::back, { actions.edit(it.id) }, actions.transfer, actions.pay,
                                             actions.adjust, ::openEntry, masked = masked)
                                     } else {
-                                        WalletsScreen(data, focusCredit, initialId, masked, saving, ::back, addWallet,
+                                        WalletsScreen(data, focusCredit, initialId, masked, saving, ::back, addWallet, addCredit,
                                             { open(Page.Wallet(it)) }, orderWallets, { open(Page.Debts()) }, actions)
                                     }
                                 }
@@ -1001,7 +1029,7 @@ private fun MainShellContent(
                                     val record: (String) -> Unit = { error = null; selectedDebt = it }
                                     if (wide) DebtWorkspace(data, page.person, masked, saving, ::back,
                                         { showEntry(EntryRequest(startInDebt = true)) }, record)
-                                    else DebtHub(data, page.person, ::back, { open(Page.Debts(it)) }, record)
+                                    else DebtHub(data, page.person, ::back, { open(Page.Debts(it)) }, record) { showEntry(EntryRequest(startInDebt = true)) }
                                 }
                                 Page.Recurring, is Page.RecurringDetail -> {
                                     val addSeries = { error = null; recurringEditor = RecurringEditRequest() }
@@ -1181,7 +1209,7 @@ private fun MainShellContent(
                                                 skipOccurrence = ::skipOccurrence,
                                             ))
                                         else TransactionsScreen(data, historyFilters, { historyFilters = it }, ::openEntry,
-                                            onMarkReviewed = review, reviewPending = saving, masked = masked,
+                                            onAdd = { showEntry(EntryRequest()) }, onMarkReviewed = review, reviewPending = saving, masked = masked,
                                             onOccurrence = ::showOccurrence, onConfirmOccurrence = ::confirmOccurrence,
                                             onSkipOccurrence = ::skipOccurrence)
                                     }
@@ -1227,6 +1255,7 @@ private fun MainShellContent(
                     }
                 }
             }
+            MascotSpeechOverlay(mascotSpeech)
             if (celebrating) PastelConfettiOverlay(celebrationId, Modifier.fillMaxSize()) { celebrating = false }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)
                 .padding(horizontal = AppSpacing.pageMargin).padding(bottom = if (wide) 24.dp else 88.dp)) { data ->
@@ -1383,10 +1412,13 @@ private fun MainShellContent(
                         ConfirmEditOccurrenceSheet(item, data, saving, error,
                             onClose = { recurringOccurrence = null; error = null },
                             onSave = { amount, amountScope, payment ->
-                                change("Couldn't update this occurrence.", {
-                                    store.recurring.resolve(id, zone, amount, amountScope, payment)
-                                }) {
+                                changeWithResult("Couldn't update this occurrence.", {
+                                    commitWithMilestone(payment?.toAccountId, payment?.type == TransactionType.INCOME) {
+                                        store.recurring.resolve(id, zone, amount, amountScope, payment)
+                                    }
+                                }) { milestone ->
                                     recurringOccurrence = null
+                                    if (milestone) celebrate()
                                     recurringRefresh++
                                 }
                             }, onSkip = { skipOccurrence(item) }, payProjected = request.payProjected,
@@ -1401,11 +1433,13 @@ private fun MainShellContent(
                         PayBillSheet(account, request.amount, data.snapshot.accounts, masked, saving, error,
                             onClose = { if (!saving) { billPayment = null; error = null } }) { source, amount ->
                             changeWithResult("Couldn't save the payment. Check the amount and wallets.", {
-                                store.recordBillPayment(source, account.id, amount, zone)
-                            }) {
+                                commitWithMilestone(account.id, false) {
+                                    store.recordBillPayment(source, account.id, amount, zone)
+                                }
+                            }) { milestone ->
                                 billPayment = null
                                 recurringRefresh++
-                                if (account.balance < 0L && amount == -account.balance) celebrate()
+                                if (milestone) celebrate()
                                 scope.launch { snackbar.showSnackbar("Bill payment saved as a transfer") }
                             }
                         }
@@ -1417,20 +1451,12 @@ private fun MainShellContent(
                 key(sheetEpoch, request) {
                     fun save(details: TransactionDetails, split: ExpenseSplit?, another: Boolean, legacy: Boolean, done: () -> Unit = {}) {
                         changeWithResult("Couldn't save the transaction. Check the amounts and wallets.", {
-                            withDatabaseLock {
-                                val destination = details.toAccountId
-                                val creditBefore = destination?.let { id ->
-                                    store.listAccounts().firstOrNull { it.id == id && it.details.group == AccountGroup.CREDIT_CARD }?.balance
-                                }
+                            commitWithMilestone(details.toAccountId, request.entry == null && details.type == TransactionType.INCOME) {
                                 when {
                                     request.entry != null -> store.editTransaction(request.entry.id, details, preserveLegacyMetadata = legacy)
                                     split != null -> store.splitExpense(details, split.person, split.amount)
                                     else -> store.recordTransaction(details, zone)
                                 }
-                                val creditAfter = if (creditBefore != null && creditBefore < 0L)
-                                    store.listAccounts().firstOrNull { it.id == destination }?.balance else null
-                                (request.entry == null && details.type == TransactionType.INCOME) ||
-                                    clearedCreditBalance(creditBefore, creditAfter)
                             }
                         }) { milestone ->
                             if (!another) entry = null
@@ -1485,7 +1511,15 @@ private fun MainShellContent(
                     DebtSheet(
                         data, record, saving, error, { selectedDebt = null; error = null },
                         onRepay = { amount, wallet, at, note ->
-                            change("Couldn't save the payment.", { store.repayDebt(id, amount, wallet, at, note) }) { selectedDebt = null }
+                            changeWithResult("Couldn't save the payment.", {
+                                withDatabaseLock {
+                                    store.repayDebt(id, amount, wallet, at, note)
+                                    store.listDebts().any { it.id == id && it.status == DebtStatus.SETTLED }
+                                }
+                            }) { settled ->
+                                selectedDebt = null
+                                if (settled) celebrate()
+                            }
                         },
                         onWriteOff = { change("Couldn't forgive the remaining balance.", { store.writeOffDebt(id) }) { selectedDebt = null } },
                         onDelete = { change("Couldn't delete this record.", { store.removeDebt(id) }) { selectedDebt = null } },
