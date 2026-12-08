@@ -338,6 +338,7 @@ private fun MainShellContent(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val homeScroll = rememberScrollState()
+    val moreScroll = rememberScrollState()
     val homeState = rememberSaveableStateHolder()
     var sheetEpoch by remember { mutableIntStateOf(0) }
     var receiptJob by remember { mutableStateOf<Job?>(null) }
@@ -888,6 +889,7 @@ private fun MainShellContent(
                         val scroll = when {
                             fixedContent -> Modifier
                             page == null && tab == MainTab.HOME -> Modifier.verticalScroll(homeScroll)
+                            page == null && tab == MainTab.MORE -> Modifier.verticalScroll(moreScroll)
                             else -> Modifier.verticalScroll(rememberScrollState())
                         }
                         Column(

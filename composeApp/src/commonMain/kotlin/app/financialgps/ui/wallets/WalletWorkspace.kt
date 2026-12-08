@@ -77,9 +77,9 @@ internal fun ColumnScope.WalletWorkspace(
         Column(Modifier.weight(0.38f).fillMaxHeight().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CashBalanceSummary(accounts, masked)
-            if (!masked && data.snapshot.debts.any { it.isOpen }) DebtPosition(data.snapshot.debts, onDebts)
             WalletAccountSections(data, selected, focusCredit && orderedWallets(accounts, creditOnly = true).isEmpty(),
                 masked, busy, denseCards, onOrder, { requested = it }, { requested = it }, actions)
+            if (!masked && data.snapshot.debts.any { it.isOpen }) DebtPosition(data.snapshot.debts, onDebts)
         }
         VerticalDivider(color = colors.outlineVariant)
         if (wallet == null) {

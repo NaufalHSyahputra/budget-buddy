@@ -88,9 +88,9 @@ internal fun WalletsScreen(
             icon = Res.drawable.ph_plus, tonal = true, enabled = !busy)
     }
     CashBalanceSummary(data.snapshot.accounts, masked)
-    DebtPosition(data.snapshot.debts, onDebts)
     WalletAccountSections(data, focusWalletId, focusCredit, masked, busy, dense = false, onOrder,
         onWallet, onWallet, actions)
+    if (!masked && data.snapshot.debts.any { it.isOpen }) DebtPosition(data.snapshot.debts, onDebts)
 }
 
 @Composable

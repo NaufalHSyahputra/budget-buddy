@@ -28,6 +28,7 @@ import app.financialgps.domain.ReminderEngine
 import kotlinx.datetime.daysUntil
 import app.financialgps.domain.LedgerEntry
 import app.financialgps.domain.formatIdr
+import app.financialgps.domain.isCashAccount
 import app.financialgps.resources.Res
 import app.financialgps.resources.ph_arrows_left_right
 import app.financialgps.resources.ph_clock
@@ -62,6 +63,7 @@ internal fun WalletDetail(
     onPay: (Account, Long) -> Unit,
     onAdjust: (Account) -> Unit,
     onEntry: (LedgerEntry) -> Unit,
+    masked: Boolean = false,
 ) {
     val typography = LocalAppTypography.current
     val account = data.accounts[accountId]
@@ -70,9 +72,9 @@ internal fun WalletDetail(
     }
     if (account == null) return
 
-    WalletSummary(data, account, onTransfer, onPay, onAdjust)
+    WalletSummary(data, account, onTransfer, onPay, onAdjust, masked)
     SingleLineText("Transactions in ${account.details.name}", style = typography.titleMd)
-    GroupedLedger(data.walletLedger(accountId), data, onEntry, walletId = accountId)
+    GroupedLedger(data.walletLedger(accountId), data, onEntry, walletId = accountId, masked = masked)
 }
 
 @Composable
@@ -89,8 +91,10 @@ internal fun WalletSummary(
         CreditCardDueAlert(account.id, account.details.name, data.today, date,
             -account.balance, data.today.daysUntil(date))
     }
+    val canTransfer = if (account.details.group == AccountGroup.CREDIT_CARD)
+        data.accounts.values.any { it.details.group.isCashAccount } else data.accounts.size > 1
     WalletHero(
-        account, due, data.accounts.size > 1, onTransfer = { onTransfer(account) },
+        account, due, canTransfer, onTransfer = { onTransfer(account) },
         onPay = { onPay(account, it) }, onAdjust = { onAdjust(account) }, masked = masked,
     )
     CashflowCard(data.walletCashflow(account.id), masked = masked, wallet = true)
@@ -193,7 +197,7 @@ private fun WalletHeroAction(
     enabled: Boolean = true,
 ) {
     OutlinedButton(
-        onClick, modifier.heightIn(min = AppSpacing.minimumTouchTarget), enabled = enabled,
+        onClick, modifier.heightIn(min = 48.dp), enabled = enabled,
         shape = AppShapes.pill,
         border = BorderStroke(1.dp, cardColors.actionBorder),
         colors = ButtonDefaults.outlinedButtonColors(
