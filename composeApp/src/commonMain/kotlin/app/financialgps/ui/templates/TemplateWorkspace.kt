@@ -57,6 +57,10 @@ internal fun ColumnScope.TemplateWorkspace(
         WorkspaceLink("Move Earlier", { onOrder(order.moveTo(order[position], order[position - 1])) }, enabled = !busy && position > 0)
         WorkspaceLink("Move Later", { onOrder(order.moveTo(order[position], order[position + 1])) }, enabled = !busy && position < order.lastIndex)
     }
+    if (templates.isEmpty()) {
+        MascotEmptyState(MascotEmptyContext.TEMPLATES, onAction = onNew, enabled = !busy)
+        return
+    }
     if (visible.isEmpty()) Text("No matching templates", style = type.bodyMd, color = colors.onSurfaceVariant)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
         val columns = if (maxWidth >= 944.dp) 4 else 3

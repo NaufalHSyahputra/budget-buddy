@@ -43,17 +43,18 @@ internal data class HomeWorkspaceActions(
 @Composable
 internal fun ExecutiveStrip(
     data: FinanceScreenData, masked: Boolean, onMaskedChange: (Boolean) -> Unit,
-    showSavingsRate: Boolean, onReports: () -> Unit, actions: HomeWorkspaceActions,
+    showSavingsRate: Boolean, celebrating: Boolean, onReports: () -> Unit, actions: HomeWorkspaceActions,
 ) {
     val kpis = data.dashboard.executive
     val colors = LocalAppColors.current
     val type = LocalAppTypography.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FinanceCard(Modifier.weight(1f).heightIn(min = 252.dp), padding = 12.dp, spacing = 8.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Daily Safe-to-Spend", Modifier.weight(1f), style = type.labelMd, color = colors.onSurfaceVariant, maxLines = 2)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                MascotCompanionBadge(data.homeMascotMood(masked, celebrating), 32.dp)
                 PrivacyToggle(masked, onMaskedChange)
             }
+            Text("Daily Safe-to-Spend", style = type.labelMd, color = colors.onSurfaceVariant, maxLines = 2)
             PrivacyAmountText(kpis.safeToSpend, masked, Modifier.fillMaxWidth(), style = type.headlineMd, hero = true)
             ProgressBar(kpis.cycleProgress, colors.primary)
             val days = kpis.daysLeft

@@ -72,7 +72,12 @@ internal fun RecurringScreen(
     }
     SegmentedPillRow(RecurringTab.entries, tab, { tab = it }, RecurringTab::label, groupLabel = "Recurring types")
     SectionHeading(tab.title)
-    if (plans.isEmpty()) CozyEmptyState(if (tab == RecurringTab.INACTIVE) "Paused and inactive series appear here." else "No recurring entries yet.")
+    if (data.snapshot.recurringSeries.isEmpty()) {
+        MascotEmptyState(MascotEmptyContext.RECURRING, onAction = onAdd, enabled = !busy)
+    } else if (plans.isEmpty()) {
+        SingleLineText(if (tab == RecurringTab.INACTIVE) "Paused and inactive series appear here." else "No recurring entries in this tab.",
+            style = typography.bodySm, color = colors.onSurfaceVariant)
+    }
     for (series in plans) key(series.id) {
         var expanded by remember { mutableStateOf(false) }
         val occurrences = data.snapshot.recurringOccurrences.filter { it.seriesId == series.id }

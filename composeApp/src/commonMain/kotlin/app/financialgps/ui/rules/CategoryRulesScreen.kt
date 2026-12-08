@@ -1,5 +1,8 @@
 package app.financialgps.ui.rules
 
+import app.financialgps.ui.components.MascotEmptyContext
+import app.financialgps.ui.components.MascotEmptyState
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -133,7 +136,9 @@ internal fun ColumnScope.CategoryRulesScreen(
         verticalArrangement = Arrangement.spacedBy(if (wide && tab == RulesTab.MINE) 0.dp else AppSpacing.sm),
     ) {
         if (tab == RulesTab.MINE) {
-            if (rules.userRules.isEmpty()) item { RuleHelp("No rules yet. Add a rule to choose a category for a keyword.") }
+            if (rules.userRules.isEmpty()) item {
+                MascotEmptyState(MascotEmptyContext.RULES, onAction = { onOpenEditor(RuleEditorRequest()) }, enabled = !busy)
+            }
             itemsIndexed(ordered, key = { _, rule -> rule.id }) { index, rule ->
                 val draft = rule.draft
                 val category = data.categories[draft.categoryId]
@@ -171,7 +176,9 @@ internal fun ColumnScope.CategoryRulesScreen(
             }
         } else {
             item {
-                RuleHelp(if (rules.learnedRules.isEmpty()) {
+                if (rules.learnedRules.isEmpty() && rules.userRules.isEmpty()) {
+                    MascotEmptyState(MascotEmptyContext.RULES, onAction = { onOpenEditor(RuleEditorRequest()) }, enabled = !busy)
+                } else RuleHelp(if (rules.learnedRules.isEmpty()) {
                     "No learned rules yet. Rules appear as you scan receipts and log transactions."
                 } else {
                     "Learned automatically from receipts and notes. Duplicate a rule to customize it."

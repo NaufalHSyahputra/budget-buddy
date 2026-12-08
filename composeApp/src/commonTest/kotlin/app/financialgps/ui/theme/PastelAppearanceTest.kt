@@ -26,8 +26,8 @@ import kotlin.test.assertTrue
 class PastelAppearanceTest {
     @Test
     fun releaseAndAllAccentPalettesResolveWithReadableInk() {
-        assertEquals("1.7.1", AppInfo.VERSION_NAME)
-        assertEquals(12, AppInfo.VERSION_CODE)
+        assertEquals("1.7.2", AppInfo.VERSION_NAME)
+        assertEquals(13, AppInfo.VERSION_CODE)
         assertEquals(AccentTheme.CLASSIC_PERIWINKLE, AccentTheme.fromKey(null))
         for (dark in listOf(false, true)) {
             val palettes = AccentTheme.entries.map { theme ->

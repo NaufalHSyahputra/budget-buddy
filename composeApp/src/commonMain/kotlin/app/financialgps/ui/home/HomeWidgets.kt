@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +50,6 @@ import app.financialgps.ui.assets.assetPreset
 import app.financialgps.ui.budgets.ProgressBar
 import app.financialgps.ui.budgets.percentLabel
 import app.financialgps.ui.components.CategoryBubble
-import app.financialgps.ui.components.CozyEmptyState
 import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.HeaderButton
 import app.financialgps.ui.components.PastelIconBubble
@@ -163,7 +163,8 @@ internal fun DashboardAmount(label: String, amount: Long, masked: Boolean, modif
 @Composable
 private fun MyWalletsWidget(dashboard: HomeDashboardData, masked: Boolean, actions: HomeWidgetActions) = DashboardCard {
     WidgetHeader(MY_WALLETS, "Manage", actions.wallets)
-    if (dashboard.wallets.isEmpty()) CozyEmptyState("Add a wallet to see its balance here.")
+    if (dashboard.wallets.isEmpty()) Text("Add a wallet to see its balance here.",
+        style = LocalAppTypography.current.bodySm, color = LocalAppColors.current.onSurfaceVariant)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(dashboard.wallets, key = { it.id }) { wallet ->
             val details = wallet.details
@@ -345,7 +346,8 @@ internal fun CategoryBudgetsWidget(
     val typography = LocalAppTypography.current
     WidgetHeader(CATEGORY_BUDGETS, "Edit budgets", actions.budgets)
     if (budgets.isEmpty()) {
-        CozyEmptyState("Add a budget to track category spending.")
+        Text("Add a budget to track category spending.", style = LocalAppTypography.current.bodySm,
+            color = LocalAppColors.current.onSurfaceVariant)
         SecondaryAction("Set Budget", actions.newBudget)
     }
     budgets.take(4).forEach { budget ->

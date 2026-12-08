@@ -33,7 +33,6 @@ import app.financialgps.data.matchesKeyword
 import app.financialgps.data.matchesReportScope
 import app.financialgps.domain.categoryDisplayName
 import app.financialgps.ui.components.FormDivider
-import app.financialgps.ui.components.CozyEmptyState
 import app.financialgps.domain.LedgerEntry
 import app.financialgps.domain.TransactionType
 import app.financialgps.domain.DateRange
@@ -70,6 +69,12 @@ internal data class HistoryFilters(
     )
 }
 
+internal fun transactionEmptyContext(filters: HistoryFilters, currentCycle: DateRange, projectedOnly: Boolean = false): MascotEmptyContext {
+    val browsing = filters.copy(keyword = filters.keyword.trim(), dates = filters.dates.takeUnless { it == currentCycle })
+    return if (projectedOnly || browsing != HistoryFilters()) MascotEmptyContext.TRANSACTION_FILTERS
+        else MascotEmptyContext.TRANSACTIONS
+}
+
 internal data class ReportLedgerFilter(
     val label: String,
     val categoryIds: Set<Long>? = null,
@@ -85,6 +90,7 @@ internal fun ColumnScope.TransactionsScreen(
     filters: HistoryFilters,
     onFilters: (HistoryFilters) -> Unit,
     onEntry: (LedgerEntry) -> Unit,
+    onAdd: () -> Unit,
     onMarkReviewed: ((Long) -> Unit)? = null,
     reviewPending: Boolean = false,
     masked: Boolean = false,
@@ -211,11 +217,8 @@ internal fun ColumnScope.TransactionsScreen(
             ProjectedRecurring(data, masked, !reviewPending, onOccurrence, onConfirmOccurrence, onSkipOccurrence)
         }
         if (rows.isEmpty()) item {
-            CozyEmptyState(when {
-                filters.report?.categoryReview == true -> "No transactions need review."
-                data.snapshot.ledger.isEmpty() -> "Add a transaction when you’re ready."
-                else -> "No transactions match your filters."
-            })
+            val empty = transactionEmptyContext(filters, data.cycle)
+            MascotEmptyState(empty, onAction = if (empty == MascotEmptyContext.TRANSACTIONS) onAdd else ({ onFilters(HistoryFilters()) }))
         }
         ledgerHistory(days, data, walletId, onEntry, onMarkReviewed.takeIf { filters.report?.categoryReview == true },
             reviewPending, selection)

@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.financialgps.AppInfo
+import app.financialgps.domain.MascotMood
 import app.financialgps.ui.components.*
 import app.financialgps.ui.navigation.FinanceWorkspaceKeys
 import app.financialgps.ui.theme.*
@@ -61,7 +62,7 @@ internal fun AboutBudgetBuddy() {
     val colors = LocalAppColors.current
     FinanceCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BudgetBuddyLogo(Modifier.size(52.dp))
+            MascotCompanionBadge(MascotMood.COZY_RESTING, 76.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SingleLineText("BudgetBuddy", style = typography.titleMd)
                 SingleLineText("Version ${AppInfo.VERSION_NAME}", style = typography.bodySm.tabularNumerals(),

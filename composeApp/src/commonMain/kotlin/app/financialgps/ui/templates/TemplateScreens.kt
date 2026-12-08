@@ -44,10 +44,7 @@ internal fun TemplatesScreen(
     val templates = data.snapshot.templates
     ScreenHeader("Pinned Templates", onBack) { SecondaryAction("Add", onAdd, icon = Res.drawable.ph_plus) }
     if (templates.isEmpty()) {
-        FinanceCard(Modifier.fillMaxWidth()) {
-            Text("No pinned templates yet.", style = typography.bodyMd)
-            Text("Save a template to reuse its details when adding a transaction.", style = typography.bodySm, color = colors.onSurfaceVariant)
-        }
+        MascotEmptyState(MascotEmptyContext.TEMPLATES, onAction = onAdd, enabled = enabled)
     }
     ReorderableRows(templates, TransactionTemplate::id, { it.details.name }, enabled, { from, to ->
         onOrder(templates.map(TransactionTemplate::id).moveTo(from, to))

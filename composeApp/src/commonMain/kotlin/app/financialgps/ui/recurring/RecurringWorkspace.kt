@@ -110,7 +110,9 @@ internal fun ColumnScope.RecurringWorkspace(
                     }
                 }
             }
-            if (visible.isEmpty()) {
+            if (plans.isEmpty()) {
+                MascotEmptyState(MascotEmptyContext.RECURRING, onAction = onAdd, enabled = !busy)
+            } else if (visible.isEmpty()) {
                 SingleLineText("No ${filter.label.lowercase()} to show", style = type.bodySm, color = colors.onSurfaceVariant)
             }
             for (series in visible) key(series.id) {
@@ -120,7 +122,7 @@ internal fun ColumnScope.RecurringWorkspace(
         VerticalDivider(color = colors.outlineVariant)
         if (selected == null) {
             Box(Modifier.weight(0.58f).fillMaxHeight().padding(12.dp), contentAlignment = Alignment.TopStart) {
-                SingleLineText("Select a series to see its schedule", style = type.bodyMd, color = colors.onSurfaceVariant)
+                if (plans.isNotEmpty()) SingleLineText("Select a series to see its schedule", style = type.bodyMd, color = colors.onSurfaceVariant)
             }
         } else key(selected.id) {
             val inspector = remember(selected, data.snapshot.recurringOccurrences) {

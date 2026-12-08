@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import app.financialgps.domain.CreditCardDueAlert
 import app.financialgps.domain.MascotMood
 import app.financialgps.domain.formatIdr
-import app.financialgps.ui.components.CozyEmptyState
 import app.financialgps.ui.components.MascotCompanionBadge
 import app.financialgps.ui.components.AnimatedRupiahText
 import app.financialgps.ui.theme.heroWash
@@ -43,7 +42,6 @@ import app.financialgps.resources.ph_push_pin
 import app.financialgps.resources.ph_sliders_horizontal
 import app.financialgps.resources.ph_warning_circle
 import app.financialgps.resources.ph_x
-import app.financialgps.ui.components.BudgetBuddyLogo
 import app.financialgps.ui.components.FinanceCard
 import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.HeaderButton
@@ -93,7 +91,6 @@ internal fun HomeLanding(
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BudgetBuddyLogo(Modifier.size(36.dp))
         Column(Modifier.weight(1f)) {
             SingleLineText("BudgetBuddy", style = typography.headlineMd)
             SingleLineText(data.cycle.displayLabel(), style = typography.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
@@ -102,7 +99,7 @@ internal fun HomeLanding(
     }
 
     if (workspace == null) HomeHero(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports)
-    else ExecutiveStrip(data, masked, onMaskedChange, showSavingsRate, onReports, workspace)
+    else ExecutiveStrip(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports, workspace)
 
     if (data.snapshot.templates.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
@@ -159,9 +156,16 @@ internal fun HomeLanding(
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
         SectionHeading("Recent Transactions", onTransactions)
         val recent = data.snapshot.ledger.take(5)
-        if (recent.isEmpty()) CozyEmptyState("Add a transaction when you’re ready.")
+        if (recent.isEmpty()) SingleLineText("Add a transaction when you’re ready.",
+            style = typography.bodySm, color = colors.onSurfaceVariant)
         else LedgerRows(recent, data, onEntry, masked, showDate = true)
     }
+}
+
+internal fun FinanceScreenData.homeMascotMood(masked: Boolean, celebrating: Boolean) = when {
+    celebrating -> MascotMood.CELEBRATING
+    masked -> MascotMood.HAPPY_RELAXED
+    else -> dashboard.mascotMood
 }
 
 @Composable
@@ -172,8 +176,7 @@ private fun HomeHero(
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
     val dashboard = data.dashboard
-    val mood = if (celebrating) MascotMood.CELEBRATING
-        else if (masked) MascotMood.HAPPY_RELAXED else dashboard.mascotMood
+    val mood = data.homeMascotMood(masked, celebrating)
     val shape = AppShapes.card(compact = AppShapes.xl)
     val outline = if (LocalAppWindowSizeClass.current.isWide) Modifier.border(1.dp, colors.outlineVariant, shape) else Modifier
     Column(Modifier.fillMaxWidth().clip(shape).background(colors.heroWash()).then(outline).padding(AppSpacing.lg),
@@ -181,7 +184,7 @@ private fun HomeHero(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
             verticalAlignment = Alignment.CenterVertically) {
             SingleLineText("Wallet balance", Modifier.weight(1f), style = typography.labelMd, color = colors.onHero)
-            MascotCompanionBadge(mood)
+            MascotCompanionBadge(mood, 36.dp)
             PrivacyToggle(masked, onMaskedChange)
         }
         AnimatedRupiahText(dashboard.balance, masked, Modifier.fillMaxWidth(), typography.displayLgMobile, colors.onHero, hero = true)

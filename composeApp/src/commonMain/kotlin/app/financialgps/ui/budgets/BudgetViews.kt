@@ -1,5 +1,8 @@
 package app.financialgps.ui.budgets
 
+import app.financialgps.ui.components.MascotEmptyContext
+import app.financialgps.ui.components.MascotEmptyState
+
 import app.financialgps.ui.navigation.workspaceRow
 import app.financialgps.ui.navigation.workspaceSelection
 
@@ -203,7 +206,11 @@ internal fun BudgetsScreen(
     val expired = budgets.filter { it.progress.lifecycle == BudgetLifecycle.EXPIRED }.sortedByDescending { it.progress.period.endInclusive }
     val selection = workspaceSelection((active + upcoming + expired.takeIf { showExpired }.orEmpty())
         .map { it.stored.id }, onEdit)
-    if (active.isEmpty()) Text("No active ${selected.label().lowercase()} budgets.", style = typography.bodyMd, color = colors.onSurfaceVariant)
+    if (data.budgets.isEmpty()) {
+        MascotEmptyState(MascotEmptyContext.BUDGETS, onAction = onCreate)
+    } else if (active.isEmpty()) {
+        Text("No active ${selected.label().lowercase()} budgets.", style = typography.bodyMd, color = colors.onSurfaceVariant)
+    }
     active.forEach { summary -> BudgetCard(summary, keyboardSelected = summary.stored.id == selection, onClick = { onBudget(summary.stored.id) }) }
     if (upcoming.isNotEmpty()) Text("Upcoming", style = typography.titleMd)
     upcoming.forEach { summary -> BudgetCard(summary, keyboardSelected = summary.stored.id == selection, onClick = { onBudget(summary.stored.id) }) }
