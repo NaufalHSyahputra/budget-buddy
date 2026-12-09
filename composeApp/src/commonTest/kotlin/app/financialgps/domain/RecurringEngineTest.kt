@@ -18,8 +18,8 @@ class RecurringEngineTest {
 
     @Test
     fun releaseVersionAndCalendarRules() {
-        assertEquals("1.8.0", AppInfo.VERSION_NAME)
-        assertEquals(15, AppInfo.VERSION_CODE)
+        assertEquals("1.8.1", AppInfo.VERSION_NAME)
+        assertEquals(16, AppInfo.VERSION_CODE)
         assertEquals(date("2026-02-28"), monthEnd.next(date("2026-01-31")))
         assertEquals(date("2028-02-29"), monthEnd.next(date("2028-01-31")))
         assertEquals(date("2026-03-31"), monthEnd.next(date("2026-02-28")))

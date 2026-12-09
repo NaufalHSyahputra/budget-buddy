@@ -71,11 +71,12 @@ class WorkspacePhaseThreeTest {
             expense(3, 70_000, 15L, title = "Indomaret North"),
             expense(4, 60_000, others.id, title = "Snack at Indomaret"))
         val draft = CategoryRuleDraft("indomaret", food.id, RuleMatchType.STARTS_WITH)
-        val preview = historicalRuleMatches(draft, rows) { it == others.id }
+        val categories = listOf(food, others).associateBy { it.id }
+        val preview = historicalRuleMatches(draft, rows, categories, TimeZone.UTC) { it == others.id }
         assertEquals(listOf(1L, 2L, 3L), preview.map { it.transaction.id })
         assertEquals(listOf(1L), preview.filter { it.eligible(RuleApplyScope.UNCATEGORIZED) }.map { it.transaction.id })
         assertEquals(listOf(1L, 3L), preview.filter { it.eligible(RuleApplyScope.ALL) }.map { it.transaction.id })
-        assertEquals(listOf(1L), historicalRuleMatches(draft.copy(matchType = RuleMatchType.EXACT), rows) { false }
+        assertEquals(listOf(1L), historicalRuleMatches(draft.copy(matchType = RuleMatchType.EXACT), rows, categories, TimeZone.UTC) { false }
             .map { it.transaction.id })
     }
 

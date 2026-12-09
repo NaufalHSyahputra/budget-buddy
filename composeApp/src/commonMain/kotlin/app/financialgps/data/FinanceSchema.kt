@@ -57,9 +57,13 @@ internal object FinanceSchema {
                                 connection.execSQL("DROP TRIGGER IF EXISTS $name")
                                 triggers.single { it.startsWith("CREATE TRIGGER $name\n") }.let(connection::execSQL)
                             }
-                            localSyncTriggers.forEach(connection::execSQL)
-                            LocalSyncLedger.initialize(connection, now)
                         }
+                        for (trigger in localSyncTriggers) {
+                            val name = trigger.removePrefix("CREATE TRIGGER ").substringBefore(' ')
+                            connection.execSQL("DROP TRIGGER IF EXISTS $name")
+                            connection.execSQL(trigger)
+                        }
+                        if (version < 11L) LocalSyncLedger.initialize(connection, now)
                         connection.execSQL("PRAGMA user_version = ${schema.version}")
                     }
                 }

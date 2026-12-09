@@ -43,7 +43,8 @@ internal fun EntryRequest.useKeyboardForm(data: FinanceScreenData): Boolean =
 internal fun KeyboardTransactionDialog(
     request: EntryRequest, data: FinanceScreenData, busy: Boolean, error: String?, onClose: () -> Unit,
     onDetailed: (EntryRequest) -> Unit, onScan: (() -> Unit)?,
-    onSave: (TransactionDetails, Boolean, () -> Unit) -> Unit,
+    onBuildRule: (() -> Unit)? = null,
+    onSave: (TransactionDetails, Boolean, Boolean, () -> Unit) -> Unit,
 ) {
     val type = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -75,8 +76,9 @@ internal fun KeyboardTransactionDialog(
     val transfer = kind == TransactionType.TRANSFER
     val categories = data.snapshot.categories.filter { !it.isHidden && it.type.name == kind.name }
     val rules = data.snapshot.categorization
-    val input = CategorizationInput(kind, merchant.takeIf { it.isNotBlank() && it == existing?.rawMerchant },
-        merchant.trim().ifBlank { notes }, route.from, amount)
+    val input = CategorizationInput(kind, existing?.rawMerchant,
+        notes, route.from, amount, title = merchant.trim().takeIf(String::isNotBlank),
+        toWalletId = route.to.takeIf { transfer }, transactionAt = at.toInstant(data.zone))
     val suggestion = remember(input, categories, rules) {
         SmartCategorizationEngine.evaluate(input, categories, rules.userRules, rules.learnedRules).primarySuggestion
     }
@@ -88,12 +90,12 @@ internal fun KeyboardTransactionDialog(
         kind, requireNotNull(amount), requireNotNull(route.from), route.to.takeIf { transfer },
         selectedCategory.takeUnless { transfer }, notes.trim().ifBlank { null }, at.toInstant(data.zone), requireNotNull(feeValue),
         rawMerchant = existing?.rawMerchant, spendingTag = existing?.spendingTag.takeIf { kind == TransactionType.EXPENSE },
-        title = merchant.trim().ifBlank { null },
+        title = merchant.trim().ifBlank { null }, excludeFromBudget = existing?.excludeFromBudget == true,
     )
     fun save(another: Boolean) {
         if (busy || !valid) return
         val row = details()
-        onSave(row, another && !editing) {
+        onSave(row, another && !editing, category == null) {
             if (another && !editing) {
                 digits = ""
                 merchant = ""
@@ -130,6 +132,8 @@ internal fun KeyboardTransactionDialog(
             groupLabel = "Transaction type", enabled = !busy)
         Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (editing && existing?.excludeFromBudget == true) FinanceBadge("Excluded from budget")
+            if (onBuildRule != null) SecondaryAction("Create Rule from Transaction", onBuildRule, Modifier.fillMaxWidth(), enabled = !busy)
             RupiahField("Amount", digits, { digits = it; batchMessage = null }, !busy, modifier = Modifier.focusRequester(amountFocus))
             WalletTextField(merchant, { merchant = it }, "Title / Merchant", Modifier.fillMaxWidth(), "Title / Merchant", !busy)
             if (!transfer) {

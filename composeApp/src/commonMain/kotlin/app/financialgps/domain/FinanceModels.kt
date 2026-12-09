@@ -5,6 +5,7 @@ import kotlin.time.Instant
 enum class AccountGroup { CASH, BANK, E_WALLET, SAVINGS, CREDIT_CARD }
 enum class CreditAccountType { CREDIT_CARD, PAY_LATER }
 enum class CategoryType { EXPENSE, INCOME, SYSTEM }
+@kotlinx.serialization.Serializable
 enum class TransactionType { EXPENSE, INCOME, TRANSFER }
 
 data class AppSettings(
@@ -81,6 +82,7 @@ data class TransactionDetails(
     val rawMerchant: String? = null,
     val spendingTag: SpendingTag? = null,
     val title: String? = null,
+    val excludeFromBudget: Boolean = false,
 ) {
     init {
         require(amount > 0)

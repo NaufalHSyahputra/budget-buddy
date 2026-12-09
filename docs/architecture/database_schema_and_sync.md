@@ -1,6 +1,6 @@
 # Database schema and sync
 
-BudgetBuddy v1.8.0 stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `10.sqm`](../INDEX.md#database-migrations) to older files. `10.sqm` is the migration from 10 to 11. Both a fresh database and a fully migrated database report `PRAGMA user_version = 11`.
+BudgetBuddy v1.8.1 (`VERSION_CODE = 16`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `11.sqm`](../INDEX.md#database-migrations) to older files. `11.sqm` is the migration from 11 to 12. Both a fresh database and a fully migrated database report `PRAGMA user_version = 12`.
 
 [`FinanceSchema`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceSchema.kt) opens databases with foreign keys enabled and validates SQLite integrity and foreign keys during restore. [`SQLitePortabilityService`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/SQLitePortabilityService.kt) stages and migrates an older supported backup before replacing the active file. Keep all related financial writes in one SQLite transaction. IDR amounts use SQLite integers and Kotlin `Long`. System categories for initial balances and balance corrections stay out of category pickers and income and expense totals. An expense category can have at most one active budget.
 
@@ -11,7 +11,7 @@ BudgetBuddy v1.8.0 stores its ledger in SQLite. SQLDelight defines the current s
 | `app_settings` | Single row for onboarding, payday and weekend rules, theme, privacy, and daily reminders. |
 | `accounts` | Wallet names, types, balances, display settings, credit terms, and archive or deletion state. |
 | `categories` | Income, expense, and hidden system categories. |
-| `transactions` | Income, expenses, transfers, and links to fee and debt entries. |
+| `transactions` | Income, expenses, transfers, links to fee and debt entries, and a budget exclusion flag. |
 | `transaction_identities` | Maps transaction UUIDs to local integer IDs, preserving existing references in restored backups. |
 | `budgets` | Category limits for one-time and repeated budgets, including cycle and rollover rules. |
 | `budget_revisions` | Effective dates and limit or rollover changes that preserve historical cycles. |
@@ -30,12 +30,14 @@ Daily reminder preferences live in `app_settings` and bill reminder settings liv
 
 | Table | Purpose |
 | --- | --- |
-| `user_category_rules` | User rules with match type, optional wallet and amount conditions, and priority. |
+| `user_category_rules` | User rules with an ordered condition group and action list, optional name, priority, and stop processing. |
 | `learned_category_rules` | Confirmed keyword-to-category matches learned from manual or OCR-assisted entry. |
 | `learned_rule_candidates` | Keyword and category hit counts used to promote candidates. |
 | `suppressed_learned_keywords` | Keywords the user has excluded from learning. |
 | `reviewed_transactions` | Dashboard review state keyed by transaction ID. |
 | `receipt_recipients` | Last confirmed title and category keyed by normalized recipient account number. |
+
+Migration 11 preserves the legacy rule columns. Rules with no condition JSON still use their keyword, category, wallet, and amount bounds. Advanced rules keep wallet and category IDs in their JSON. Sync translates those references to stable IDs before encryption and back to local IDs after decryption. Rules without a category action use a protected category as their legacy placeholder. Budget exclusion affects budget totals and spending pace while leaving wallet balances and cash-flow reports intact.
 
 ## Optional modules and dashboard
 
@@ -76,4 +78,4 @@ The user connects a Turso database and a database token. [`TursoHranaClient`](..
 
 [`FinanceStore`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceStore.kt) stamps changes through [`LocalSyncLedger`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/LocalSyncLedger.kt) inside the local write transaction. [`SyncEngine`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/SyncEngine.kt) pushes changes after the last pushed HLC and pulls changes after the last remote sequence. The sequence also catches a late remote commit whose HLC is older than one already pulled. Merges compare HLCs and generally preserve deletions over stale edits. Budget revisions, recurring occurrences, and generated transfer fee rows use newer-HLC replacement rules. The store applies incoming changes and repairs dependent history, fee entries, and wallet balances in one transaction. App startup, returning to the foreground, local edits, and manual sync can trigger a sync pass. Ledger entry still works offline.
 
-Optional encryption uses PBKDF2 with SHA-256 to derive a 256-bit key from a passphrase, then AES-256-GCM to encrypt selected text fields before upload. The encrypted fields include names, titles, notes, account numbers, and keywords. IDs, foreign keys, dates, amounts, and other structural fields remain readable in Turso. A [pairing bundle](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/PairingBundle.kt) carries the Turso endpoint, token, and encryption metadata as a connection key or QR code. It is a credential. Enter the passphrase separately on the receiving device when encryption is enabled.
+Optional encryption uses PBKDF2 with SHA-256 to derive a 256-bit key from a passphrase, then AES-256-GCM to encrypt selected text fields before upload. The encrypted fields include names, titles, notes, account numbers, keywords, rule names, and rule conditions and actions. IDs, foreign keys, dates, amounts, and other structural fields remain readable in Turso. A [pairing bundle](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/PairingBundle.kt) carries the Turso endpoint, token, and encryption metadata as a connection key or QR code. It is a credential. Enter the passphrase separately on the receiving device when encryption is enabled.

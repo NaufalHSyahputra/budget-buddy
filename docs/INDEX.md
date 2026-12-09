@@ -1,6 +1,6 @@
 # BudgetBuddy documentation
 
-BudgetBuddy is at [v1.8.0 with `VERSION_CODE = 15`](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt). SQLDelight migrations run through `10.sqm`. That file upgrades schema version 10 to 11, so a current database reports `PRAGMA user_version = 11`.
+BudgetBuddy is at [v1.8.1 with `VERSION_CODE = 16`](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt). SQLDelight migrations run through `11.sqm`. That file upgrades schema version 11 to 12, so a current database reports `PRAGMA user_version = 12`.
 
 - [Design system](design_system.md)
 - [Database schema and sync](architecture/database_schema_and_sync.md)
@@ -43,6 +43,7 @@ Use the core specs for the original rules. Where a later release changes a rule 
 | v1.7.2 | Reactive mascot and empty states | [Reactive mascot](specs/releases/v1_7_2_reactive_mascot.md) | None | Implemented |
 | v1.7.3 | Account details, safe deletion, smart receipts, and icons | [Account details & smart receipts](specs/releases/v1_7_3_account_details_smart_receipt.md) | [`9.sqm`](#database-migrations) | Implemented |
 | v1.8.0 | Turso BYOD sync and device pairing | [Turso BYOD sync](specs/releases/v1_8_0_turso_byod_sync.md) | [`10.sqm`](#database-migrations) | Implemented on Android, Desktop, and Web |
+| v1.8.1 | Smart transaction rules, learned rule backfill, and More accents | [Smart rules & fixes](specs/releases/v1_8_1_smart_rules_and_fixes.md) | [`11.sqm`](#database-migrations) | Implemented |
 
 ## Database migrations
 
@@ -58,3 +59,4 @@ Use the core specs for the original rules. Where a later release changes a rule 
 | [`8.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/8.sqm) | 8 → 9 | v1.7.0. Adds transaction titles and UUID identities, and copies user category rules into a table with a priority column. |
 | [`9.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/9.sqm) | 9 → 10 | v1.7.3. Adds account details, archive and deletion fields, savings wallet links, and receipt recipient memory. |
 | [`10.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/10.sqm) | 10 → 11 | v1.8.0. Adds row sync metadata, sync state, change capture, and tombstones. |
+| [`11.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/11.sqm) | 11 → 12 | v1.8.1. Adds rule names, conditions, actions, stop processing, and transaction budget exclusion. |

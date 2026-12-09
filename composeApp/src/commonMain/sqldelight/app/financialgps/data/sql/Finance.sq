@@ -118,6 +118,7 @@ CREATE TABLE transactions (
     sync_id TEXT,
     updated_hlc TEXT NOT NULL DEFAULT '',
     origin_device_id TEXT NOT NULL DEFAULT '',
+    exclude_from_budget INTEGER NOT NULL DEFAULT 0 CHECK (exclude_from_budget IN (0, 1)),
     CHECK (
         (type = 'TRANSFER' AND to_account_id IS NOT NULL AND to_account_id != account_id AND category_id IS NULL)
         OR (type IN ('EXPENSE', 'INCOME') AND to_account_id IS NULL AND category_id IS NOT NULL)
@@ -213,6 +214,10 @@ CREATE TABLE user_category_rules (
     updated_hlc TEXT NOT NULL DEFAULT '',
     deleted_at_epoch INTEGER,
     origin_device_id TEXT NOT NULL DEFAULT '',
+    rule_name TEXT,
+    conditions_json TEXT,
+    actions_json TEXT,
+    stop_processing INTEGER NOT NULL DEFAULT 1 CHECK (stop_processing IN (0, 1)),
     CHECK (min_amount IS NULL OR max_amount IS NULL OR min_amount <= max_amount)
 );
 
@@ -529,17 +534,23 @@ transactionIdForUuid:
 SELECT i.transaction_id FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id WHERE i.uuid = ? AND t.deleted_at_epoch IS NULL;
 
 ruleTransactionCandidates:
-SELECT t.* FROM transactions t JOIN categories c ON c.id = t.category_id
-WHERE t.deleted_at_epoch IS NULL AND c.deleted_at_epoch IS NULL
-  AND t.type = :kind AND c.is_system = 0 AND t.parent_transaction_id IS NULL
-  AND t.debt_record_id IS NULL
-  AND (:wallet IS NULL OR t.account_id = :wallet)
-  AND (:minimum IS NULL OR t.amount >= :minimum)
-  AND (:maximum IS NULL OR t.amount <= :maximum)
+SELECT t.* FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
+WHERE t.deleted_at_epoch IS NULL AND (t.type = 'TRANSFER' OR (c.deleted_at_epoch IS NULL AND c.is_system = 0))
+  AND t.parent_transaction_id IS NULL AND t.debt_record_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM debt_records d WHERE d.deleted_at_epoch IS NULL AND d.source_transaction_id = CAST(t.id AS TEXT))
   AND NOT EXISTS (SELECT 1 FROM asset_ledger_entries a WHERE a.deleted_at_epoch IS NULL
       AND (a.wallet_transaction_id = t.id OR a.profit_transaction_id = t.id))
 ORDER BY t.transaction_at DESC, t.created_at DESC, t.id DESC;
+
+learningTransactionCandidates:
+SELECT t.* FROM transactions t JOIN categories c ON c.id = t.category_id
+WHERE t.deleted_at_epoch IS NULL AND c.deleted_at_epoch IS NULL AND c.is_system = 0
+  AND t.type != 'TRANSFER' AND t.parent_transaction_id IS NULL AND t.debt_record_id IS NULL
+ORDER BY t.transaction_at DESC, t.id DESC;
+
+updateRuleTransaction:
+UPDATE transactions SET category_id = ?, title = ?, note = ?, exclude_from_budget = ?, updated_at = ?
+WHERE id = ? AND deleted_at_epoch IS NULL;
 
 recentWallet:
 SELECT account_id FROM transactions
@@ -549,12 +560,12 @@ WHERE deleted_at_epoch IS NULL AND account_id IN (SELECT id FROM accounts WHERE 
 ORDER BY created_at DESC, id DESC LIMIT 1;
 
 insertTransaction:
-INSERT INTO transactions (type, amount, account_id, to_account_id, category_id, note, transaction_at, created_at, updated_at, admin_fee, parent_transaction_id, debt_record_id, debt_entry_role, raw_merchant, spending_tag, title)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO transactions (type, amount, account_id, to_account_id, category_id, note, transaction_at, created_at, updated_at, admin_fee, parent_transaction_id, debt_record_id, debt_entry_role, raw_merchant, spending_tag, title, exclude_from_budget)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateTransaction:
 UPDATE transactions
-SET type = ?, amount = ?, account_id = ?, to_account_id = ?, category_id = ?, note = ?, transaction_at = ?, updated_at = ?, admin_fee = ?, raw_merchant = ?, spending_tag = ?, title = ?
+SET type = ?, amount = ?, account_id = ?, to_account_id = ?, category_id = ?, note = ?, transaction_at = ?, updated_at = ?, admin_fee = ?, raw_merchant = ?, spending_tag = ?, title = ?, exclude_from_budget = ?
 WHERE id = ?;
 
 deleteTransaction:
@@ -708,12 +719,12 @@ enabledCategoryRules:
 SELECT * FROM user_category_rules WHERE deleted_at_epoch IS NULL AND is_enabled = 1;
 
 insertUserCategoryRule:
-INSERT INTO user_category_rules (id, keyword, normalized_keyword, match_type, category_id, wallet_id, min_amount, max_amount, is_enabled, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO user_category_rules (id, keyword, normalized_keyword, match_type, category_id, wallet_id, min_amount, max_amount, is_enabled, created_at, updated_at, rule_name, conditions_json, actions_json, stop_processing)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateUserCategoryRule:
 UPDATE user_category_rules
-SET keyword = ?, normalized_keyword = ?, match_type = ?, category_id = ?, wallet_id = ?, min_amount = ?, max_amount = ?, is_enabled = ?, updated_at = ?
+SET keyword = ?, normalized_keyword = ?, match_type = ?, category_id = ?, wallet_id = ?, min_amount = ?, max_amount = ?, is_enabled = ?, updated_at = ?, rule_name = ?, conditions_json = ?, actions_json = ?, stop_processing = ?
 WHERE id = ?;
 
 toggleUserCategoryRule:

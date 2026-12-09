@@ -1,6 +1,8 @@
 package app.financialgps.ui.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -108,9 +110,9 @@ internal fun MoreHub(state: MoreHubUiState, enabled: Boolean, onOpen: (MoreDesti
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SingleLineText(group.title, Modifier.padding(horizontal = 4.dp), style = LocalAppTypography.current.titleMd)
             if (group.items.first().destination == MoreDestination.WALLETS) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     group.items.take(4).chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { item ->
                                 val colors = LocalAppColors.current
                                 Surface({ onOpen(item.destination) }, Modifier.weight(1f), enabled = enabled,
@@ -118,7 +120,7 @@ internal fun MoreHub(state: MoreHubUiState, enabled: Boolean, onOpen: (MoreDesti
                                     border = BorderStroke(1.dp, colors.outlineVariant)) {
                                     Row(Modifier.heightIn(min = 64.dp).padding(8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        PastelIconBubble(item.destination.icon, PresetColor.SAPPHIRE, size = 32.dp)
+                                        HubAccentIcon(item.destination.icon)
                                         HubLabel(item.destination.title, item.summary, Modifier.weight(1f))
                                     }
                                 }
@@ -140,7 +142,7 @@ private fun HubRows(items: List<MoreHubItem>, enabled: Boolean, onOpen: (MoreDes
         Column {
             items.forEachIndexed { index, item ->
                 if (index > 0) SettingsDivider()
-                HubRow(item.destination.title, item.destination.icon, item.summary, enabled = enabled) { onOpen(item.destination) }
+                HubRow(item.destination.title, item.destination.icon, item.summary, enabled = enabled, accentIcon = item.destination == MoreDestination.DEBTS) { onOpen(item.destination) }
             }
         }
     }
@@ -148,7 +150,7 @@ private fun HubRows(items: List<MoreHubItem>, enabled: Boolean, onOpen: (MoreDes
 
 @Composable
 internal fun HubRow(title: String, icon: DrawableResource, detail: String?, selected: Boolean = false,
-    enabled: Boolean = true, onClick: () -> Unit,
+    enabled: Boolean = true, accentIcon: Boolean = false, onClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
     Surface(onClick, Modifier.fillMaxWidth(), enabled = enabled,
@@ -156,7 +158,7 @@ internal fun HubRow(title: String, icon: DrawableResource, detail: String?, sele
         contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface) {
         Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FinanceIcon(icon, 18.dp, colors.onSurfaceVariant)
+            if (accentIcon) HubAccentIcon(icon) else FinanceIcon(icon, 18.dp, colors.onSurfaceVariant)
             HubLabel(title, detail, Modifier.weight(1f))
             FinanceIcon(Res.drawable.ph_caret_right, 16.dp, colors.onSurfaceVariant)
         }
@@ -168,5 +170,14 @@ private fun HubLabel(title: String, detail: String?, modifier: Modifier) {
     Column(modifier) {
         Text(title, style = LocalAppTypography.current.labelLg)
         detail?.let { SingleLineText(it, style = LocalAppTypography.current.bodySm.tabularNumerals(), color = LocalAppColors.current.onSurfaceVariant) }
+    }
+}
+
+
+@Composable
+private fun HubAccentIcon(icon: DrawableResource) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(32.dp).background(accent.copy(alpha = 0.16f), AppShapes.standard), contentAlignment = Alignment.Center) {
+        FinanceIcon(icon, 18.dp, accent)
     }
 }

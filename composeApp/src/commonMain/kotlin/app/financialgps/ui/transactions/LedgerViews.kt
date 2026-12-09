@@ -201,6 +201,7 @@ private fun LedgerRow(
                 style = typography.bodySm,
                 color = colors.onSurfaceVariant,
             )
+            if (row.excludeFromBudget) FinanceBadge("Excluded from budget")
             if (row.adminFee > 0L) FinanceBadge("${if (masked) MaskedIdr else row.adminFee.formatIdr(showPlus = true)} fee")
             entry.debtRole?.let { role ->
                 FinanceBadge(when (role) {

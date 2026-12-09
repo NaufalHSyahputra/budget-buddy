@@ -118,6 +118,7 @@ internal fun TransactionWizard(
     onClose: () -> Unit,
     onDelete: (Boolean?) -> Unit,
     onMakeRecurring: (() -> Unit)? = null,
+    onBuildRule: (() -> Unit)? = null,
     onEditParent: (Long) -> Unit,
     onViewDebt: (String) -> Unit,
     onLoan: (NewLoan) -> Unit,
@@ -125,7 +126,7 @@ internal fun TransactionWizard(
     onCapture: (() -> Unit)?,
     onCreateSuggestedCategory: (MissingCategorySuggestion, (Long) -> Unit) -> Unit,
     onCreateRule: (CategoryRuleDraft, () -> Unit) -> Unit,
-    onSave: (TransactionDetails, ExpenseSplit?) -> Unit,
+    onSave: (TransactionDetails, ExpenseSplit?, Boolean) -> Unit,
 ) {
     val typography = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -206,7 +207,8 @@ internal fun TransactionWizard(
     val source = if (transfer) route.from else entryWallet
     val categorizationInput = CategorizationInput(type, rawMerchant, debouncedNote, source, amount,
         title = if (parsed != null) receiptTitle else existing?.title, reviewedReceipt = parsed != null,
-        retailItems = parsed?.hasRetailItems == true)
+        retailItems = parsed?.hasRetailItems == true, toWalletId = route.to.takeIf { transfer },
+        transactionAt = timestamp.toInstant(data.zone))
     val rules = data.snapshot.categorization
     val smart = remember(stepTwo, debtMode, readOnly, hasSplit, categorizationInput, categories, rules, parsed) {
         if (!stepTwo || debtMode || readOnly || hasSplit || transfer) CategorizationResult()
@@ -285,8 +287,10 @@ internal fun TransactionWizard(
                 toAccountId = route.to.takeIf { transfer }, categoryId = category.takeUnless { transfer },
                 note = note.trim().ifEmpty { null }, transactionAt = at, adminFee = checkNotNull(adminFee),
                 rawMerchant = rawMerchant, title = if (parsed != null) receiptTitle.trim().ifEmpty { null } else existing?.title,
+                excludeFromBudget = existing?.excludeFromBudget == true,
             ),
             if (useSplit) ExpenseSplit(person, checkNotNull(lent)) else null,
+            selectedCategory == null,
         )
     }
 
@@ -400,6 +404,10 @@ internal fun TransactionWizard(
                                 }
                             }
                             if (request.imageUnavailable) SetupError("Couldn't open the image. Select another receipt or enter the amount manually.")
+                            if (editing && existing?.excludeFromBudget == true) FinanceBadge("Excluded from budget")
+                            if (onBuildRule != null) {
+                                SecondaryAction("Create Rule from Transaction", onBuildRule, Modifier.fillMaxWidth(), enabled = !saving)
+                            }
                             if (editing && onMakeRecurring != null) {
                                 SecondaryAction("Make Recurring", onMakeRecurring, Modifier.fillMaxWidth(), enabled = !saving)
                             }
