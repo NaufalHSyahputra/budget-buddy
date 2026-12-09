@@ -56,11 +56,10 @@ Use **Ctrl/Cmd + K** to open the command palette, **N** to start an expense in t
 
 ### Web
 
-Use a current browser with WebAssembly and Web Locks. The development server runs on localhost. Deploy the contents of the production distribution to an HTTPS static host.
+Use a current browser with WebAssembly and Web Locks. Start the development server on localhost with Gradle.
 
 ```sh
 ./gradlew :composeApp:wasmJsBrowserDevelopmentRun
-./gradlew :composeApp:wasmJsBrowserDistribution
 ```
 
 The browser keeps a SQLite snapshot in local storage for its current origin and caches the app for offline reopening after the first load. Browser storage quotas apply. Use **Backup Database (.db)** before clearing site data. Browser notifications require permission and an active tab. The offline cache includes the OCR worker and both language models. Install the Web app to use its launcher shortcuts. Use **Ctrl/Cmd + K** to find a screen, wallet, category, or quick action. Press **N** to start an expense in the wide workspace. You can also paste or drop a receipt image into the app.
@@ -68,6 +67,78 @@ The browser keeps a SQLite snapshot in local storage for its current origin and 
 ### iOS
 
 Use macOS with Xcode and JDK 17. Open [iosApp.xcodeproj](iosApp/iosApp.xcodeproj), select the [BudgetBuddy scheme](iosApp/iosApp.xcodeproj/xcshareddata/xcschemes/BudgetBuddy.xcscheme), and run it on a simulator or device. The Xcode build phase builds and embeds the shared Kotlin framework. The app targets iOS 14.0 or later. Configure signing in Xcode if you run on a physical device.
+
+## Build and deploy releases
+
+Run the commands from the repository root with a full JDK 17. Android and Desktop take the release version from [AppInfo.kt](composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt).
+
+### Web on Cloudflare Pages
+
+Build the optimized WebAssembly distribution. It includes the PWA, SQLite, and offline OCR assets.
+
+```sh
+./gradlew :composeApp:wasmJsBrowserDistribution
+```
+
+With Node.js and npm installed, use Wrangler's device login and approve the request in your browser. Then upload the production distribution to the existing `budget-buddy` Pages project on its production branch, `main`. [Cloudflare OAuth device login](https://developers.cloudflare.com/changelog/post/2026-08-04-wrangler-login-device-flow/) · [Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+
+```sh
+npx wrangler@4.172.1 login --device --scopes account:read user:read pages:write
+npx wrangler@4.172.1 pages deploy composeApp/build/dist/wasmJs/productionExecutable \
+  --project-name budget-buddy --branch main
+curl -fsS https://budget-buddy-46t.pages.dev/manifest.json
+```
+
+Check the manifest's `version` field after deployment. Keep the [production URL](https://budget-buddy-46t.pages.dev/) for updates so returning users retain access to their browser-local ledger.
+
+If you're deploying to a different Cloudflare account for the first time, create a Direct Upload project with `npx wrangler@4.172.1 pages project create <project-name> --production-branch main`. Use that project name in the deploy command.
+
+### Windows desktop
+
+Run the build on Windows using the JDK for the desired CPU architecture. Install WiX Toolset 3.x and put its `bin` directory on `PATH` to build the installer. The portable app only needs the JDK at build time. Both outputs include a Java runtime. [Compose native distributions](https://kotlinlang.org/docs/multiplatform/compose-native-distribution.html)
+
+```powershell
+.\gradlew.bat :composeApp:createDistributable
+.\gradlew.bat :composeApp:packageExe
+```
+
+- To run the portable app, open `composeApp/build/compose/binaries/main/app/BudgetBuddy/BudgetBuddy.exe`. Distribute the entire `BudgetBuddy` folder so the launcher can find its runtime and libraries.
+- To distribute an installer, use the `.exe` in `composeApp/build/compose/binaries/main/exe/`. Use `:composeApp:packageMsi` for an MSI installer.
+
+### Linux desktop
+
+Build on Linux using the JDK for the desired CPU architecture.
+
+```sh
+./gradlew :composeApp:createDistributable
+./composeApp/build/compose/binaries/main/app/BudgetBuddy/bin/BudgetBuddy
+tar -czf BudgetBuddy-linux.tar.gz -C composeApp/build/compose/binaries/main/app BudgetBuddy
+```
+
+Extract the archive and run `BudgetBuddy/bin/BudgetBuddy`. The archive includes Java. Receipt OCR needs your distribution's Tesseract and Leptonica native libraries. For an installer, use `:composeApp:packageDeb` with the Debian packaging tools or `:composeApp:packageRpm` with `rpmbuild`. The installers go under `composeApp/build/compose/binaries/main/deb/` and `rpm/`, respectively. [Compose native distributions](https://kotlinlang.org/docs/multiplatform/compose-native-distribution.html)
+
+### Android release APK
+
+Install Android SDK Platform 36 and Build Tools 36.0.0. Build the unsigned release APK with Gradle.
+
+```sh
+./gradlew :composeApp:assembleRelease
+```
+
+The APK is at `composeApp/build/outputs/apk/release/composeApp-release-unsigned.apk`. To make an installable release, sign it with your release keystore. Use the same signing key as a previously distributed APK if users should be able to upgrade in place. For a first release, create a keystore with Android Studio's **Generate Signed App Bundle or APK** wizard and back it up outside the repository. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+On Linux or macOS, set `ANDROID_HOME` to your SDK directory and run the following. Replace the keystore path and alias with yours. `apksigner` prompts for the passwords.
+
+```sh
+build_tools="$ANDROID_HOME/build-tools/36.0.0"
+apk_dir="composeApp/build/outputs/apk/release"
+"$build_tools/zipalign" -P 16 -f 4 \
+  "$apk_dir/composeApp-release-unsigned.apk" "$apk_dir/BudgetBuddy-aligned.apk"
+"$build_tools/apksigner" sign --ks "$HOME/budgetbuddy-release.jks" --ks-key-alias budgetbuddy \
+  --out "$apk_dir/BudgetBuddy-release.apk" "$apk_dir/BudgetBuddy-aligned.apk"
+"$build_tools/apksigner" verify --verbose "$apk_dir/BudgetBuddy-release.apk"
+"$ANDROID_HOME/platform-tools/adb" install -r "$apk_dir/BudgetBuddy-release.apk"
+```
 
 ## Back up and restore
 

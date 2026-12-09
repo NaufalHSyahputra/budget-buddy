@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     alias(libs.plugins.android.application)
@@ -152,8 +153,17 @@ compose.desktop {
     application {
         mainClass = "app.financialgps.DesktopAppKt"
         nativeDistributions {
+            targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "BudgetBuddy"
             packageVersion = appVersionName
+
+            windows {
+                iconFile.set(project.file("src/wasmJsMain/resources/favicon.ico"))
+            }
+
+            linux {
+                iconFile.set(project.file("src/jvmMain/resources/budgetbuddy-icon-512x512.png"))
+            }
         }
     }
 }
