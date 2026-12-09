@@ -199,8 +199,14 @@ private fun HomeHero(
                 SingleLineText(if (mood == MascotMood.CAREFUL_SAVING) "Keep an eye on spending" else "Until payday",
                     style = typography.labelSm, color = colors.onSurfaceVariant)
             }
-            AnimatedRupiahText(dashboard.safeToSpendToday, masked, Modifier.weight(0.72f),
-                typography.labelLg, colors.onSuccessContainer, textAlign = TextAlign.End)
+            val allowance = dashboard.safeToSpendToday
+            if (allowance == null) {
+                SingleLineText("Set a category budget", Modifier.weight(0.72f),
+                    style = typography.labelSm, color = colors.onSurfaceVariant)
+            } else {
+                AnimatedRupiahText(allowance, masked, Modifier.weight(0.72f),
+                    typography.labelLg, colors.onSuccessContainer, textAlign = TextAlign.End)
+            }
         }
         if (dashboard.committedBills > 0) {
             val amount = if (masked) "Rp •••••••" else dashboard.committedBills.formatIdr()

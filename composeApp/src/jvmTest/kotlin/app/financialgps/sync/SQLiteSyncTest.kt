@@ -148,7 +148,7 @@ class SQLiteSyncTest {
             assertNotNull(upgraded.syncChanges("").singleOrNull { it.table.local == "accounts" })
             assertEquals(1, upgraded.syncChanges("").count { it.table.local == "transactions" })
             FinanceSchema.open(path).use { db ->
-                assertEquals(12L, db.longValue("PRAGMA user_version"))
+                assertEquals(13L, db.longValue("PRAGMA user_version"))
                 FinanceSchema.validateBackup(db)
             }
         } finally {
@@ -224,6 +224,85 @@ class SQLiteSyncTest {
             }
         } finally {
             folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun v190BudgetAndInstallmentRoundTripWithAndWithoutEncryption() = runBlocking {
+        for (encrypted in listOf(false, true)) {
+            val folder = Files.createTempDirectory("budgetbuddy-v190-sync").toFile()
+            try {
+                val clock = TestClock(1_800_000_000_000)
+                val left = FinanceStore(folder.resolve("left.db").path, clock)
+                val right = FinanceStore(folder.resolve("right.db").path, clock)
+                right.saveAddedBudget(AddedBudgetDraft("Right device only", 100_000L))
+                val remote = MockHrana()
+                val a = engine(left, remote, clock)
+                val b = engine(right, remote, clock)
+                val cfg = SyncSettingsInput("libsql://example.turso.io", "demo-token", encrypted, "sync test passphrase")
+                val cash = left.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 20_000_000))
+                val card = left.createAccount(OpeningWallet(AccountDetails("Card", AccountGroup.CREDIT_CARD, creditLimit = 20_000_000)))
+                val category = left.listCategories(CategoryType.EXPENSE).first { !it.isSystem }.id
+                val due = LocalDate(2027, 3, 1)
+                val event = left.saveAddedBudget(AddedBudgetDraft("Local trip", 15_000_000, end = due))
+                val ruleId = left.categorization.saveRule(CategoryRuleDraft("laptop", category,
+                    conditions = RuleConditionGroup(MatchMode.ALL, listOf(RuleCondition.TextCondition(TextTarget.NOTE, TextOperator.CONTAINS, "laptop"))),
+                    actions = listOf(RuleAction.AssignToBudget(event))))
+                val id = left.installments.create(
+                    TransactionDetails(TransactionType.EXPENSE, 12_000_000, card, categoryId = category,
+                        note = "Laptop purchase", transactionAt = clock.now()),
+                    InstallmentDraft(12, 1_025_000, due), TimeZone.UTC,
+                )
+                assertTrue(a.connect(cfg))
+                assertSynced(a)
+                assertTrue(b.connect(cfg))
+                assertSynced(b)
+                assertSynced(a)
+
+                val wireBudget = remote.all("budgets").single { it.text("budget_mode") == "ADDED_ONLY" &&
+                    it.text("id") == left.syncChanges("").single { record ->
+                        record.table.local == "budgets" && record.fields["title"] == SqlValue.Text("Local trip")
+                    }.id }
+                assertEquals(encrypted, wireBudget.text("title")?.startsWith(SyncFieldCipher.prefix))
+                if (!encrypted) assertEquals("Local trip", wireBudget.text("title"))
+
+                val copiedEvent = right.snapshot().addedBudgets.single { it.draft.title == "Local trip" }
+                assertNotEquals(event, copiedEvent.id)
+                assertEquals(due, copiedEvent.draft.end)
+                val copiedRule = right.snapshot().categorization.userRules.single { it.id == ruleId }
+                assertEquals(listOf(RuleAction.AssignToBudget(copiedEvent.id)), copiedRule.draft.actions)
+                val copiedPlan = right.snapshot().recurringSeries.single()
+                val origin = right.listTransactions().single { it.id == copiedPlan.installment?.originTransactionId }
+                assertEquals(copiedEvent.id, origin.details.addedBudgetId)
+                assertEquals(-12_000_000L, checkNotNull(balances(right)["Card"]))
+
+                // Both offline devices record the same first payment. Its stable identity merges the two rows.
+                left.installments.pay(id, cash, early = false, zone = TimeZone.UTC)
+                val rightCash = right.listAccounts().single { it.details.name == "Cash" }.id
+                clock.value += 100
+                right.installments.pay(id, rightCash, early = false, zone = TimeZone.UTC)
+                assertSynced(a)
+                assertSynced(b)
+                assertSynced(a)
+                assertEquals(mapOf("Cash" to 18_975_000L, "Card" to -11_000_000L), balances(right))
+                assertEquals(balances(right), balances(left))
+                assertEquals(1, right.snapshot().recurringSeries.single().installment?.paid)
+                assertEquals(1, remote.all("transactions").count { it.text("recurring_id") == id && it.text("type") == "TRANSFER" })
+
+                // One device reaches payment three while the other pays the rest from payment two.
+                left.installments.pay(id, cash, early = false, zone = TimeZone.UTC)
+                left.installments.pay(id, cash, early = false, zone = TimeZone.UTC)
+                clock.value += 100
+                right.installments.pay(id, rightCash, early = true, zone = TimeZone.UTC)
+                repeat(3) { assertSynced(a); assertSynced(b) }
+                assertEquals(mapOf("Cash" to 7_975_000L, "Card" to 0L), balances(right))
+                assertEquals(balances(right), balances(left))
+                assertEquals(RecurringStatus.COMPLETED, left.snapshot().recurringSeries.single().status)
+                assertEquals(12, right.snapshot().recurringSeries.single().installment?.paid)
+                FinanceSchema.open(right.path.toString()).use(FinanceSchema::validateBackup)
+            } finally {
+                folder.deleteRecursively()
+            }
         }
     }
 

@@ -2,7 +2,6 @@ package app.financialgps.ui.home
 
 import app.financialgps.domain.AccountCashflowEngine
 import app.financialgps.domain.AccountGroup
-import app.financialgps.domain.AssetAccounting
 import app.financialgps.domain.AssetType
 import app.financialgps.domain.BudgetLifecycle
 import app.financialgps.domain.Cashflow
@@ -12,7 +11,6 @@ import app.financialgps.domain.DashboardMetrics
 import app.financialgps.domain.DashboardWidgetConfig
 import app.financialgps.domain.DateRange
 import app.financialgps.domain.DebtDirection
-import app.financialgps.domain.DebtEntryRole
 import app.financialgps.domain.ReportsAnalyticsEngine
 import app.financialgps.domain.TransactionType
 import app.financialgps.domain.UpcomingKind
@@ -29,12 +27,12 @@ internal class HomeDashboardData(data: FinanceScreenData) {
     val wallets = DashboardMetrics.liquidWallets(snapshot.accounts)
     val balance = AccountCashflowEngine.totalLiquidBalance(wallets)
     val credit = DashboardMetrics.credit(snapshot.accounts, balance)
-    val upcoming = DashboardMetrics.upcoming(credit.accounts, snapshot.ledger, snapshot.debts, snapshot.assetBook, data.today, data.zone, data.openRecurring)
+    val upcoming = DashboardMetrics.upcoming(credit.accounts.map { data.regularCreditAccounts.getValue(it.id) }, data.regularCreditLedger, snapshot.debts, snapshot.assetBook, data.today, data.zone, data.openRecurring)
     val committedBills = data.openRecurring.asSequence().filter { (series, item) ->
         series.type == TransactionType.EXPENSE && item.date >= data.cycle.start && item.date <= data.cycle.endInclusive
     }.fold(0L) { total, item -> total + item.occurrence.expected.coerceAtMost(Long.MAX_VALUE - total) }
     val workspaceUpcoming by lazy {
-        DashboardMetrics.upcoming(credit.accounts, snapshot.ledger, snapshot.debts, snapshot.assetBook,
+        DashboardMetrics.upcoming(credit.accounts.map { data.regularCreditAccounts.getValue(it.id) }, data.regularCreditLedger, snapshot.debts, snapshot.assetBook,
             data.today, data.zone, data.openRecurring, includeAllRecurring = true)
     }
     val creditDue = upcoming.filter { it.kind == UpcomingKind.CREDIT }.groupBy { it.walletId }
@@ -63,29 +61,15 @@ internal class HomeDashboardData(data: FinanceScreenData) {
     val savingsRate = DashboardMetrics.savingsRate(data.cashflow)
 
     private val daysLeft = DateRange(data.today, data.cycle.endInclusive).dayCount
-    private val spendableWalletIds = wallets.mapTo(mutableSetOf()) { it.id }
-    private val budgetLimit = activeBudgets.takeIf { it.isNotEmpty() }?.fold(0L) { sum, budget ->
-        addIdr(sum, budget.progress.effectiveLimit)
-    }
     private val elapsed = DateRange(data.cycle.start, data.today).inTimeZone(data.zone)
     private val expenses = snapshot.ledger.filter {
         it.details.transactionAt in elapsed &&
             ReportsAnalyticsEngine.includesBudgetExpense(it, data.categories[it.details.categoryId])
     }
-    private val allocated = if (budgetLimit == null) 0L else snapshot.assetBook.events.filter { it.at in elapsed }
-        .fold(0L) { sum, event -> addIdr(sum, event.walletDelta) }
-    private val spent = expenses.fold(0L) { sum, entry -> addIdr(sum, entry.details.amount) }
-
-    private fun allowance(cash: Long, spending: Long): Long {
-        val available = cash.coerceAtLeast(0L) / daysLeft
-        return budgetLimit?.let { minOf(available, AssetAccounting.dailyAllowance(it, spending, allocated, daysLeft)) }
-            ?: available
-    }
-
-    val safeToSpendToday = allowance(balance, spent)
+    val safeToSpendToday = data.safeToSpend?.amountPerDay
     val executive by lazy {
         val excluded = snapshot.accounts.filter { !it.isArchived && it.details.isExcluded && it.details.group != AccountGroup.CREDIT_CARD }
-        val remainingBudget = budgetLimit?.let { addIdr(it - spent, allocated) }
+        val remainingBudget = data.safeToSpend?.remainingBudget
         val flow = data.cashflow
         ExecutiveKpis(
             safeToSpend = safeToSpendToday,
@@ -104,16 +88,11 @@ internal class HomeDashboardData(data: FinanceScreenData) {
     val mascotMood by lazy {
         val today = expenses.filter { it.details.transactionAt.toLocalDateTime(data.zone).date == data.today }
         val todaySpending = today.fold(0L) { sum, entry -> addIdr(sum, entry.details.amount) }
-        val walletSpent = today.filter {
-            it.details.accountId in spendableWalletIds && !it.nonCashAssetProfit &&
-                it.debtRole != DebtEntryRole.WRITE_OFF_EXPENSE
-        }
-            .fold(0L) { sum, entry -> addIdr(sum, entry.details.amount) }
-        val beforeSpending = balance + walletSpent.coerceAtMost(Long.MAX_VALUE - balance.coerceAtLeast(0L))
-        val initial = allowance(beforeSpending, spent - todaySpending)
+        val current = safeToSpendToday ?: (balance.coerceAtLeast(0L) / daysLeft)
+        val initial = current + (todaySpending / daysLeft).coerceAtMost(Long.MAX_VALUE - current)
         val onTrack = activeBudgets.none { it.progress.spentAmount > it.progress.effectiveLimit } &&
             (data.cashflow.income == 0L || data.cashflow.income >= data.cashflow.expense)
-        MascotMoodResolver.resolve(todaySpending, safeToSpendToday, initial, onTrack)
+        MascotMoodResolver.resolve(todaySpending, current, initial, onTrack)
     }
 
     fun visible(config: DashboardWidgetConfig) = DashboardMetrics.visible(
@@ -123,7 +102,7 @@ internal class HomeDashboardData(data: FinanceScreenData) {
 
 
 internal data class ExecutiveKpis(
-    val safeToSpend: Long,
+    val safeToSpend: Long?,
     val remainingBudget: Long?,
     val daysLeft: Int,
     val cycleProgress: Float,

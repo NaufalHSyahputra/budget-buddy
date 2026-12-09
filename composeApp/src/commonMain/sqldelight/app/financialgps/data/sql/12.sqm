@@ -1,0 +1,19 @@
+ALTER TABLE budgets ADD COLUMN budget_mode TEXT NOT NULL DEFAULT 'CATEGORY_AUTO' CHECK (budget_mode IN ('CATEGORY_AUTO', 'ADDED_ONLY'));
+ALTER TABLE budgets ADD COLUMN title TEXT;
+ALTER TABLE budgets ADD COLUMN start_epoch INTEGER;
+ALTER TABLE budgets ADD COLUMN end_epoch INTEGER;
+ALTER TABLE budgets ADD COLUMN exclude_from_category_budgets INTEGER NOT NULL DEFAULT 1 CHECK (exclude_from_category_budgets IN (0, 1));
+ALTER TABLE budgets ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1));
+ALTER TABLE transactions ADD COLUMN added_budget_id TEXT;
+ALTER TABLE transactions ADD COLUMN recurring_id TEXT;
+ALTER TABLE transactions ADD COLUMN installment_payment_number INTEGER CHECK (installment_payment_number IS NULL OR installment_payment_number BETWEEN 1 AND 60);
+ALTER TABLE transactions ADD COLUMN installment_payment_end INTEGER CHECK (installment_payment_end IS NULL OR installment_payment_end BETWEEN installment_payment_number AND 60);
+ALTER TABLE transactions ADD COLUMN installment_due_epoch INTEGER;
+ALTER TABLE recurring_series ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'REGULAR' CHECK (schedule_type IN ('REGULAR', 'INSTALLMENT'));
+ALTER TABLE recurring_series ADD COLUMN principal_amount_idr INTEGER CHECK (principal_amount_idr IS NULL OR principal_amount_idr > 0);
+ALTER TABLE recurring_series ADD COLUMN total_installments INTEGER CHECK (total_installments IS NULL OR total_installments BETWEEN 2 AND 60);
+ALTER TABLE recurring_series ADD COLUMN paid_installments INTEGER NOT NULL DEFAULT 0 CHECK (paid_installments BETWEEN 0 AND 60);
+ALTER TABLE recurring_series ADD COLUMN origin_transaction_id TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_transactions_added_budget_id ON transactions(added_budget_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_recurring_id ON transactions(recurring_id);

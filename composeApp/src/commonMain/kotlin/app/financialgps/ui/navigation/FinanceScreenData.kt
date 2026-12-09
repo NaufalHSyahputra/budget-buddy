@@ -16,6 +16,12 @@ import app.financialgps.domain.PaydayCycleEngine
 import app.financialgps.domain.RecurringItem
 import app.financialgps.domain.RecurringStatus
 import app.financialgps.domain.addIdr
+import app.financialgps.domain.AddedBudgetProgress
+import app.financialgps.domain.SafeToSpendCalculator
+import app.financialgps.domain.projectedInstallment
+import app.financialgps.domain.regularCreditLedger
+import app.financialgps.domain.regularCreditBalance
+import app.financialgps.domain.plusDays
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 
@@ -32,7 +38,9 @@ internal class FinanceScreenData(
     val cycle = PaydayCycleEngine.cycleFor(today, settings.paydayRule)
     val liquidBalance = AccountCashflowEngine.totalLiquidBalance(snapshot.accounts)
     val cashflow = AccountCashflowEngine.cycleCashflow(cycle, zone, snapshot.ledger, snapshot.categories)
-    val bills = ReminderEngine.bills(snapshot.accounts, snapshot.ledger, today, zone)
+    val regularCreditLedger = snapshot.ledger.regularCreditLedger(snapshot.recurringSeries)
+    val regularCreditAccounts = snapshot.accounts.associate { it.id to it.regularCreditBalance(snapshot.recurringSeries) }
+    val bills = ReminderEngine.bills(regularCreditAccounts.values.toList(), regularCreditLedger, today, zone)
     val due = bills.filter { it.inReminderWindow }.map { bill ->
         CreditCardDueAlert(bill.account.id, bill.account.details.name, today, bill.due, bill.amount, bill.days)
     }
@@ -43,12 +51,19 @@ internal class FinanceScreenData(
         }
     }.sortedWith { a, b -> compareUsage(b.progress, a.progress) }
 
+    val addedBudgets by lazy { snapshot.addedBudgets.map { AddedBudgetProgress(it, it.entries(snapshot.ledger, zone)) } }
+
+    val safeToSpend by lazy {
+        SafeToSpendCalculator.calculate(today, cycle.endInclusive.plusDays(1), budgets.map { it.progress },
+            snapshot.recurringSeries.filter { it.walletId in activeAccountIds })
+    }
+
     val openRecurring by lazy {
         val active = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE && it.walletId in activeAccountIds &&
             (it.destinationId == null || it.destinationId in activeAccountIds) }.associateBy { it.id }
         snapshot.recurringOccurrences.filter { it.status.isOpen }.mapNotNull { occurrence ->
             active[occurrence.seriesId]?.let { RecurringItem(it, occurrence) }
-        }
+        } + active.values.mapNotNull { series -> series.projectedInstallment(today)?.let { RecurringItem(series, it) } }
     }
 
     val dashboard by lazy { app.financialgps.ui.home.HomeDashboardData(this) }

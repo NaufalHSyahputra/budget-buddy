@@ -12,6 +12,8 @@ import app.financialgps.data.sql.Transactions
 import app.financialgps.data.sql.FinanceDatabase
 import app.financialgps.data.sql.FinanceQueries
 import app.financialgps.data.sql.Transaction_templates
+import app.financialgps.domain.AddedBudgetDraft
+import app.financialgps.domain.regularCreditBalance
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountDetails
 import app.financialgps.domain.AccountGroup
@@ -89,6 +91,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     internal val accountDeletion = DeleteAccountUseCase(this)
     internal val featureFlags = StoreFeatureFlagManager(this)
     internal val recurring = RecurringRepository(this, clock)
+    internal val installments = InstallmentRepository(this, clock)
     internal val assetRepository = AssetRepository(this, clock)
     internal val dashboardWidgets = DashboardWidgetManager(SQLiteDashboardWidgetRepository(this))
 
@@ -108,6 +111,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
             recurringSeries().executeAsList().map { it.asRecurring() },
             recurringOccurrences().executeAsList().map { it.asOccurrence() },
             transactionIdentities().executeAsList().associate { it.transaction_id to it.uuid },
+            activeAddedBudgets(),
         )
     }
 
@@ -314,12 +318,14 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
 
     internal fun recordBillPayment(sourceId: Long, creditId: Long, amount: Long, zone: TimeZone): Long = write {
         val now = clock.now()
-        val transfer = billPayment(requireAccount(sourceId), requireAccount(creditId), amount, now)
+        val regularBalance = requireActiveAccount(creditId).regularCreditBalance(recurringSeries().executeAsList().map { it.asRecurring() })
+        val transfer = billPayment(requireActiveAccount(sourceId), regularBalance, amount, now)
         recordLedgerTransaction(categorization.applyToNewTransaction(this, transfer, zone, true), now, zone).single()
     }
 
-    private fun FinanceQueries.recordLedgerTransaction(details: TransactionDetails, now: Instant, zone: TimeZone): List<Long> {
+    internal fun FinanceQueries.recordLedgerTransaction(details: TransactionDetails, now: Instant, zone: TimeZone): List<Long> {
         validateCategoryFor(details.type, details.categoryId)
+        checkedAddedBudget(details, zone)
         val fee = feeExpense(details)
         applyLedgerChanges(emptyList(), listOfNotNull(LedgerEntry(0, details), fee?.let { LedgerEntry(0, it) }))
         val id = insertLedger(details, now, applyBalance = false)
@@ -328,18 +334,27 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         return listOfNotNull(id, fee?.let { insertLedger(it, now, parent = id, applyBalance = false) })
     }
 
-    fun editTransaction(id: Long, details: TransactionDetails, preserveLegacyMetadata: Boolean = false) = write {
+    fun editTransaction(
+        id: Long, details: TransactionDetails, preserveLegacyMetadata: Boolean = false, changeAddedBudget: Boolean = false,
+        zone: TimeZone = TimeZone.currentSystemDefault(),
+    ) = write {
         require(assetLink(id).executeAsOneOrNull() == null) { "This entry belongs to a holding" }
         val previous = requireLedger(id)
+        requireInstallmentUnlinked(previous)
         if (details.accountId != previous.details.accountId) requireActiveAccount(details.accountId)
         details.toAccountId?.takeIf { it != previous.details.toAccountId }?.let { requireActiveAccount(it) }
         val confirmed = details.copy(
             rawMerchant = previous.details.rawMerchant ?: details.rawMerchant,
             excludeFromBudget = previous.details.excludeFromBudget,
+            recurringId = previous.details.recurringId,
+            addedBudgetId = if (details.type != TransactionType.EXPENSE) null
+                else if (changeAddedBudget) details.addedBudgetId else previous.details.addedBudgetId,
             title = details.title ?: previous.details.title.takeIf { preserveLegacyMetadata },
             spendingTag = if (preserveLegacyMetadata && details.type == TransactionType.EXPENSE)
                 previous.details.spendingTag else details.spendingTag,
         )
+        if (confirmed.addedBudgetId != previous.details.addedBudgetId ||
+            (confirmed.addedBudgetId != null && confirmed.transactionAt != previous.details.transactionAt)) checkedAddedBudget(confirmed, zone)
         require(previous.parentTransactionId == null && previous.debtRole == null) { "Edit the parent record instead" }
         val split = debtsFromTransaction(id.toString()).executeAsList()
         if (split.isNotEmpty()) {
@@ -386,6 +401,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     fun deleteTransaction(id: Long, deleteLinkedDebt: Boolean? = null) = write {
         require(assetLink(id).executeAsOneOrNull() == null) { "This entry belongs to a holding" }
         val previous = requireLedger(id)
+        requireInstallmentUnlinked(previous)
         require(previous.parentTransactionId == null && previous.debtRole == null) { "Delete the parent record instead" }
         val linked = debtsFromTransaction(id.toString()).executeAsList()
         require(linked.isEmpty() || deleteLinkedDebt != null) { "Specify whether to keep the linked receivable" }
@@ -403,6 +419,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         val rows = identities.map { uuid ->
             val id = checkNotNull(transactionIdForUuid(uuid).executeAsOneOrNull()) { "A selected transaction changed" }
             requireLedger(id).also { entry ->
+                requireInstallmentUnlinked(entry)
                 require(isOrdinaryLedgerEntry(entry, entry.details.categoryId?.let { requireCategory(it) }) &&
                     assetLink(id).executeAsOneOrNull() == null && debtsFromTransaction(id.toString()).executeAsList().isEmpty()
                 ) { "Edit linked transactions individually" }
@@ -446,6 +463,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         rememberRecipient(receiptRecipientKey, confirmed)
         require(confirmed.type == TransactionType.EXPENSE)
         validateCategoryFor(confirmed.type, confirmed.categoryId)
+        checkedAddedBudget(confirmed, zone)
         val personal = DebtAccounting.personalExpense(confirmed.amount, lent)
         val now = clock.now()
         val expenseId = if (personal == 0L) null else insertLedger(confirmed.copy(amount = personal), now)
@@ -525,6 +543,27 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         insertCategory(null, name, type.name, color, icon, 0,
             nextOrder(categories.map(Categories::sort_order)))
         return newId()
+    }
+
+    internal fun saveAddedBudget(draft: AddedBudgetDraft, id: String? = null): String =
+        write { saveAddedBudget(draft, id, clock.now()) }
+
+    internal fun assignAddedBudget(ids: Set<Long>, budgetId: String?, zone: TimeZone) = write {
+        val at = clock.now().toEpochMilliseconds()
+        for (id in ids) {
+            val row = requireLedger(id)
+            require(row.details.type == TransactionType.EXPENSE && row.parentTransactionId == null &&
+                row.details.recurringId == null && !row.countsAsDebtMovement &&
+                !requireCategory(requireNotNull(row.details.categoryId)).isSystem) { "Choose ordinary expenses" }
+            checkedAddedBudget(row.details.copy(addedBudgetId = budgetId), zone)
+            linkAddedBudget(budgetId, at, id)
+        }
+    }
+
+    private fun FinanceQueries.requireInstallmentUnlinked(entry: LedgerEntry) {
+        require(entry.details.recurringId == null && installmentOrigin(entry.id.toString()).executeAsOneOrNull() == null) {
+            "Manage this transaction from its installment plan"
+        }
     }
 
     fun listBudgets(): List<StoredBudget> = read { budgets().executeAsList().map(::loadBudget) }
@@ -681,6 +720,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
                 val now = clock.now()
                 LocalSyncLedger.merge(connection, records, now.toEpochMilliseconds())
                 accountDeletion.repairSyncedHistory(this, now)
+                installments.reconcile(this, now)
                 repairSyncedTransferFees(now)
                 reconcileWalletBalances()
                 walletCount().executeAsOne()
@@ -747,7 +787,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         insertTransaction(
             details.type.name, details.amount, details.accountId, details.toAccountId, details.categoryId,
             details.note, details.transactionAt.toEpochMilliseconds(), now.toEpochMilliseconds(), now.toEpochMilliseconds(),
-            details.adminFee, parent?.toString(), debtId, role?.name, details.rawMerchant, details.spendingTag?.key, details.title, details.excludeFromBudget.toSqlFlag(),
+            details.adminFee, parent?.toString(), debtId, role?.name, details.rawMerchant, details.spendingTag?.key, details.title, details.excludeFromBudget.toSqlFlag(), details.addedBudgetId, details.recurringId,
         )
         return newId()
     }
@@ -755,7 +795,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     internal fun FinanceQueries.updateLedger(id: Long, details: TransactionDetails, now: Instant) {
         updateTransaction(details.type.name, details.amount, details.accountId, details.toAccountId, details.categoryId,
             details.note, details.transactionAt.toEpochMilliseconds(), now.toEpochMilliseconds(), details.adminFee, details.rawMerchant,
-            details.spendingTag?.key, details.title, details.excludeFromBudget.toSqlFlag(), id)
+            details.spendingTag?.key, details.title, details.excludeFromBudget.toSqlFlag(), details.addedBudgetId, details.recurringId, id)
     }
 
     internal fun FinanceQueries.applyLedgerChanges(removed: List<LedgerEntry>, added: List<LedgerEntry>) {

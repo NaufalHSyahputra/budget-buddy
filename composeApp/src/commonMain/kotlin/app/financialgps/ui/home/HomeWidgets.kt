@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.financialgps.domain.addIdr
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountCashflowEngine
 import app.financialgps.domain.DashboardDebtPosition
@@ -49,6 +50,7 @@ import app.financialgps.ui.assets.assetIcon
 import app.financialgps.ui.assets.assetPreset
 import app.financialgps.ui.budgets.ProgressBar
 import app.financialgps.ui.budgets.percentLabel
+import app.financialgps.ui.components.FinanceBadge
 import app.financialgps.ui.components.CategoryBubble
 import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.HeaderButton
@@ -344,6 +346,20 @@ internal fun CategoryBudgetsWidget(
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
     WidgetHeader(CATEGORY_BUDGETS, "Edit budgets", actions.budgets)
+    dashboard.safeToSpendToday?.let { daily ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (budgets.isNotEmpty() && !masked) {
+                val limit = budgets.fold(0L) { sum, item -> addIdr(sum, item.progress.effectiveLimit) }
+                val spent = budgets.fold(0L) { sum, item -> addIdr(sum, item.progress.spentAmount) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
+                    SingleLineText("Category budgets", style = typography.labelSm, color = colors.onSurfaceVariant)
+                    ProgressBar(ratio(spent, limit), progressTint(spent, limit))
+                }
+            }
+            FinanceBadge(if (masked) "Rp ••••••• / day" else "${daily.formatIdr()} / day")
+        }
+    }
     if (budgets.isEmpty()) {
         Text("Add a budget to track category spending.", style = LocalAppTypography.current.bodySm,
             color = LocalAppColors.current.onSurfaceVariant)

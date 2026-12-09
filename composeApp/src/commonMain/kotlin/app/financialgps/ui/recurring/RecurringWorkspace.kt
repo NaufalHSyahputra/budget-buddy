@@ -33,7 +33,7 @@ internal enum class RecurringWorkspaceFilter(val label: String) {
     companion object {
         fun forSeries(series: RecurringSeries): RecurringWorkspaceFilter = when (series.status) {
             RecurringStatus.SUGGESTED -> SUGGESTIONS
-            RecurringStatus.PAUSED, RecurringStatus.INACTIVE -> INACTIVE
+            RecurringStatus.PAUSED, RecurringStatus.INACTIVE, RecurringStatus.COMPLETED -> INACTIVE
             RecurringStatus.ACTIVE -> when (series.type) {
                 TransactionType.EXPENSE -> BILLS
                 TransactionType.INCOME -> INCOME
@@ -62,11 +62,13 @@ internal fun ColumnScope.RecurringWorkspace(
     onStatus: (RecurringSeries, RecurringStatus) -> Unit, onDelete: (String) -> Unit,
     onScan: () -> Unit, onClean: () -> Unit, onOpen: (RecurringItem) -> Unit, onUndo: (String) -> Unit,
     onConfirm: (RecurringItem) -> Unit, onSkip: (RecurringItem) -> Unit,
+    controls: @Composable () -> Unit, installmentContent: (@Composable () -> Unit)?, showRegular: Boolean,
+
 ) {
     var requestedId by rememberSaveable(initialId) { mutableStateOf(initialId) }
     var requestedFilter by rememberSaveable { mutableStateOf(RecurringWorkspaceFilter.BILLS) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
-    val plans = data.snapshot.recurringSeries
+    val plans = data.snapshot.recurringSeries.filter { it.installment == null }
     val requested = plans.firstOrNull { it.id == requestedId }
     val filter = requested?.let(RecurringWorkspaceFilter::forSeries) ?: requestedFilter
     LaunchedEffect(filter) { requestedFilter = filter }
@@ -91,6 +93,14 @@ internal fun ColumnScope.RecurringWorkspace(
 
     ScreenHeader("Recurring", onBack)
     if (error != null) SetupError(error)
+    controls()
+    if (!showRegular) {
+        WorkspaceLink("Add Installment Plan", onAdd, "N", Res.drawable.ph_plus, enabled = !busy)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) { installmentContent?.invoke() }
+        return
+    }
+
     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.42f).fillMaxHeight().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,6 +109,7 @@ internal fun ColumnScope.RecurringWorkspace(
                 WorkspaceLink("Scan History", onScan, enabled = !busy)
                 WorkspaceLink("Clean Up Stale", onClean, enabled = !busy)
             }
+            installmentContent?.invoke()
             FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 RecurringWorkspaceFilter.entries.forEach { tab ->
@@ -110,7 +121,7 @@ internal fun ColumnScope.RecurringWorkspace(
                     }
                 }
             }
-            if (plans.isEmpty()) {
+            if (plans.isEmpty() && installmentContent == null) {
                 MascotEmptyState(MascotEmptyContext.RECURRING, onAction = onAdd, enabled = !busy)
             } else if (visible.isEmpty()) {
                 SingleLineText("No ${filter.label.lowercase()} to show", style = type.bodySm, color = colors.onSurfaceVariant)
@@ -250,6 +261,7 @@ private fun SeriesInspectorHeader(
             RecurringStatus.PAUSED, RecurringStatus.INACTIVE ->
                 WorkspaceLink("Resume", { onToggle(RecurringStatus.ACTIVE) }, enabled = !busy)
             RecurringStatus.SUGGESTED -> WorkspaceLink("Dismiss", { onToggle(RecurringStatus.INACTIVE) }, enabled = !busy)
+            RecurringStatus.COMPLETED -> Unit
         }
         WorkspaceLink("Delete", onDelete, enabled = !busy)
     }

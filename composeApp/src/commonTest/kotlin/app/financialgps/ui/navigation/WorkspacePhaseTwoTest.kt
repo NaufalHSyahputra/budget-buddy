@@ -44,7 +44,7 @@ class WorkspacePhaseTwoTest {
         assertEquals(Cashflow(100_000L, 25_000L), kpis.flow)
         assertEquals(0.2f, kpis.spendingShare)
         assertEquals(75_000L, kpis.remainingBudget)
-        assertEquals(3_000L, kpis.safeToSpend)
+        assertEquals(2_600L, kpis.safeToSpend)
         assertEquals(25, kpis.daysLeft)
         assertEquals(6f / 31, kpis.cycleProgress)
         assertEquals(10_000L, kpis.committedBills)
@@ -58,7 +58,7 @@ class WorkspacePhaseTwoTest {
         val kpis = FinanceScreenData(snapshot, AppSettings(), today, zone).dashboard.executive
         assertNull(kpis.spendingShare)
         assertNull(kpis.remainingBudget)
-        assertEquals(2_000L, kpis.safeToSpend)
+        assertNull(kpis.safeToSpend)
     }
 
     @Test

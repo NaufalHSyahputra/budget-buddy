@@ -6,6 +6,11 @@ import app.financialgps.resources.ph_tag
 import app.financialgps.ui.components.CategoryBubble
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import app.financialgps.domain.InstallmentDraft
+import app.financialgps.ui.budgets.AddedBudgetPicker
+import app.financialgps.ui.recurring.InstallmentForm
+import app.financialgps.ui.recurring.InstallmentFormState
+import app.financialgps.ui.recurring.installmentDue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarHost
@@ -121,12 +126,13 @@ internal fun TransactionWizard(
     onBuildRule: (() -> Unit)? = null,
     onEditParent: (Long) -> Unit,
     onViewDebt: (String) -> Unit,
+    onViewInstallment: (String) -> Unit,
     onLoan: (NewLoan) -> Unit,
     onScan: (() -> Unit)?,
     onCapture: (() -> Unit)?,
     onCreateSuggestedCategory: (MissingCategorySuggestion, (Long) -> Unit) -> Unit,
     onCreateRule: (CategoryRuleDraft, () -> Unit) -> Unit,
-    onSave: (TransactionDetails, ExpenseSplit?, Boolean) -> Unit,
+    onSave: (TransactionDetails, ExpenseSplit?, Boolean, InstallmentDraft?) -> Unit,
 ) {
     val typography = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -135,7 +141,10 @@ internal fun TransactionWizard(
     val parentId = request.entry?.parentTransactionId
     val linkedDebtId = request.entry?.debtRecordId
     val hasSplit = data.snapshot.debts.any { it.sourceTransactionId == request.entry?.id && request.entry != null }
-    val readOnly = parentId != null || linkedDebtId != null || data.categories[existing?.categoryId]?.isHidden == true
+    val installmentId = request.entry?.let { entry ->
+        entry.details.recurringId ?: data.snapshot.recurringSeries.firstOrNull { it.installment?.originTransactionId == entry.id }?.id
+    }
+    val readOnly = installmentId != null || parentId != null || linkedDebtId != null || data.categories[existing?.categoryId]?.isHidden == true
     val parsed = request.receipt?.parsed
     val template = request.template
     val initialAmount = existing?.amount ?: template?.amount ?: parsed?.amount ?: request.amount
@@ -149,6 +158,8 @@ internal fun TransactionWizard(
     var removeLinkedDebt by remember(request) { mutableStateOf(false) }
     var split by remember(request) { mutableStateOf(false) }
     var lentDigits by remember(request) { mutableStateOf("") }
+    var addedBudget by remember(request) { mutableStateOf(existing?.addedBudgetId) }
+    val installments = remember(request) { InstallmentFormState() }
     val wallets = data.activeAccounts
     val walletIds = wallets.map { it.id }
     val suppliedSource = existing?.accountId ?: template?.accountId ?: parsed?.accountId ?: request.source
@@ -246,6 +257,11 @@ internal fun TransactionWizard(
     val activeOverride = overrideRule?.takeIf { it.categoryId == selectedCategory &&
         SmartCategorizationEngine.normalizeKeyword(it.keyword) == keyword &&
         noteReady }
+    val eligibleInstallments = !editing && !debtMode && type == TransactionType.EXPENSE && !useSplit &&
+        data.accounts[source]?.details?.group == app.financialgps.domain.AccountGroup.CREDIT_CARD
+    val suggestDue = installmentDue(data.accounts[source], maxOf(data.today, timestamp.date))
+    val installment = if (eligibleInstallments && installments.enabled) installments.draft(amount, suggestDue, timestamp.date, data.accounts[source]) else null
+    val installmentRequired = eligibleInstallments && installments.enabled
     val validRoute = if (transfer) route.isComplete(walletIds) else source in walletIds
     val transferSummary = transfer && stepTwo && !editing && parsed == null && template == null
     val title = when {
@@ -257,6 +273,8 @@ internal fun TransactionWizard(
     fun changeType(value: TransactionType) {
         if (value == type) return
         type = value
+        installments.reset()
+        addedBudget = null
         selectedCategory = null
         overrideRule = null
     }
@@ -288,9 +306,13 @@ internal fun TransactionWizard(
                 note = note.trim().ifEmpty { null }, transactionAt = at, adminFee = checkNotNull(adminFee),
                 rawMerchant = rawMerchant, title = if (parsed != null) receiptTitle.trim().ifEmpty { null } else existing?.title,
                 excludeFromBudget = existing?.excludeFromBudget == true,
+                addedBudgetId = addedBudget.takeIf { type == TransactionType.EXPENSE && data.snapshot.addedBudgets.any {
+                    budget -> budget.id == addedBudget && budget.includes(timestamp.date)
+                } },
             ),
             if (useSplit) ExpenseSplit(person, checkNotNull(lent)) else null,
             selectedCategory == null,
+            installment,
         )
     }
 
@@ -322,6 +344,7 @@ internal fun TransactionWizard(
             FinanceCard(Modifier.fillMaxWidth()) {
                 Text(
                     when {
+                        installmentId != null -> if (existing.recurringId == null) "Installment purchase" else "Installment payment"
                         parentId != null -> "Added automatically from a transfer"
                         linkedDebtId != null -> "Borrow & Lend"
                         else -> data.categories[existing.categoryId]?.name?.categoryDisplayName().orEmpty()
@@ -335,7 +358,11 @@ internal fun TransactionWizard(
                 )
                 SingleLineText(timestamp.transactionDateTimeLabel(data.today), style = typography.bodySm.tabularNumerals(), color = colors.onSurfaceVariant)
             }
-            if (parentId != null) PrimaryButton("Edit Transfer", { onEditParent(parentId) }, Modifier.fillMaxWidth())
+            if (installmentId != null && data.snapshot.recurringSeries.any { it.id == installmentId }) {
+                PrimaryButton("View Installment Plan", { onViewInstallment(installmentId) }, Modifier.fillMaxWidth())
+            } else if (parentId != null && installmentId == null) {
+                PrimaryButton("Edit Transfer", { onEditParent(parentId) }, Modifier.fillMaxWidth())
+            }
             if (linkedDebtId != null) PrimaryButton("View Debt Record", { onViewDebt(linkedDebtId) }, Modifier.fillMaxWidth())
             return@AdaptiveSheetOrDialog
         }
@@ -537,6 +564,11 @@ internal fun TransactionWizard(
                                     }
                                 }
 
+                                if (stepTwo && !debtMode && type == TransactionType.EXPENSE) {
+                                    AddedBudgetPicker(data, timestamp.toInstant(data.zone), addedBudget, !saving) { addedBudget = it }
+                                    if (eligibleInstallments) InstallmentForm(installments, amount, suggestDue, data.today, saving)
+                                }
+
                                 if (transfer && !stepTwo) {
                                     FormDivider()
                                     SelectionRow("Transfer Fee", adminFee?.formatIdr() ?: "Check amount", !saving, isAmount = adminFee != null) {
@@ -594,7 +626,7 @@ internal fun TransactionWizard(
                                         if (recordReceiptFee) AdminFeeFields(fee, { fee = it }, amount,
                                             data.accounts[route.from]?.details?.name, !saving)
                                     }
-                                    if (!debtMode && !editing && type == TransactionType.EXPENSE) {
+                                    if (!debtMode && !editing && type == TransactionType.EXPENSE && !installmentRequired) {
                                         FormDivider()
                                         Row(
                                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(AppShapes.md)
@@ -663,7 +695,7 @@ internal fun TransactionWizard(
                             (adminFee != null && when {
                                 debtMode -> person.isNotBlank()
                                 transfer -> true
-                                else -> categories.any { it.id == category } &&
+                                else -> categories.any { it.id == category } && (!installmentRequired || installment != null) &&
                                     (!useSplit || (person.isNotBlank() && lent != null && lent in 1..amount))
                             })),
                     )

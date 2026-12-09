@@ -52,7 +52,7 @@ internal object FinanceSchema {
                             seedExpenseIfMissing(database.financeQueries, "Admin & Bank Fees", "sapphire")
                             seedExpenseIfMissing(database.financeQueries, "Others", "indigo")
                         }
-                        if (version < 11L) {
+                        if (version < 13L) {
                             for (name in listOf("budget_category_insert", "budget_category_update", "protect_category_type")) {
                                 connection.execSQL("DROP TRIGGER IF EXISTS $name")
                                 triggers.single { it.startsWith("CREATE TRIGGER $name\n") }.let(connection::execSQL)
@@ -122,6 +122,8 @@ internal object FinanceSchema {
         require(connection.longValue(invalidReferences) == 0L) { "Backup contains inconsistent categories or budgets" }
         val queries = FinanceDatabase(BundledSqlDelightDriver(connection)).financeQueries
         queries.budgets().executeAsList().forEach { queries.loadBudget(it) }
+        queries.activeAddedBudgets()
+        queries.recurringSeries().executeAsList().forEach { it.asRecurring() }
         queries.readAssetBook()
     }
 
@@ -227,33 +229,29 @@ internal object FinanceSchema {
             SELECT RAISE(ABORT, 'Category type is protected or in use');
         END;
         """.trimIndent(),
+    ) + listOf("INSERT", "UPDATE").map { operation ->
+        val other = if (operation == "UPDATE") "AND id != OLD.id" else ""
         """
-        CREATE TRIGGER budget_category_insert
-        BEFORE INSERT ON budgets
-        WHEN NEW.deleted_at_epoch IS NULL AND (NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id AND type = 'EXPENSE')
-            OR EXISTS (
-                SELECT 1 FROM budgets WHERE deleted_at_epoch IS NULL AND category_id = NEW.category_id
-                AND (end_date IS NULL OR end_date >= NEW.start_date)
-                AND (NEW.end_date IS NULL OR start_date <= NEW.end_date)
+        CREATE TRIGGER budget_category_${operation.lowercase()}
+        BEFORE $operation ON budgets
+        WHEN NEW.deleted_at_epoch IS NULL AND (
+            (NEW.budget_mode = 'ADDED_ONLY' AND (
+                NEW.category_id != $INITIAL_BALANCE_CATEGORY OR length(trim(coalesce(NEW.title, ''))) = 0
+                OR NEW.start_epoch > NEW.end_epoch
             ))
-        BEGIN
-            SELECT RAISE(ABORT, 'Budgets require an expense category and disjoint active dates');
-        END;
-        """.trimIndent(),
-        """
-        CREATE TRIGGER budget_category_update
-        BEFORE UPDATE OF category_id, start_date, end_date ON budgets
-        WHEN NEW.deleted_at_epoch IS NULL AND (NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id AND type = 'EXPENSE')
-            OR EXISTS (
-                SELECT 1 FROM budgets WHERE deleted_at_epoch IS NULL AND category_id = NEW.category_id AND id != OLD.id
-                AND (end_date IS NULL OR end_date >= NEW.start_date)
-                AND (NEW.end_date IS NULL OR start_date <= NEW.end_date)
+            OR (NEW.budget_mode = 'CATEGORY_AUTO' AND NEW.is_archived = 0 AND (
+                NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id AND type = 'EXPENSE')
+                OR EXISTS (SELECT 1 FROM budgets WHERE budget_mode = 'CATEGORY_AUTO' AND is_archived = 0
+                    AND deleted_at_epoch IS NULL AND category_id = NEW.category_id $other
+                    AND (end_date IS NULL OR end_date >= NEW.start_date)
+                    AND (NEW.end_date IS NULL OR start_date <= NEW.end_date))
             ))
+        )
         BEGIN
-            SELECT RAISE(ABORT, 'Budgets require an expense category and disjoint active dates');
-        END;
-        """.trimIndent(),
-    ) + listOf("transactions", "transaction_templates").flatMap { table ->
+            SELECT RAISE(ABORT, 'Invalid budget or overlapping category budgets');
+        END
+        """.trimIndent()
+    } + listOf("transactions", "transaction_templates").flatMap { table ->
         val allowedCategory = if (table == "transactions") "type = NEW.type OR type = 'SYSTEM'" else "type = NEW.type"
         listOf("INSERT", "UPDATE").map { operation ->
             """
@@ -287,9 +285,11 @@ internal object FinanceSchema {
             (SELECT count(*) FROM asset_ledger_entries a JOIN asset_ledger_entries b
                 ON a.wallet_transaction_id = b.profit_transaction_id) +
             (SELECT count(*) FROM transaction_templates t JOIN categories c ON c.id = t.category_id WHERE t.deleted_at_epoch IS NULL AND c.type != t.type) +
-            (SELECT count(*) FROM budgets b JOIN categories c ON c.id = b.category_id WHERE b.deleted_at_epoch IS NULL AND c.type != 'EXPENSE') +
+            (SELECT count(*) FROM budgets b JOIN categories c ON c.id = b.category_id WHERE b.deleted_at_epoch IS NULL AND b.budget_mode = 'CATEGORY_AUTO' AND b.is_archived = 0 AND c.type != 'EXPENSE') +
             (SELECT count(*) FROM budgets a JOIN budgets b ON a.category_id = b.category_id AND a.id < b.id
-                WHERE a.deleted_at_epoch IS NULL AND b.deleted_at_epoch IS NULL AND (a.end_date IS NULL OR a.end_date >= b.start_date)
+                WHERE a.deleted_at_epoch IS NULL AND b.deleted_at_epoch IS NULL
+                  AND a.budget_mode = 'CATEGORY_AUTO' AND b.budget_mode = 'CATEGORY_AUTO'
+                  AND a.is_archived = 0 AND b.is_archived = 0 AND (a.end_date IS NULL OR a.end_date >= b.start_date)
                   AND (b.end_date IS NULL OR b.end_date >= a.start_date))
     """.trimIndent()
 }

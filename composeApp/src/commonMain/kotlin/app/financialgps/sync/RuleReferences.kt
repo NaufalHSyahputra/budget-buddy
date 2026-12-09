@@ -19,8 +19,14 @@ internal fun mapRuleReferences(name: String, value: SqlValue, resolve: (String, 
     } else {
         JsonArray(json.jsonArray.map { action ->
             val fields = action.jsonObject
-            if (fields["type"]?.jsonPrimitive?.content != "category") action else {
-                JsonObject(fields + ("categoryId" to resolve("categories", fields.getValue("categoryId").jsonPrimitive)))
+            val reference = when (fields["type"]?.jsonPrimitive?.content) {
+                "category" -> "categoryId" to "categories"
+                "assign_budget" -> "budgetId" to "budgets"
+                else -> null
+            }
+            if (reference == null) action else {
+                val (key, parent) = reference
+                JsonObject(fields + (key to resolve(parent, fields.getValue(key).jsonPrimitive)))
             }
         })
     }

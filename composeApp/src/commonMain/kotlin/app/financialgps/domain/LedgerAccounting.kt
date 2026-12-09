@@ -6,6 +6,7 @@ internal fun transferFeeExpense(details: TransactionDetails, categoryId: Long): 
     return TransactionDetails(
         TransactionType.EXPENSE, details.adminFee, details.accountId, categoryId = categoryId,
         note = if (note == null) "Transfer Fee" else "Transfer Fee: $note", transactionAt = details.transactionAt,
+        excludeFromBudget = details.recurringId != null, recurringId = details.recurringId,
     )
 }
 

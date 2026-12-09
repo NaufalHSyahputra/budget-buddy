@@ -2,6 +2,7 @@ package app.financialgps.data
 
 import app.financialgps.data.sql.FinanceQueries
 import app.financialgps.domain.Account
+import app.financialgps.domain.AccountGroup
 import app.financialgps.domain.CategoryType
 import app.financialgps.domain.LedgerEntry
 import app.financialgps.domain.TransactionType
@@ -24,7 +25,11 @@ internal class DeleteAccountUseCase(private val store: FinanceStore) {
 
         val target = if (resolution == AccountRemoval.MOVE) {
             require(destination != null && destination != id) { "Choose a different account" }
-            with(store) { requireActiveAccount(destination) }.id
+            val replacement = with(store) { requireActiveAccount(destination) }
+            if (recurringSeries().executeAsList().any { it.wallet_id == id.toString() && it.schedule_type == "INSTALLMENT" }) {
+                require(replacement.details.group == AccountGroup.CREDIT_CARD) { "Installments must stay on a credit account" }
+            }
+            replacement.id
         } else null
         if (resolution == AccountRemoval.EMPTY) {
             require(accountLinkedCount(id).executeAsOne() == 0L) { "Account has linked records" }

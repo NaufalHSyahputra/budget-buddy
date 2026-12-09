@@ -30,11 +30,11 @@ internal data class ReportCashflow(
 
 internal object ReportsAnalyticsEngine {
     fun includes(entry: LedgerEntry, category: Category?): Boolean =
-        entry.details.type != TransactionType.TRANSFER && !entry.countsAsDebtMovement && !entry.isAssetTransfer &&
+        entry.details.type != TransactionType.TRANSFER && !entry.countsAsDebtMovement && entry.details.recurringId == null && !entry.isAssetTransfer &&
             category?.isHidden == false && (!category.isSystem || entry.details.type == TransactionType.EXPENSE)
 
     fun includesBudgetExpense(entry: LedgerEntry, category: Category?): Boolean =
-        entry.details.type == TransactionType.EXPENSE && !entry.details.excludeFromBudget && includes(entry, category)
+        entry.details.type == TransactionType.EXPENSE && !entry.details.excludeFromBudget && !entry.excludedFromCategoryBudgets && includes(entry, category)
 
     fun analyze(
         period: ReportPeriod,

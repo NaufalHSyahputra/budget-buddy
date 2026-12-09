@@ -300,7 +300,8 @@ internal object LocalSyncLedger {
             values[name] = if (field.parent == null || value == SqlValue.Null) {
                 mapRuleReferences(name, value) { parent, id ->
                     val local = ids[parent to id.content] ?: lookupId(db, parent, id.content)
-                    JsonPrimitive((local as? SqlValue.Integer)?.value ?: error("Rule has a missing dependency"))
+                    val localId = (local as? SqlValue.Integer)?.value ?: error("Rule has a missing dependency")
+                    if (parent == "budgets") JsonPrimitive(localId.toString()) else JsonPrimitive(localId)
                 }
             } else {
                 val key = (value as SqlValue.Text).value
@@ -313,7 +314,9 @@ internal object LocalSyncLedger {
         values["updated_hlc"] = text(record.hlc)
         values["origin_device_id"] = text(record.device)
         values["deleted_at_epoch"] = record.deletedAt?.let(::integer) ?: SqlValue.Null
-        val budgetRetired = record.deletedAt == null && table.local == "budgets" && resolveBudgetOverlap(db, record, values)
+        val budgetRetired = record.deletedAt == null && table.local == "budgets" &&
+            values["budget_mode"] != text("ADDED_ONLY") && values["is_archived"] != integer(1) &&
+            resolveBudgetOverlap(db, record, values)
         resolveNameCollision(db, table, record.id, values)
         val target = when (table.local) {
             "budget_revisions" -> "budget_id, effective_on"
@@ -345,6 +348,7 @@ internal object LocalSyncLedger {
         val end = values.getValue("end_date")
         val collisions = db.select("""SELECT id, updated_hlc FROM budgets
             WHERE category_id = ? AND id != ? AND deleted_at_epoch IS NULL
+            AND budget_mode = 'CATEGORY_AUTO' AND is_archived = 0
             AND (end_date IS NULL OR end_date >= ?) AND (? IS NULL OR start_date <= ?)""",
             values.getValue("category_id"), values.getValue("id"), start, end, end) { it.getLong(0) to it.getText(1) }
         if (collisions.isEmpty()) return false

@@ -30,8 +30,10 @@ internal fun CreditFacility(
     val colors = LocalAppColors.current
     val utilization = AccountCashflowEngine.creditUtilization(account)
     val details = account.details
+    val regular = data.regularCreditAccounts.getValue(account.id)
+    val billBalance = AccountCashflowEngine.creditUtilization(regular).debt
     val upcoming = remember(account, data) {
-        AccountCashflowEngine.unpaidStatements(account, data.snapshot.ledger, data.today, data.zone, Int.MAX_VALUE)
+        AccountCashflowEngine.unpaidStatements(regular, data.regularCreditLedger, data.today, data.zone, Int.MAX_VALUE)
     }
     val nextClosing = details.statementDay?.let { day ->
         val month = data.today.firstOfMonth()
@@ -45,7 +47,7 @@ internal fun CreditFacility(
             if (current > closing) current else month.plus(1, DateTimeUnit.MONTH).clampDay(day)
         }
     }
-    val unbilled = (utilization.debt - upcoming.fold(0L) { sum, bill -> addIdr(sum, bill.amountDue) }).coerceAtLeast(0L)
+    val unbilled = (billBalance - upcoming.fold(0L) { sum, bill -> addIdr(sum, bill.amountDue) }).coerceAtLeast(0L)
     val installments = data.openRecurring.filter { (series, occurrence) ->
         occurrence.date in DateRange(data.today, data.today.plusDays(30)) &&
             ((series.walletId == account.id && series.type != TransactionType.INCOME) ||
@@ -95,7 +97,7 @@ internal fun CreditFacility(
             PrivacyAmountText(unbilled, masked, style = type.labelMd)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (utilization.debt > 0L) PrimaryButton("Pay Bill", { onPay(nextBill?.amountDue ?: utilization.debt) },
+            if (billBalance > 0L) PrimaryButton("Pay Bill", { onPay(nextBill?.amountDue ?: billBalance) },
                 Modifier.heightIn(min = 48.dp), enabled = !busy)
             WorkspaceLink("Details", onDetails, "Enter".takeIf { selected }, modifier = Modifier.heightIn(min = 48.dp), enabled = !busy)
             WorkspaceLink("Edit", onEdit, "E".takeIf { selected }, modifier = Modifier.heightIn(min = 48.dp), enabled = !busy)

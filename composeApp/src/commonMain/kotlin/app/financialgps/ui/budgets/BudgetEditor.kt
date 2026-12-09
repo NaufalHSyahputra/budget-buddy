@@ -57,7 +57,7 @@ private fun OneTimeDuration.label() = when (this) {
 }
 
 @Composable
-internal fun BudgetTypeSheet(onClose: () -> Unit, onSelect: (BudgetType) -> Unit) {
+internal fun BudgetTypeSheet(onClose: () -> Unit, onAdded: () -> Unit, onSelect: (BudgetType) -> Unit) {
     val typography = LocalAppTypography.current
     val colors = LocalAppColors.current
     AdaptiveSheetOrDialog(true, onClose, paneLabel = "New Budget") {
@@ -82,6 +82,8 @@ internal fun BudgetTypeSheet(onClose: () -> Unit, onSelect: (BudgetType) -> Unit
                 }
             }
         }
+        SecondaryAction("Added-Only Budget", onAdded, Modifier.fillMaxWidth())
+
     }
 }
 
@@ -322,7 +324,7 @@ private enum class BudgetDate { START, END }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BudgetCalendar(selected: LocalDate, earliest: LocalDate?, onClose: () -> Unit, onDate: (LocalDate) -> Unit) {
+internal fun BudgetCalendar(selected: LocalDate, earliest: LocalDate?, onClose: () -> Unit, onDate: (LocalDate) -> Unit) {
     val state = rememberDatePickerState(
         initialSelectedDateMillis = selected.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
         yearRange = minOf(1900, selected.year)..maxOf(2100, selected.year),

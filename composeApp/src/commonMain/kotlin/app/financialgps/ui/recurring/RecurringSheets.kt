@@ -39,6 +39,7 @@ internal fun AddEditRecurringSheet(
     request: RecurringEditRequest, data: FinanceScreenData, duplicate: RecurringSeries?,
     busy: Boolean, error: String?, onClose: () -> Unit, onExisting: (RecurringSeries) -> Unit,
     onSave: (RecurringSeries, Boolean) -> Unit,
+    onInstallment: (() -> Unit)? = null,
 ) {
     val old = data.snapshot.recurringSeries.firstOrNull { it.id == request.seriesId }
     val origin = request.origin
@@ -86,6 +87,11 @@ internal fun AddEditRecurringSheet(
     }
     AdaptiveSheetOrDialog(chooseDate == null, { if (!busy) onClose() }, paneLabel = heading) {
         RecurringSheetHeader(heading) { if (!busy) onClose() }
+        onInstallment?.let { switch ->
+            SegmentedPillRow(RecurringEditorMode.entries, RecurringEditorMode.REGULAR, {
+                if (it == RecurringEditorMode.INSTALLMENT) switch()
+            }, RecurringEditorMode::label, groupLabel = "Plan type", enabled = !busy)
+        }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
             if (duplicate != null && !separate) {

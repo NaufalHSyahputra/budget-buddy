@@ -68,6 +68,7 @@ internal fun ColumnScope.BudgetWorkspace(
     data: FinanceScreenData, kind: BudgetType, onKind: (BudgetType) -> Unit, masked: Boolean,
     busy: Boolean, error: String?, onBack: () -> Unit, onNew: () -> Unit, onDetails: (Long) -> Unit,
     onSetLimit: (Long) -> Unit, onSaveLimit: (Long, Long, () -> Unit) -> Unit, onCopy: (() -> Unit) -> Unit,
+    onAddEvent: () -> Unit, onEvent: (String) -> Unit,
 ) {
     val type = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -116,10 +117,6 @@ internal fun ColumnScope.BudgetWorkspace(
         }
     }
     error?.takeIf { !copying }?.let { SetupError(it) }
-    if (all.isEmpty()) {
-        MascotEmptyState(MascotEmptyContext.BUDGETS, onAction = onNew, enabled = !busy)
-        return
-    }
     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.68f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WalletTextField(keyword, { keyword = it }, "Search budgets", Modifier.fillMaxWidth().focusRequester(search),
@@ -167,6 +164,7 @@ internal fun ColumnScope.BudgetWorkspace(
         VerticalDivider(color = colors.outlineVariant)
         Column(Modifier.weight(0.32f).fillMaxHeight().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DailySpendingCard(data, masked)
             FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 8.dp) {
                 Text("Cycle Budget Summary", style = type.titleMd)
                 SingleLineText(data.cycle.displayLabel(), style = type.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
@@ -209,6 +207,7 @@ internal fun ColumnScope.BudgetWorkspace(
             Text("Restore last cycle’s limits and rollover settings for $copies repeating budgets. Future limits stay scheduled.", style = type.bodyMd)
             error?.let { SetupError(it) }
             PrimaryButton("Copy Limits", { onCopy { copying = false } }, Modifier.fillMaxWidth(), enabled = !busy && copies > 0)
+            AddedBudgetSection(data, masked, onAddEvent, onEvent)
         }
     }
 }

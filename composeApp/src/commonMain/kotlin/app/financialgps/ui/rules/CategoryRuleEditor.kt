@@ -33,6 +33,7 @@ internal val actionOptions = listOf(
     RuleAction.RenameTitle(""),
     RuleAction.SetOrAppendNote("", NoteActionMode.APPEND),
     RuleAction.ExcludeFromBudget(),
+    RuleAction.AssignToBudget(""),
 ).map { it to it.editorLabel }
 
 internal val RuleCondition.editorLabel: String get() = when (this) {
@@ -48,6 +49,7 @@ internal val RuleAction.editorLabel: String get() = when (this) {
     is RuleAction.RenameTitle -> "Rename title"
     is RuleAction.SetOrAppendNote -> "Update note"
     is RuleAction.ExcludeFromBudget -> "Budget inclusion"
+    is RuleAction.AssignToBudget -> "Add to budget"
 }
 
 internal fun CategoryRuleDraft?.asEditableRule(): CategoryRuleDraft {
@@ -91,6 +93,7 @@ internal fun RuleAction.isReady(data: FinanceScreenData) = when (this) {
     is RuleAction.RenameTitle -> newTitle.isNotBlank()
     is RuleAction.SetOrAppendNote -> text.isNotBlank()
     is RuleAction.ExcludeFromBudget -> true
+    is RuleAction.AssignToBudget -> data.snapshot.addedBudgets.any { it.id == budgetId }
 }
 
 @Composable
@@ -171,6 +174,11 @@ internal fun ActionEditor(value: RuleAction, data: FinanceScreenData, enabled: B
         is RuleAction.SetOrAppendNote -> {
             RuleOption("Note action", value.mode, NoteActionMode.entries, enabled) { set(value.copy(mode = it)) }
             WalletTextField(value.text, { set(value.copy(text = it)) }, "Note", Modifier.fillMaxWidth(), "New note text", enabled)
+        }
+        is RuleAction.AssignToBudget -> {
+            val budgets = data.snapshot.addedBudgets
+            PickerRow("Added-only budget", budgets.firstOrNull { it.id == value.budgetId }?.draft?.title,
+                budgets.map { it.id.toLong() to it.draft.title }, { set(RuleAction.AssignToBudget(it.toString())) }, enabled)
         }
         is RuleAction.ExcludeFromBudget -> RuleToggle("Exclude from budget", value.exclude, enabled) { set(value.copy(exclude = it)) }
     }
