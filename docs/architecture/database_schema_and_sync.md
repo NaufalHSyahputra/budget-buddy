@@ -1,0 +1,79 @@
+# Database schema and sync
+
+BudgetBuddy v1.8.0 stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `10.sqm`](../INDEX.md#database-migrations) to older files. `10.sqm` is the migration from 10 to 11. Both a fresh database and a fully migrated database report `PRAGMA user_version = 11`.
+
+[`FinanceSchema`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceSchema.kt) opens databases with foreign keys enabled and validates SQLite integrity and foreign keys during restore. [`SQLitePortabilityService`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/SQLitePortabilityService.kt) stages and migrates an older supported backup before replacing the active file. Keep all related financial writes in one SQLite transaction. IDR amounts use SQLite integers and Kotlin `Long`. System categories for initial balances and balance corrections stay out of category pickers and income and expense totals. An expense category can have at most one active budget.
+
+## Core ledger
+
+| Table | Purpose |
+| --- | --- |
+| `app_settings` | Single row for onboarding, payday and weekend rules, theme, privacy, and daily reminders. |
+| `accounts` | Wallet names, types, balances, display settings, credit terms, and archive or deletion state. |
+| `categories` | Income, expense, and hidden system categories. |
+| `transactions` | Income, expenses, transfers, and links to fee and debt entries. |
+| `transaction_identities` | Maps transaction UUIDs to local integer IDs, preserving existing references in restored backups. |
+| `budgets` | Category limits for one-time and repeated budgets, including cycle and rollover rules. |
+| `budget_revisions` | Effective dates and limit or rollover changes that preserve historical cycles. |
+| `transaction_templates` | Pinned transaction defaults, including optional amounts and transfer fees. |
+
+## Debts and reminders
+
+| Table | Purpose |
+| --- | --- |
+| `debt_records` | Borrowing, lending, and split-bill balances with counterparties, due dates, and settlement status. |
+| `debt_repayments` | Individual payments with wallet and optional transaction links. |
+
+Daily reminder preferences live in `app_settings` and bill reminder settings live in `accounts`. Delivery depends on the [platform reminder implementation](platform_matrix.md).
+
+## Smart rules and receipt learning
+
+| Table | Purpose |
+| --- | --- |
+| `user_category_rules` | User rules with match type, optional wallet and amount conditions, and priority. |
+| `learned_category_rules` | Confirmed keyword-to-category matches learned from manual or OCR-assisted entry. |
+| `learned_rule_candidates` | Keyword and category hit counts used to promote candidates. |
+| `suppressed_learned_keywords` | Keywords the user has excluded from learning. |
+| `reviewed_transactions` | Dashboard review state keyed by transaction ID. |
+| `receipt_recipients` | Last confirmed title and category keyed by normalized recipient account number. |
+
+## Optional modules and dashboard
+
+| Table | Purpose |
+| --- | --- |
+| `feature_flags` | Optional feature preferences, including Investments. |
+| `asset_preferences` | Settings for the savings and investment module, including gold price preferences. |
+| `savings_investment_accounts` | Savings pockets and investment holdings, with wallet linkage where applicable. |
+| `asset_ledger_entries` | Changes to holdings and links to related wallet and profit transactions. |
+| `gold_price_cache` | Last accepted gold prices and source dates. |
+| `gold_sync_attempts` | Request timestamps for gold price fetch limits. |
+| `dashboard_widget_prefs` | Widget visibility and order. |
+| `dashboard_settings` | Controls whether the dashboard hero displays the savings rate. |
+
+## Recurring engine
+
+| Table | Purpose |
+| --- | --- |
+| `recurring_series` | Schedule, expected amount, and posting rules for a recurring transaction. |
+| `recurring_occurrences` | Dated instances with status, actual amount, and optional link to a posted transaction. |
+
+## Sync ledger and metadata
+
+[`10.sqm`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/10.sqm) adds the four local sync tables. Synced domain tables carry a stable `sync_id`, a hybrid logical clock (HLC) in `updated_hlc`, a nullable `deleted_at_epoch`, and the last writer's `origin_device_id`. Migration 10 reuses the soft-delete column where migration 9 already added it.
+
+| Table | Purpose |
+| --- | --- |
+| `sync_local_state` | Holds the local device ID, database ID, clock value, and change capture switch. |
+| `sync_dirty` | Tracks inserted and changed row IDs until the ledger assigns their sync metadata. |
+| `sync_deleted` | Captures the sync ID and row ID when a tracked local row is physically deleted. |
+| `sync_tombstones` | Retains deletion markers with their sync IDs, clock values, timestamps, and origins. |
+
+[`SyncTables`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/SyncTables.kt) defines which columns and rows replicate. Local IDs stay in SQLite, and remote references use sync IDs. Accounts map to `wallets`, and the savings and investment account table maps to `savings_pockets` and `investments`. Categories, ledger transactions, budgets and revisions, pinned templates, debt records and repayments, user rules, recurring series and occurrences, and asset ledger entries also sync. App settings, dashboard preferences and review state, learned rules and receipt recipient memory, feature flags, and gold fetch data stay local.
+
+## How Turso sync works
+
+The user connects a Turso database and a database token. [`TursoHranaClient`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/TursoHranaClient.kt) uses Ktor and the HTTPS `/v2/pipeline` endpoint. [`AdditiveSchemaGuard`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/AdditiveSchemaGuard.kt) creates missing remote tables, indexes, and triggers. It checks `PRAGMA table_info` before adding missing columns. Remote `_sync_meta` stores the encryption mode, salt, and key verifier. Remote `_sync_changes` assigns sequence numbers to changed records.
+
+[`FinanceStore`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceStore.kt) stamps changes through [`LocalSyncLedger`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/LocalSyncLedger.kt) inside the local write transaction. [`SyncEngine`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/SyncEngine.kt) pushes changes after the last pushed HLC and pulls changes after the last remote sequence. The sequence also catches a late remote commit whose HLC is older than one already pulled. Merges compare HLCs and generally preserve deletions over stale edits. Budget revisions, recurring occurrences, and generated transfer fee rows use newer-HLC replacement rules. The store applies incoming changes and repairs dependent history, fee entries, and wallet balances in one transaction. App startup, returning to the foreground, local edits, and manual sync can trigger a sync pass. Ledger entry still works offline.
+
+Optional encryption uses PBKDF2 with SHA-256 to derive a 256-bit key from a passphrase, then AES-256-GCM to encrypt selected text fields before upload. The encrypted fields include names, titles, notes, account numbers, and keywords. IDs, foreign keys, dates, amounts, and other structural fields remain readable in Turso. A [pairing bundle](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/PairingBundle.kt) carries the Turso endpoint, token, and encryption metadata as a connection key or QR code. It is a credential. Enter the passphrase separately on the receiving device when encryption is enabled.
