@@ -19,6 +19,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.financialgps.domain.RecurringSeries
+import app.financialgps.domain.RecurringStatus
+import app.financialgps.domain.MaskedIdr
+import app.financialgps.domain.addIdr
+import app.financialgps.ui.components.FinanceCard
+import app.financialgps.ui.components.WorkspaceLink
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountCashflowEngine
 import app.financialgps.domain.AccountGroup
@@ -64,6 +70,7 @@ internal fun WalletDetail(
     onAdjust: (Account) -> Unit,
     onEntry: (LedgerEntry) -> Unit,
     masked: Boolean = false,
+    onInstallment: (RecurringSeries) -> Unit = {},
 ) {
     val typography = LocalAppTypography.current
     val account = data.accounts[accountId]
@@ -72,7 +79,7 @@ internal fun WalletDetail(
     }
     if (account == null) return
 
-    WalletSummary(data, account, onTransfer, onPay, onAdjust, masked)
+    WalletSummary(data, account, onTransfer, onPay, onAdjust, masked, onInstallment)
     SingleLineText("Transactions in ${account.details.name}", style = typography.titleMd)
     GroupedLedger(data.walletLedger(accountId), data, onEntry, walletId = accountId, masked = masked)
 }
@@ -85,25 +92,61 @@ internal fun WalletSummary(
     onPay: (Account, Long) -> Unit,
     onAdjust: (Account) -> Unit,
     masked: Boolean = false,
+    onInstallment: (RecurringSeries) -> Unit = {},
 ) {
-    val due = account.details.dueDay?.takeIf { account.balance < 0L }?.let { day ->
+    val billBalance = data.regularCreditAccounts.getValue(account.id).balance
+    val due = account.details.dueDay?.takeIf { billBalance < 0L }?.let { day ->
         val date = ReminderEngine.nextDue(data.today, day)
         CreditCardDueAlert(account.id, account.details.name, data.today, date,
-            -account.balance, data.today.daysUntil(date))
+            -billBalance, data.today.daysUntil(date))
     }
     val canTransfer = if (account.details.group == AccountGroup.CREDIT_CARD)
         data.accounts.values.any { it.details.group.isCashAccount } else data.accounts.size > 1
     WalletHero(
-        account, due, canTransfer, onTransfer = { onTransfer(account) },
+        account, due, billBalance, canTransfer, onTransfer = { onTransfer(account) },
         onPay = { onPay(account, it) }, onAdjust = { onAdjust(account) }, masked = masked,
     )
+    if (account.details.group == AccountGroup.CREDIT_CARD) {
+        val series = data.snapshot.recurringSeries.filter {
+            it.walletId == account.id && it.installment != null && it.status == RecurringStatus.ACTIVE
+        }
+        if (series.isNotEmpty()) CreditInstallmentBreakdown(account, series, masked, onInstallment)
+    }
     CashflowCard(data.walletCashflow(account.id), masked = masked, wallet = true)
+}
+
+@Composable
+private fun CreditInstallmentBreakdown(account: Account, series: List<RecurringSeries>, masked: Boolean,
+    onInstallment: (RecurringSeries) -> Unit) {
+    val type = LocalAppTypography.current
+    val use = AccountCashflowEngine.creditUtilization(account)
+    val outstanding = series.fold(0L) { total, plan -> addIdr(total, checkNotNull(plan.installment).remaining) }
+    val regular = (use.debt - outstanding).coerceAtLeast(0)
+    fun amount(value: Long) = if (masked) MaskedIdr else value.formatIdr()
+    FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 8.dp) {
+        SingleLineText("Credit & Installments", style = type.titleMd)
+        use.creditLimit?.let { SingleLineText("Total limit · ${amount(it)}", style = type.bodySm.tabularNumerals()) }
+        SingleLineText("Regular debt · ${amount(regular)}", style = type.bodySm.tabularNumerals())
+        SingleLineText("Remaining installments · ${amount(outstanding)}", style = type.bodySm.tabularNumerals())
+        use.creditLimit?.let { SingleLineText("Available limit · ${amount((it - use.debt).coerceAtLeast(0))}",
+            style = type.labelLg.tabularNumerals()) }
+        series.forEach { plan ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    SingleLineText(plan.title, style = type.labelLg)
+                    SingleLineText("Due ${plan.nextDue.shortLabel()}", style = type.labelSm.tabularNumerals())
+                }
+                WorkspaceLink("Pay Next", { onInstallment(plan) }, enabled = !account.isArchived)
+            }
+        }
+    }
 }
 
 @Composable
 private fun WalletHero(
     account: Account,
     due: CreditCardDueAlert?,
+    billBalance: Long,
     canTransfer: Boolean,
     onTransfer: () -> Unit,
     onPay: (Long) -> Unit,
@@ -115,7 +158,7 @@ private fun WalletHero(
     val typography = LocalAppTypography.current
     val type = WalletType.resolve(details.group, details.creditType, details.name)
     val utilization = if (details.group == AccountGroup.CREDIT_CARD) AccountCashflowEngine.creditUtilization(account) else null
-    val owed = due?.amountDue ?: utilization?.debt ?: 0L
+    val owed = due?.amountDue ?: -billBalance.coerceAtMost(0L)
     Column(
         Modifier.fillMaxWidth().walletCardBackground(cardColors).padding(AppSpacing.xl),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.lg),

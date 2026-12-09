@@ -64,6 +64,9 @@ sealed interface RuleAction {
 
     @Serializable @SerialName("budget")
     data class ExcludeFromBudget(val exclude: Boolean = true) : RuleAction
+
+    @Serializable @SerialName("assign_budget")
+    data class AssignToBudget(val budgetId: String) : RuleAction
 }
 
 internal val ruleJson = Json { ignoreUnknownKeys = true }
@@ -127,9 +130,10 @@ internal data class RuleOutcome(
     val categoryId: Long?,
     val excludeFromBudget: Boolean,
     val categoryApplied: Boolean = false,
+    val addedBudgetId: String? = null,
 ) {
     fun applyTo(details: TransactionDetails) = details.copy(
-        title = title, note = note, categoryId = categoryId, excludeFromBudget = excludeFromBudget,
+        title = title, note = note, categoryId = categoryId, excludeFromBudget = excludeFromBudget, addedBudgetId = addedBudgetId,
     )
 }
 
@@ -156,6 +160,7 @@ internal fun CategoryRuleDraft.matchesRule(input: CategorizationInput, zone: Tim
 
 internal fun CategoryRuleDraft.applyActions(
     input: CategorizationInput, result: RuleOutcome, categories: Map<Long, Category>, allowCategory: Boolean = true,
+    canAssignBudget: (String) -> Boolean = { false },
 ): RuleOutcome? {
     var next = result
     var applied = false
@@ -177,6 +182,10 @@ internal fun CategoryRuleDraft.applyActions(
                 })
             }
             is RuleAction.ExcludeFromBudget -> next = next.copy(excludeFromBudget = action.exclude)
+            is RuleAction.AssignToBudget -> {
+                if (input.type != TransactionType.EXPENSE || !canAssignBudget(action.budgetId)) continue
+                next = next.copy(addedBudgetId = action.budgetId)
+            }
         }
         applied = true
     }
@@ -190,12 +199,13 @@ internal fun SmartCategorizationEngine.applyRules(
     rules: List<UserCategoryRule>,
     zone: TimeZone = TimeZone.currentSystemDefault(),
     allowCategory: Boolean = true,
+    canAssignBudget: (String) -> Boolean = { false },
 ): RuleOutcome {
     var result = initial
     for (rule in rules.filter { it.draft.enabled }.sortedWith(userOrder)) {
         val current = input.copy(title = result.title, note = result.note)
         if (!rule.draft.matchesRule(current, zone, categories)) continue
-        result = rule.draft.applyActions(current, result, categories, allowCategory) ?: continue
+        result = rule.draft.applyActions(current, result, categories, allowCategory, canAssignBudget) ?: continue
         if (rule.draft.stopProcessing) break
     }
     return result

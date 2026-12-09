@@ -1,5 +1,10 @@
 package app.financialgps.ui.transactions
 
+import app.financialgps.domain.InstallmentDraft
+import app.financialgps.ui.budgets.AddedBudgetPicker
+import app.financialgps.ui.recurring.InstallmentForm
+import app.financialgps.ui.recurring.InstallmentFormState
+import app.financialgps.ui.recurring.installmentDue
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +49,7 @@ internal fun KeyboardTransactionDialog(
     request: EntryRequest, data: FinanceScreenData, busy: Boolean, error: String?, onClose: () -> Unit,
     onDetailed: (EntryRequest) -> Unit, onScan: (() -> Unit)?,
     onBuildRule: (() -> Unit)? = null,
-    onSave: (TransactionDetails, Boolean, Boolean, () -> Unit) -> Unit,
+    onSave: (TransactionDetails, Boolean, Boolean, InstallmentDraft?, () -> Unit) -> Unit,
 ) {
     val type = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -66,6 +71,8 @@ internal fun KeyboardTransactionDialog(
     var route by remember(request) { mutableStateOf(TransferRoute.withDefaults(walletIds, defaultSource, defaultDestination)) }
     var at by remember(request) { mutableStateOf(initialTime) }
     var fee by remember(request) { mutableStateOf((existing?.adminFee ?: template?.adminFee)?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var addedBudget by remember(request) { mutableStateOf(existing?.addedBudgetId) }
+    val installments = remember(request) { InstallmentFormState() }
     var pickingDate by remember { mutableStateOf(false) }
     var notesFocused by remember { mutableStateOf(false) }
     var pickerClaimsEnter by remember { mutableStateOf(false) }
@@ -84,24 +91,33 @@ internal fun KeyboardTransactionDialog(
     }
     val selectedCategory = (category ?: suggestion?.categoryId).takeIf { id -> categories.any { it.id == id } }
     val feeValue = if (!transfer || fee.isBlank()) 0L else fee.toLongOrNull()
-    val valid = amount != null && route.from in walletIds && feeValue != null && feeValue <= Long.MAX_VALUE - amount &&
+    val canUseInstallment = !editing && kind == TransactionType.EXPENSE &&
+        data.accounts[route.from]?.details?.group == app.financialgps.domain.AccountGroup.CREDIT_CARD
+    val defaultDue = installmentDue(data.accounts[route.from], maxOf(at.date, data.today))
+    val installment = if (canUseInstallment && installments.enabled) installments.draft(amount, defaultDue, at.date, data.accounts[route.from]) else null
+    val valid = (!canUseInstallment || !installments.enabled || installment != null) && amount != null && route.from in walletIds && feeValue != null && feeValue <= Long.MAX_VALUE - amount &&
         (if (transfer) route.isComplete(walletIds) else selectedCategory != null)
     fun details(): TransactionDetails = TransactionDetails(
         kind, requireNotNull(amount), requireNotNull(route.from), route.to.takeIf { transfer },
         selectedCategory.takeUnless { transfer }, notes.trim().ifBlank { null }, at.toInstant(data.zone), requireNotNull(feeValue),
         rawMerchant = existing?.rawMerchant, spendingTag = existing?.spendingTag.takeIf { kind == TransactionType.EXPENSE },
         title = merchant.trim().ifBlank { null }, excludeFromBudget = existing?.excludeFromBudget == true,
+        addedBudgetId = addedBudget.takeIf { kind == TransactionType.EXPENSE && data.snapshot.addedBudgets.any {
+            budget -> budget.id == addedBudget && budget.includes(at.date)
+        } },
     )
     fun save(another: Boolean) {
         if (busy || !valid) return
         val row = details()
-        onSave(row, another && !editing, category == null) {
+        onSave(row, another && !editing, category == null, installment) {
             if (another && !editing) {
                 digits = ""
                 merchant = ""
                 notes = ""
                 fee = ""
                 category = null
+                addedBudget = null
+                installments.reset()
                 batchMessage = "Saved ${row.amount.formatIdr()} · Ready for next"
                 amountFocusRequest++
             }
@@ -152,6 +168,10 @@ internal fun KeyboardTransactionDialog(
                 if (amount != null && feeValue != null && feeValue > 0L && feeValue <= Long.MAX_VALUE - amount) {
                     SingleLineText("Total deducted · ${(amount + feeValue).formatIdr()}", style = type.labelMd.tabularNumerals())
                 }
+            }
+            if (kind == TransactionType.EXPENSE) {
+                AddedBudgetPicker(data, at.toInstant(data.zone), addedBudget, !busy) { addedBudget = it }
+                if (canUseInstallment) InstallmentForm(installments, amount, defaultDue, data.today, busy)
             }
             SelectionRow("Date", at.transactionDateTimeLabel(data.today), !busy) { pickingDate = true }
             OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth().trackReceiptTextInput()

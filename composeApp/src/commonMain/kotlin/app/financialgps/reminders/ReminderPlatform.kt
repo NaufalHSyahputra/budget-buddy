@@ -4,6 +4,9 @@ import app.financialgps.data.FinanceSnapshot
 import app.financialgps.data.FinanceStore
 import app.financialgps.data.RecurringPosted
 import app.financialgps.data.storageDispatcher
+import app.financialgps.domain.projectedInstallment
+import app.financialgps.domain.regularCreditLedger
+import app.financialgps.domain.regularCreditBalance
 import app.financialgps.domain.AppSettings
 import app.financialgps.domain.ReminderEngine
 import app.financialgps.domain.ReminderTrigger
@@ -55,31 +58,33 @@ internal interface ReminderPlatform {
 internal fun reminderTriggers(snapshot: FinanceSnapshot, settings: AppSettings, now: Instant, zone: TimeZone): List<ReminderTrigger> {
     if (!settings.onboardingCompleted || snapshot.accounts.isEmpty()) return emptyList()
     val today = now.toLocalDateTime(zone).date
-    val bills = ReminderEngine.bills(snapshot.accounts, snapshot.ledger, today, zone)
+    val bills = ReminderEngine.bills(snapshot.accounts.map { it.regularCreditBalance(snapshot.recurringSeries) },
+        snapshot.ledger.regularCreditLedger(snapshot.recurringSeries), today, zone)
     val logged = ReminderEngine.loggedToday(snapshot.ledger, snapshot.categories, today, zone)
     return ReminderEngine.billTriggers(bills, zone) + ReminderEngine.depositTriggers(snapshot.assetBook, zone) +
         listOfNotNull(ReminderEngine.nextDaily(settings.dailyReminder, now, zone, logged)) +
-        recurringReminders(snapshot, settings.defaultPrivacyMask, zone)
+        recurringReminders(snapshot, settings.defaultPrivacyMask, today, zone)
 }
 
-private fun recurringReminders(snapshot: FinanceSnapshot, masked: Boolean, zone: TimeZone): List<ReminderTrigger> {
+private fun recurringReminders(snapshot: FinanceSnapshot, masked: Boolean, today: kotlinx.datetime.LocalDate, zone: TimeZone): List<ReminderTrigger> {
     val wallets = snapshot.accounts.filterNot { it.isArchived }.mapTo(mutableSetOf()) { it.id }
     val active = snapshot.recurringSeries.filter { series ->
         series.status == RecurringStatus.ACTIVE && series.walletId in wallets &&
             (series.destinationId == null || series.destinationId in wallets)
     }.associateBy { it.id }
-    return snapshot.recurringOccurrences.filter { it.status.isOpen }.flatMap { occurrence ->
+    val occurrences = snapshot.recurringOccurrences.filter { it.status.isOpen } + active.values.mapNotNull { it.projectedInstallment(today) }
+    return occurrences.flatMap { occurrence ->
         val series = active[occurrence.seriesId] ?: return@flatMap emptyList()
         val due = ReminderEngine.at(occurrence.date, 9, 0, zone)
         if (series.mode == RecurringMode.AUTO_RECORD) {
             listOf(ReminderTrigger(due, recurringId = occurrence.id, runRecurring = true))
         } else if (series.reminderDays >= 0) {
             val amount = if (masked) "Rp •••••••" else occurrence.expected.formatIdr()
-            val whenDue = ReminderTrigger(due, title = "Recurring transaction due",
+            val whenDue = ReminderTrigger(due, title = if (series.installment == null) "Recurring transaction due" else "Installment due",
                 body = "${series.title} · $amount", recurringId = occurrence.id)
             if (series.reminderDays == 0) listOf(whenDue) else {
                 val early = occurrence.date.plus(DatePeriod(days = -series.reminderDays))
-                listOf(whenDue, whenDue.copy(at = ReminderEngine.at(early, 9, 0, zone), title = "Upcoming recurring transaction"))
+                listOf(whenDue, whenDue.copy(at = ReminderEngine.at(early, 9, 0, zone), title = if (series.installment == null) "Upcoming recurring transaction" else "Upcoming installment"))
             }
         } else emptyList()
     }

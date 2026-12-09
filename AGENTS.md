@@ -9,7 +9,7 @@ Start at the [documentation index](docs/INDEX.md). The [feature specifications](
 ## 2. KMP stack and layout
 
 - Shared Compose UI lives in `commonMain`. Use the 390 dp baseline for compact screens with bottom navigation and thumb-zone bottom sheets. At 600 dp and wider, the workspace uses a navigation rail and adapts its panes. Desktop and Web provide keyboard shortcuts and a command palette.
-- SQLDelight uses bundled SQLite on Android, Desktop, and iOS. Web runs SQLite through sql.js and persists its database to browser storage. All targets support portable `.db` backup, schema-validated restore, and atomic reset. The current migration is [`11.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/11.sqm), which advances the database to `PRAGMA user_version = 12`.
+- SQLDelight uses bundled SQLite on Android, Desktop, and iOS. Web runs SQLite through sql.js and persists its database to browser storage. All targets support portable `.db` backup, schema-validated restore, and atomic reset. The current migration is [`12.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/12.sqm), which advances the database to `PRAGMA user_version = 13`.
 - Shared domain code holds finance rules. `FinanceStore` owns database transactions and exposes state through Kotlin coroutines and `StateFlow`. The Compose shell owns navigation and UI state.
 - The `app.financialgps.sync` package handles optional Turso BYOD sync over Ktor Hrana HTTP. Local SQLite remains the source of truth.
 - Use `kotlinx-datetime` for deterministic payday cycle calculations.
@@ -23,6 +23,6 @@ Start at the [documentation index](docs/INDEX.md). The [feature specifications](
 5. **Theme Support:** Full support for `System`, `Light` (Catppuccin Latte), and `Dark` (Catppuccin Mocha), persisted in SQLite `app_settings` and switchable during Onboarding and in Settings.
 
 ## 4. Versioned Releases
-Current release is v1.8.1 with `VERSION_CODE = 16`.
+Current release is v1.9.0 with `VERSION_CODE = 17`.
 
 For each versioned release, update `AppInfo.VERSION_NAME` and increment `VERSION_CODE`. Android and Desktop read these constants through Gradle, and Settings reads them at runtime. Sync the Web manifest and offline cache version, plus any platform version metadata in the release scope.

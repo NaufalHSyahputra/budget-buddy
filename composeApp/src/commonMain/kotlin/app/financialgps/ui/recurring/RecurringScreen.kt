@@ -35,6 +35,8 @@ internal fun RecurringScreen(
     onAdd: () -> Unit, onEdit: (RecurringSeries) -> Unit,
     onStatus: (RecurringSeries, RecurringStatus) -> Unit,
     onScan: () -> Unit, onClean: () -> Unit, onOpen: (RecurringItem) -> Unit, onUndo: (String) -> Unit,
+    controls: @Composable () -> Unit, installmentContent: (@Composable () -> Unit)?, showRegular: Boolean,
+
 ) {
     var menu by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(RecurringTab.BILLS) }
@@ -50,8 +52,14 @@ internal fun RecurringScreen(
             }
         }
     }
-    val patterns = data.snapshot.recurringSeries.filter { it.status == RecurringStatus.SUGGESTED }
-    val plans = data.snapshot.recurringSeries.filter {
+    controls()
+    if (!showRegular) {
+        installmentContent?.invoke()
+        return
+    }
+    val regular = data.snapshot.recurringSeries.filter { it.installment == null }
+    val patterns = regular.filter { it.status == RecurringStatus.SUGGESTED }
+    val plans = regular.filter {
         if (tab.type == null) it.status == RecurringStatus.INACTIVE || it.status == RecurringStatus.PAUSED
         else it.type == tab.type && it.status == RecurringStatus.ACTIVE
     }
@@ -72,7 +80,7 @@ internal fun RecurringScreen(
     }
     SegmentedPillRow(RecurringTab.entries, tab, { tab = it }, RecurringTab::label, groupLabel = "Recurring types")
     SectionHeading(tab.title)
-    if (data.snapshot.recurringSeries.isEmpty()) {
+    if (regular.isEmpty() && installmentContent == null) {
         MascotEmptyState(MascotEmptyContext.RECURRING, onAction = onAdd, enabled = !busy)
     } else if (plans.isEmpty()) {
         SingleLineText(if (tab == RecurringTab.INACTIVE) "Paused and inactive series appear here." else "No recurring entries in this tab.",
@@ -110,6 +118,7 @@ internal fun RecurringScreen(
             }
         }
     }
+    installmentContent?.invoke()
 }
 
 @Composable
@@ -187,7 +196,7 @@ internal fun ProjectedRecurring(
                 }
                 StatusPill(status.label, fill, ink)
                 SecondaryAction("Confirm", { onConfirm(item) }, Modifier.weight(1f), enabled = enabled, tonal = true)
-                SecondaryAction("Skip", { onSkip(item) }, Modifier.weight(1f), enabled = enabled)
+                if (item.series.installment == null) SecondaryAction("Skip", { onSkip(item) }, Modifier.weight(1f), enabled = enabled)
             }
         }
     }

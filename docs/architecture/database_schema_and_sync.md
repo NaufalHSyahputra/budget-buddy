@@ -1,6 +1,6 @@
 # Database schema and sync
 
-BudgetBuddy v1.8.1 (`VERSION_CODE = 16`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `11.sqm`](../INDEX.md#database-migrations) to older files. `11.sqm` is the migration from 11 to 12. Both a fresh database and a fully migrated database report `PRAGMA user_version = 12`.
+BudgetBuddy v1.9.0 (`VERSION_CODE = 17`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `12.sqm`](../INDEX.md#database-migrations) to older files. `12.sqm` is the migration from 12 to 13. Both a fresh database and a fully migrated database report `PRAGMA user_version = 13`.
 
 [`FinanceSchema`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceSchema.kt) opens databases with foreign keys enabled and validates SQLite integrity and foreign keys during restore. [`SQLitePortabilityService`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/SQLitePortabilityService.kt) stages and migrates an older supported backup before replacing the active file. Keep all related financial writes in one SQLite transaction. IDR amounts use SQLite integers and Kotlin `Long`. System categories for initial balances and balance corrections stay out of category pickers and income and expense totals. An expense category can have at most one active budget.
 
@@ -11,9 +11,9 @@ BudgetBuddy v1.8.1 (`VERSION_CODE = 16`) stores its ledger in SQLite. SQLDelight
 | `app_settings` | Single row for onboarding, payday and weekend rules, theme, privacy, and daily reminders. |
 | `accounts` | Wallet names, types, balances, display settings, credit terms, and archive or deletion state. |
 | `categories` | Income, expense, and hidden system categories. |
-| `transactions` | Income, expenses, transfers, links to fee and debt entries, and a budget exclusion flag. |
+| `transactions` | Income, expenses, transfers, links to fee and debt entries, added-only budgets, installment plans and payment ranges, and a budget exclusion flag. |
 | `transaction_identities` | Maps transaction UUIDs to local integer IDs, preserving existing references in restored backups. |
-| `budgets` | Category limits for one-time and repeated budgets, including cycle and rollover rules. |
+| `budgets` | One-time and repeated category limits, plus added-only budgets with optional date bounds. |
 | `budget_revisions` | Effective dates and limit or rollover changes that preserve historical cycles. |
 | `transaction_templates` | Pinned transaction defaults, including optional amounts and transfer fees. |
 
@@ -56,8 +56,12 @@ Migration 11 preserves the legacy rule columns. Rules with no condition JSON sti
 
 | Table | Purpose |
 | --- | --- |
-| `recurring_series` | Schedule, expected amount, and posting rules for a recurring transaction. |
+| `recurring_series` | Recurring schedules and installment plans, including principal, tenor, progress, and the original purchase link. |
 | `recurring_occurrences` | Dated instances with status, actual amount, and optional link to a posted transaction. |
+
+Migration [`12.sqm`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/12.sqm) adds columns and indexes to existing tables. It keeps the legacy `budgets.budget_type` cadence and `category_id NOT NULL` constraint. `budget_mode` distinguishes category budgets from added-only budgets. Added-only rows use the protected Initial Balance category as a storage placeholder and expose a null category in the domain. An installment's paid count determines whether it is Completed. Completed rows keep the legacy SQL status `INACTIVE`.
+
+An installment purchase debits the credit wallet once. Payments transfer principal from a cash, bank, or e-wallet account and record any monthly fee separately under the same transfer. Payment ordinals and stable transaction IDs allow sync to resolve duplicate payments and overlapping early settlements before recalculating balances. Budget titles use the existing encrypted `title` field when E2EE is on. The added-budget rule action and transaction links translate local IDs to sync IDs.
 
 ## Sync ledger and metadata
 

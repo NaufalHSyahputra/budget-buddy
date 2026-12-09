@@ -14,7 +14,7 @@ internal enum class RecurringCadence(val label: String, val weeks: Int = 0, val 
 internal enum class RecurringWeekend(val label: String) {
     NONE("None"), PREVIOUS_FRIDAY("Friday before"), NEXT_MONDAY("Monday after"),
 }
-internal enum class RecurringStatus { SUGGESTED, ACTIVE, PAUSED, INACTIVE }
+internal enum class RecurringStatus { SUGGESTED, ACTIVE, PAUSED, INACTIVE, COMPLETED }
 internal enum class RecurringSource { AUTO_DETECTED, MANUAL }
 internal enum class OccurrenceStatus(val label: String) {
     UPCOMING("Projected"), DUE_TODAY("Due today"), OVERDUE("Overdue"),
@@ -83,6 +83,7 @@ internal data class RecurringSeries(
     val source: RecurringSource = RecurringSource.MANUAL,
     val reminderDays: Int = 1,
     val notes: String? = null,
+    val installment: InstallmentProgress? = null,
 ) {
     val nextDue: LocalDate get() = schedule.due(nextNominal)
     val nameKey: String get() = RecurringPatternDetector.normalize(matchedRawName ?: title)

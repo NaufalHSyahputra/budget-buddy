@@ -72,6 +72,7 @@ internal data class WalletActions(
     val adjust: (Account) -> Unit,
     val unarchive: (Long) -> Unit,
     val onCopyResult: (Boolean) -> Unit,
+    val installment: (app.financialgps.domain.RecurringSeries) -> Unit = {},
 )
 
 @Composable

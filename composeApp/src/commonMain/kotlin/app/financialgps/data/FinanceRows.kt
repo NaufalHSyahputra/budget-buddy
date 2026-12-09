@@ -106,6 +106,7 @@ internal data class FinanceSnapshot(
     val recurringSeries: List<RecurringSeries> = emptyList(),
     val recurringOccurrences: List<RecurringOccurrence> = emptyList(),
     val transactionIdentities: Map<Long, String> = emptyMap(),
+    val addedBudgets: List<app.financialgps.domain.AddedBudget> = emptyList(),
 )
 
 internal fun App_settings.toDomain() = AppSettings(
@@ -132,7 +133,7 @@ internal fun Transactions.toDomain() = LedgerEntry(
     id,
     TransactionDetails(TransactionType.valueOf(type), amount, account_id, to_account_id, category_id, note, transaction_at.asInstant(),
         admin_fee, rawMerchant = raw_merchant, spendingTag = SpendingTag.fromKey(spending_tag), title = title,
-        excludeFromBudget = exclude_from_budget != 0L),
+        excludeFromBudget = exclude_from_budget != 0L, addedBudgetId = added_budget_id, recurringId = recurring_id),
     created_at.asInstant(), updated_at.asInstant(), parent_transaction_id?.toLong(), debt_record_id, debt_entry_role?.let(DebtEntryRole::valueOf),
 )
 
@@ -175,10 +176,14 @@ internal fun FinanceQueries.filteredTransactions(
     filter: TransactionFilter, events: List<AssetEvent>? = null,
 ): List<LedgerEntry> {
     val query = filter.keyword?.trim()?.takeIf { it.isNotEmpty() }
+    val excludedBudgetIds = addedBudgets().executeAsList().filter { it.exclude_from_category_budgets != 0L }
+        .mapTo(mutableSetOf()) { it.id.toString() }
     val rows = transactions(
         filter.period?.start?.databaseBoundary(), filter.period?.endExclusive?.databaseBoundary(),
         filter.accountId, filter.categoryId, null, null,
-    ).executeAsList().map(Transactions::toDomain)
+    ).executeAsList().map { row ->
+        row.toDomain().copy(excludedFromCategoryBudgets = row.added_budget_id in excludedBudgetIds)
+    }
         .attachAssetLinks(events ?: assetEvents().executeAsList().map(AssetEvents::toEvent))
         .filter { filter.type == null || it.ledgerType == filter.type }
     if (query == null && filter.categoryIds == null && filter.debtId == null && !filter.reportCashflowOnly && !filter.categoryReviewOnly && filter.spendingTag == null) return rows

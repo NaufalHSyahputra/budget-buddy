@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "BudgetBuddy",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "short_name": "BudgetBuddy",
   "start_url": "./",
   "scope": "./",

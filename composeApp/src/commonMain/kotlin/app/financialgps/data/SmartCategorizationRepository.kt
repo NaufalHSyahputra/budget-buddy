@@ -5,6 +5,7 @@ import app.financialgps.data.sql.Learned_category_rules
 import app.financialgps.data.sql.User_category_rules
 import app.financialgps.domain.*
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
@@ -30,16 +31,19 @@ internal data class HistoricalRuleMatch(
 
 internal fun historicalRuleMatches(
     draft: CategoryRuleDraft, entries: List<LedgerEntry>, categories: Map<Long, Category>,
-    zone: TimeZone, uncategorized: (Long?) -> Boolean,
+    zone: TimeZone, budgets: List<AddedBudget> = emptyList(), uncategorized: (Long?) -> Boolean,
 ): List<HistoricalRuleMatch> = entries.mapNotNull { entry ->
     val details = entry.details
     val input = details.categorizationInput()
     if (!draft.matchesRule(input, zone, categories)) return@mapNotNull null
-    val result = draft.applyActions(input, details.ruleOutcome(), categories) ?: return@mapNotNull null
+    val date = details.transactionAt.toLocalDateTime(zone).date
+    val result = draft.applyActions(input, details.ruleOutcome(), categories, canAssignBudget = { id ->
+        budgets.any { it.id == id && it.includes(date) }
+    }) ?: return@mapNotNull null
     HistoricalRuleMatch(entry, details.type != TransactionType.TRANSFER && uncategorized(details.categoryId), result)
 }
 
-private fun TransactionDetails.ruleOutcome() = RuleOutcome(title, note, categoryId, excludeFromBudget)
+private fun TransactionDetails.ruleOutcome() = RuleOutcome(title, note, categoryId, excludeFromBudget, addedBudgetId = addedBudgetId)
 
 internal data class ForgottenCategoryRule(val rule: LearnedCategoryRule, val suppressedAt: Long)
 
@@ -67,7 +71,7 @@ internal class SmartCategorizationRepository(private val store: FinanceStore, pr
         for (match in matches) {
             val result = match.result
             updateRuleTransaction(result.categoryId, result.title, result.note, result.excludeFromBudget.toSqlFlag(),
-                now, match.transaction.id)
+                result.addedBudgetId, now, match.transaction.id)
             if (match.differentCategory) clearCategoryReview(match.transaction.id)
         }
         return matches.size
@@ -86,8 +90,10 @@ internal class SmartCategorizationRepository(private val store: FinanceStore, pr
     ): TransactionDetails = with(queries) {
         val rules = enabledCategoryRules().executeAsList().map(User_category_rules::toDomain)
         if (rules.isEmpty()) return@with details
+        val date = details.transactionAt.toLocalDateTime(zone).date
+        val budgets = if (details.addedBudgetId == null) activeAddedBudgets().filter { it.includes(date) } else emptyList()
         SmartCategorizationEngine.applyRules(details.categorizationInput(), details.ruleOutcome(),
-            ruleCategories(), rules, zone, allowCategory).applyTo(details)
+            ruleCategories(), rules, zone, allowCategory, canAssignBudget = { id -> budgets.any { it.id == id } }).applyTo(details)
     }
 
     fun moveRule(id: String, offset: Int) = store.write {
@@ -110,7 +116,7 @@ internal class SmartCategorizationRepository(private val store: FinanceStore, pr
             it.name.equals("Others", true) || it.name.equals("Other Income", true) || it.name.equals("Uncategorized", true)
         }.mapTo(mutableSetOf(), Category::id)
         return historicalRuleMatches(draft, ruleTransactionCandidates().executeAsList().map { it.toDomain() },
-            categories, TimeZone.currentSystemDefault()) { it == null || it in fallback }
+            categories, TimeZone.currentSystemDefault(), activeAddedBudgets()) { it == null || it in fallback }
     }
 
     private fun FinanceQueries.persistRule(input: CategoryRuleDraft, id: String?): String {
@@ -124,6 +130,7 @@ internal class SmartCategorizationRepository(private val store: FinanceStore, pr
                 is RuleAction.RenameTitle -> action.newTitle.isNotBlank()
                 is RuleAction.SetOrAppendNote -> action.text.isNotBlank()
                 is RuleAction.ExcludeFromBudget -> true
+                is RuleAction.AssignToBudget -> activeAddedBudgets().any { it.id == action.budgetId }
             }
         }) { "Choose valid rule actions" }
         val keyword = draft.keyword.trim()

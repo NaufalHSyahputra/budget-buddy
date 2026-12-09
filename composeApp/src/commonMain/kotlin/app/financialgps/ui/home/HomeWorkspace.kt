@@ -55,7 +55,9 @@ internal fun ExecutiveStrip(
                 PrivacyToggle(masked, onMaskedChange)
             }
             Text("Daily Safe-to-Spend", style = type.labelMd, color = colors.onSurfaceVariant, maxLines = 2)
-            PrivacyAmountText(kpis.safeToSpend, masked, Modifier.fillMaxWidth(), style = type.headlineMd, hero = true)
+            kpis.safeToSpend?.let {
+                PrivacyAmountText(it, masked, Modifier.fillMaxWidth(), style = type.headlineMd, hero = true)
+            }
             ProgressBar(kpis.cycleProgress, colors.primary)
             val days = kpis.daysLeft
             SingleLineText(if (days == 1) "Last day of this cycle" else "$days days left in this cycle",
@@ -236,7 +238,7 @@ private fun UpcomingPanel(
         val buttons: @Composable RowScope.() -> Unit = {
             if (occurrence != null) {
                 WorkspaceLink("Confirm", { actions.confirm(occurrence) }, enabled = !actions.busy)
-                WorkspaceLink("Skip", { actions.skip(occurrence) }, enabled = !actions.busy)
+                if (occurrence.series.installment == null) WorkspaceLink("Skip", { actions.skip(occurrence) }, enabled = !actions.busy)
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {

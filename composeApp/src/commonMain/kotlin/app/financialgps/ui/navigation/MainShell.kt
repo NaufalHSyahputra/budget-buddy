@@ -1,6 +1,8 @@
 package app.financialgps.ui.navigation
 
 import app.financialgps.resources.*
+import app.financialgps.ui.budgets.AddedBudgetDetail
+import app.financialgps.ui.budgets.AddedBudgetEditor
 import app.financialgps.ui.budgets.BudgetWorkspace
 import app.financialgps.ui.reports.ReportsWorkspace
 import app.financialgps.ui.assets.PortfolioWorkspace
@@ -73,12 +75,17 @@ import app.financialgps.data.RecurringPosted
 import app.financialgps.data.coveringSeries
 import app.financialgps.domain.RecurringAmountScope
 import app.financialgps.domain.RecurringItem
-import app.financialgps.domain.RecurringSeries
 import app.financialgps.domain.RecurringStatus
 import app.financialgps.domain.ThemePreference
 import app.financialgps.domain.categoryDisplayName
 import app.financialgps.domain.TransactionDetails
 import app.financialgps.domain.formatIdr
+import app.financialgps.domain.InstallmentDraft
+import app.financialgps.domain.RecurringSeries
+import app.financialgps.ui.recurring.InstallmentEditorSheet
+import app.financialgps.ui.recurring.InstallmentList
+import app.financialgps.ui.recurring.InstallmentPaymentSheet
+import app.financialgps.ui.recurring.RecurringView
 import app.financialgps.ui.recurring.AddEditRecurringSheet
 import app.financialgps.ui.recurring.ConfirmEditOccurrenceSheet
 import app.financialgps.ui.recurring.RecurringEditRequest
@@ -193,6 +200,7 @@ import app.financialgps.ui.components.MascotSpeechOverlay
 import app.financialgps.ui.components.MascotEmptyContext
 import app.financialgps.ui.components.MascotEmptyState
 import app.financialgps.ui.components.PastelConfettiOverlay
+import app.financialgps.ui.components.SegmentedPillRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -215,6 +223,7 @@ private sealed interface Page {
     data class EditWallet(val id: Long?, val creditDefault: Boolean = false) : Page
     data object Budgets : Page
     data class Budget(val id: Long) : Page
+    data class EventBudget(val id: String) : Page
     data class NewBudget(val type: BudgetType, val categoryId: Long? = null) : Page
     data class EditBudget(val id: Long) : Page
     data object Categories : Page
@@ -224,6 +233,8 @@ private sealed interface Page {
     data object Templates : Page
     data class EditTemplate(val id: Long?) : Page
 }
+
+private data class EventBudgetEditorRequest(val id: String? = null)
 
 private data class BillPaymentRequest(val accountId: Long, val amount: Long)
 
@@ -242,7 +253,7 @@ private fun workspaceDestination(page: Page?, tab: MainTab) = when (page) {
     Page.Recurring, is Page.RecurringDetail -> WorkspaceDestination.RECURRING
     Page.AssetOverview, is Page.Assets -> WorkspaceDestination.ASSETS
     is Page.Debts -> WorkspaceDestination.DEBTS
-    Page.Budgets, is Page.Budget, is Page.NewBudget, is Page.EditBudget -> WorkspaceDestination.BUDGETS
+    Page.Budgets, is Page.EventBudget, is Page.Budget, is Page.NewBudget, is Page.EditBudget -> WorkspaceDestination.BUDGETS
     Page.Categories, is Page.Category, is Page.EditCategory -> WorkspaceDestination.CATEGORIES
     Page.CategoryRules -> WorkspaceDestination.RULES
     Page.Templates, is Page.EditTemplate -> WorkspaceDestination.TEMPLATES
@@ -331,6 +342,10 @@ private fun MainShellContent(
     var entry by remember { mutableStateOf<EntryRequest?>(null) }
     var billPayment by remember { mutableStateOf<BillPaymentRequest?>(null) }
     var recurringEditor by remember { mutableStateOf<RecurringEditRequest?>(null) }
+    var installmentEditor by remember { mutableStateOf<RecurringEditRequest?>(null) }
+    var installmentPayment by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var installmentDeletion by remember { mutableStateOf<RecurringSeries?>(null) }
+    var recurringView by remember { mutableStateOf(RecurringView.ALL) }
     var recurringOccurrence by remember { mutableStateOf<OccurrenceRequest?>(null) }
     var recurringRefresh by remember { mutableIntStateOf(0) }
     var adjustWallet by remember { mutableStateOf<Long?>(null) }
@@ -338,6 +353,7 @@ private fun MainShellContent(
     var deletion by remember { mutableStateOf<MasterDataDeletion?>(null) }
     var budgetType by remember { mutableStateOf(BudgetType.REPEATED) }
     var choosingBudgetType by remember { mutableStateOf(false) }
+    var eventBudgetEditor by remember { mutableStateOf<EventBudgetEditorRequest?>(null) }
     var historyFilters by remember { mutableStateOf(HistoryFilters()) }
     var reportSelection by remember { mutableStateOf(ReportsSelection()) }
     var settingsBusy by remember { mutableStateOf(false) }
@@ -421,6 +437,10 @@ private fun MainShellContent(
         cancelReceipt()
         entry = null
         billPayment = null
+        eventBudgetEditor = null
+        installmentEditor = null
+        installmentPayment = null
+        installmentDeletion = null
         recurringEditor = null
         recurringOccurrence = null
         selectedDebt = null
@@ -444,7 +464,8 @@ private fun MainShellContent(
     val pending = launchInbox?.pending?.collectAsState()?.value?.firstOrNull()
     val sheetIsOpen = entry != null || billPayment != null || selectedDebt != null || adjustWallet != null || deletion != null ||
         choosingBudgetType || loadingReceipt != null || ruleEditor != null || assetSheet != null || customizingHome ||
-        recurringEditor != null || recurringOccurrence != null || page.isEditor()
+        recurringEditor != null || recurringOccurrence != null || eventBudgetEditor != null ||
+        installmentEditor != null || installmentPayment != null || installmentDeletion != null || page.isEditor()
     val modalIsOpen = sheetIsOpen || paletteOpen
     LaunchedEffect(pending, data != null, saving, settingsBusy, modalIsOpen) {
         val delivery = pending ?: return@LaunchedEffect
@@ -523,8 +544,10 @@ private fun MainShellContent(
             if (target.recurringId != null) {
                 select(MainTab.MORE)
                 open(Page.Recurring)
-                recurringOccurrence = target.recurringId.takeIf { id -> data.openRecurring.any { it.occurrence.id == id } }
-                    ?.let { OccurrenceRequest(it) }
+                data.openRecurring.firstOrNull { it.occurrence.id == target.recurringId }?.let { item ->
+                    if (item.series.installment == null) recurringOccurrence = OccurrenceRequest(item.occurrence.id)
+                    else installmentPayment = item.series.id to false
+                }
             } else if (target.assetId != null) {
                 select(MainTab.MORE)
                 openAsset(AssetGroup.INVESTMENT, target.assetId)
@@ -613,10 +636,12 @@ private fun MainShellContent(
 
     fun showOccurrence(item: RecurringItem) {
         error = null
-        recurringOccurrence = OccurrenceRequest(item.occurrence.id)
+        if (item.series.installment == null) recurringOccurrence = OccurrenceRequest(item.occurrence.id)
+        else installmentPayment = item.series.id to false
     }
 
     fun skipOccurrence(item: RecurringItem) {
+        if (item.series.installment != null) return
         change("Couldn't skip this occurrence.", { store.recurring.skip(item.occurrence.id, zone) }) {
             recurringOccurrence = null
             recurringRefresh++
@@ -656,6 +681,10 @@ private fun MainShellContent(
 
     fun confirmOccurrence(item: RecurringItem) {
         val (series, occurrence) = item
+        if (series.installment != null) {
+            showOccurrence(item)
+            return
+        }
         val payment = TransactionDetails(series.type, occurrence.expected, series.walletId, series.destinationId,
             series.categoryId, series.notes ?: series.title, today.atStartOfDayIn(zone), rawMerchant = series.matchedRawName)
         changeWithResult("Couldn't confirm this occurrence.", {
@@ -1050,6 +1079,7 @@ private fun MainShellContent(
                                         transfer = { showEntry(EntryRequest(TransactionType.TRANSFER, source = it.id)) },
                                         pay = { account, amount -> pay(account.id, amount) },
                                         adjust = { account -> error = null; adjustWallet = account.id },
+                                        installment = { series -> error = null; installmentPayment = series.id to false },
                                         unarchive = { id -> change("Couldn't restore the account.", { store.unarchiveAccount(id) }) },
                                         onCopyResult = { copied ->
                                             scope.launch {
@@ -1064,7 +1094,7 @@ private fun MainShellContent(
                                             addWallet, addCredit, orderWallets, { open(Page.Debts()) }, actions, ::openEntry)
                                     } else if (page is Page.Wallet) {
                                         WalletDetail(data, page.id, ::back, { actions.edit(it.id) }, actions.transfer, actions.pay,
-                                            actions.adjust, ::openEntry, masked = masked)
+                                            actions.adjust, ::openEntry, masked = masked, onInstallment = actions.installment)
                                     } else {
                                         WalletsScreen(data, focusCredit, initialId, masked, saving, ::back, addWallet, addCredit,
                                             { open(Page.Wallet(it)) }, orderWallets, { open(Page.Debts()) }, actions)
@@ -1077,7 +1107,25 @@ private fun MainShellContent(
                                     else DebtHub(data, page.person, ::back, { open(Page.Debts(it)) }, record) { showEntry(EntryRequest(startInDebt = true)) }
                                 }
                                 Page.Recurring, is Page.RecurringDetail -> {
-                                    val addSeries = { error = null; recurringEditor = RecurringEditRequest() }
+                                    val addSeries = {
+                                        error = null
+                                        if (recurringView == RecurringView.INSTALLMENTS) installmentEditor = RecurringEditRequest()
+                                        else recurringEditor = RecurringEditRequest()
+                                    }
+                                    val controls: @Composable () -> Unit = {
+                                        SegmentedPillRow(RecurringView.entries, recurringView, { recurringView = it },
+                                            RecurringView::label, groupLabel = "Recurring plans")
+                                    }
+                                    val installments = data.snapshot.recurringSeries.filter { it.installment != null }
+                                    val installmentContent: (@Composable () -> Unit)? =
+                                        if (recurringView == RecurringView.REGULAR || (installments.isEmpty() && recurringView == RecurringView.ALL)) null
+                                        else {{
+                                            if (installments.isEmpty()) SingleLineText("No installment plans", style = LocalAppTypography.current.bodyMd)
+                                            InstallmentList(installments, masked, saving,
+                                                onPayment = { series, early -> error = null; installmentPayment = series.id to early },
+                                                onEdit = { error = null; installmentEditor = RecurringEditRequest(seriesId = it.id) },
+                                                onDelete = { installmentDeletion = it })
+                                        }}
                                     val editSeries: (RecurringSeries) -> Unit = {
                                         error = null
                                         recurringEditor = RecurringEditRequest(seriesId = it.id)
@@ -1100,10 +1148,11 @@ private fun MainShellContent(
                                             error.takeUnless { modalIsOpen }, ::back, addSeries, editSeries, changeStatus,
                                             onDelete = { id -> change("Couldn't delete the recurring series.", { store.recurring.delete(id) }) },
                                             onScan = ::scanRecurring, onClean = clean, onOpen = ::showOccurrence, onUndo = undo,
-                                            onConfirm = ::confirmOccurrence, onSkip = ::skipOccurrence)
+                                            onConfirm = ::confirmOccurrence, onSkip = ::skipOccurrence,
+                                            controls = controls, installmentContent = installmentContent, showRegular = recurringView != RecurringView.INSTALLMENTS)
                                     } else {
                                         RecurringScreen(data, masked, saving, ::back, addSeries, editSeries, changeStatus,
-                                            ::scanRecurring, clean, ::showOccurrence, undo)
+                                            ::scanRecurring, clean, ::showOccurrence, undo, controls, installmentContent, recurringView != RecurringView.INSTALLMENTS)
                                     }
                                 }
                                 Page.Categories -> if (wide) CategoryWorkspace(data, saving, ::back,
@@ -1139,6 +1188,15 @@ private fun MainShellContent(
                                 is Page.Budget -> BudgetDetail(
                                     data, page.id, ::back, { open(Page.EditBudget(page.id)) }, { deleteBudget(page.id) }, ::openEntry,
                                 )
+                                is Page.EventBudget -> data.addedBudgets.firstOrNull { it.budget.id == page.id }?.let { progress ->
+                                    AddedBudgetDetail(progress, data, masked, saving, error.takeUnless { eventBudgetEditor != null },
+                                        ::back, { error = null; eventBudgetEditor = EventBudgetEditorRequest(page.id) }, ::openEntry,
+                                        onAssign = { ids, budget, done ->
+                                            change("Couldn't update the linked expenses.", { store.assignAddedBudget(ids, budget, zone) }, done)
+                                        },
+                                        onDelete = { change("Couldn't delete this budget.", { store.deleteBudget(page.id.toLong()) }, ::back) },
+                                    )
+                                }
                                 Page.Budgets -> if (wide) BudgetWorkspace(data, budgetType, { budgetType = it }, masked, saving,
                                     error.takeUnless { modalIsOpen }, ::back, { choosingBudgetType = true }, { open(Page.Budget(it)) },
                                     onSetLimit = { open(Page.NewBudget(BudgetType.REPEATED, it)) },
@@ -1150,10 +1208,11 @@ private fun MainShellContent(
                                             done()
                                             scope.launch { snackbar.showSnackbar("Copied limits for $count budgets") }
                                         }
-                                    })
+                                    }, onAddEvent = { eventBudgetEditor = EventBudgetEditorRequest() }, onEvent = { open(Page.EventBudget(it)) })
                                 else BudgetsScreen(data, budgetType, { budgetType = it },
                                     { choosingBudgetType = true }, { open(Page.Budget(it)) }, ::back,
-                                    onEdit = { open(Page.EditBudget(it)) })
+                                    onEdit = { open(Page.EditBudget(it)) }, masked = masked,
+                                    onAddEvent = { eventBudgetEditor = EventBudgetEditorRequest() }, onEvent = { open(Page.EventBudget(it)) })
                                 is Page.EditWallet, is Page.EditCategory, is Page.EditTemplate, is Page.NewBudget, is Page.EditBudget ->
                                     editPage(page)
                                 null -> when (tab) {
@@ -1418,11 +1477,75 @@ private fun MainShellContent(
             if (loadingReceipt != null) ReceiptLoadingSheet(::cancelReceipt)
             if (choosingBudgetType) BudgetTypeSheet(
                 onClose = { choosingBudgetType = false },
+                onAdded = { choosingBudgetType = false; eventBudgetEditor = EventBudgetEditorRequest() },
                 onSelect = { type ->
                     choosingBudgetType = false
                     open(Page.NewBudget(type))
                 },
             )
+            eventBudgetEditor?.let { request ->
+                val budget = data.snapshot.addedBudgets.firstOrNull { it.id == request.id }
+                AddedBudgetEditor(budget, today, saving, error, { eventBudgetEditor = null; error = null }) { draft ->
+                    changeWithResult("Couldn't save this budget.", { store.saveAddedBudget(draft, request.id) }) { id ->
+                        eventBudgetEditor = null
+                        if (request.id == null) open(Page.EventBudget(id))
+                    }
+                }
+            }
+            installmentEditor?.let { request ->
+                val existing = data.snapshot.recurringSeries.firstOrNull { it.id == request.seriesId }
+                val close = { installmentEditor = null; error = null }
+                key(request) {
+                    InstallmentEditorSheet(data, existing, request.origin, saving, error, close,
+                        onCreate = { details, draft, title, origin ->
+                            change("Couldn't create the installment plan.", {
+                                store.installments.create(details, draft, zone, allowRuleCategory = false, title = title, originId = origin)
+                            }) {
+                                close()
+                                reminders.requestPermission()
+                                recurringView = RecurringView.ALL
+                            }
+                        },
+                        onEdit = { title, monthly ->
+                            change("Couldn't update the installment plan.", {
+                                store.installments.edit(checkNotNull(existing).id, title, monthly)
+                            }, close)
+                        },
+                        onRegular = if (existing != null) null else {{
+                            close()
+                            recurringView = RecurringView.ALL
+                            recurringEditor = request
+                        }},
+                    )
+                }
+            }
+            installmentPayment?.let { (id, early) ->
+                data.snapshot.recurringSeries.firstOrNull { it.id == id && it.status == RecurringStatus.ACTIVE }?.let { series ->
+                    key(id, early) {
+                        InstallmentPaymentSheet(series, early, data, masked, saving, error,
+                            { installmentPayment = null; error = null }) { source ->
+                            changeWithResult("Couldn't record this payment.", {
+                                commitWithMilestone(series.walletId, false) { store.installments.pay(id, source, early, zone, expectedPaid = series.installment?.paid) }
+                            }) { milestone ->
+                                installmentPayment = null
+                                if (milestone) celebrate()
+                                scope.launch { snackbar.showSnackbar("Installment payment recorded") }
+                            }
+                        }
+                    }
+                }
+            }
+            installmentDeletion?.let { series ->
+                androidx.compose.material3.AlertDialog(onDismissRequest = { if (!saving) installmentDeletion = null },
+                    title = { Text("Delete this installment plan?") },
+                    text = { Text("The original purchase and recorded payments will stay in the ledger.") },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton({
+                            change("Couldn't delete the installment plan.", { store.recurring.delete(series.id) }) { installmentDeletion = null }
+                        }, enabled = !saving) { Text("Delete") }
+                    },
+                    dismissButton = { androidx.compose.material3.TextButton({ installmentDeletion = null }) { Text("Cancel") } })
+            }
             recurringEditor?.let { request ->
                 key(request) {
                     val duplicate = request.origin?.let {
@@ -1431,6 +1554,12 @@ private fun MainShellContent(
                     AddEditRecurringSheet(request, data, duplicate, saving, error,
                         onClose = { recurringEditor = null; error = null },
                         onExisting = { recurringEditor = RecurringEditRequest(seriesId = it.id); error = null },
+                        onInstallment = if (request.seriesId != null || request.origin?.let {
+                            it.details.type != TransactionType.EXPENSE || data.accounts[it.details.accountId]?.details?.group != AccountGroup.CREDIT_CARD
+                        } == true) null else {{
+                            recurringEditor = null
+                            installmentEditor = request
+                        }},
                         onSave = { draft, separate ->
                             change("Couldn't save the recurring transaction. Check the dates and accounts.", {
                                 store.recurring.save(draft, zone, request.origin?.id, separate)
@@ -1468,7 +1597,7 @@ private fun MainShellContent(
             }
 
             billPayment?.let { request ->
-                data.accounts[request.accountId]?.let { account ->
+                data.regularCreditAccounts[request.accountId]?.let { account ->
                     key(request) {
                         PayBillSheet(account, request.amount, data.activeAccounts, masked, saving, error,
                             onClose = { if (!saving) { billPayment = null; error = null } }) { source, amount ->
@@ -1494,11 +1623,13 @@ private fun MainShellContent(
                             (it.ledgerType == TransactionType.TRANSFER || data.categories[it.details.categoryId]?.isSystem == false)
                     }?.let { row -> { openRuleFromTransaction(row.details) } }
                     fun save(details: TransactionDetails, split: ExpenseSplit?, another: Boolean, legacy: Boolean,
-                        allowRuleCategory: Boolean, done: () -> Unit = {}) {
+                        allowRuleCategory: Boolean, installment: InstallmentDraft?, done: () -> Unit = {}) {
                         changeWithResult("Couldn't save the transaction. Check the amounts and wallets.", {
                             commitWithMilestone(details.toAccountId, request.entry == null && details.type == TransactionType.INCOME) {
                                 when {
-                                    request.entry != null -> store.editTransaction(request.entry.id, details, preserveLegacyMetadata = legacy)
+                                    request.entry != null -> store.editTransaction(request.entry.id, details, preserveLegacyMetadata = legacy,
+                                        changeAddedBudget = true, zone = zone)
+                                    installment != null -> store.installments.create(details, installment, zone, allowRuleCategory)
                                     split != null -> store.splitExpense(details, split.person, split.amount,
                                         request.receipt?.parsed?.externalAccountKey, allowRuleCategory, zone)
                                     else -> store.recordTransaction(details, zone, request.receipt?.parsed?.externalAccountKey, allowRuleCategory)
@@ -1518,7 +1649,7 @@ private fun MainShellContent(
                         onDetailed = ::showEntry,
                         onScan = (receiptPlatform::pickReceipt).takeIf { receiptPlatform.supported },
                         onBuildRule = buildRule,
-                    ) { details, another, allowRuleCategory, done -> save(details, null, another, legacy = false, allowRuleCategory, done) }
+                    ) { details, another, allowRuleCategory, installment, done -> save(details, null, another, legacy = false, allowRuleCategory, installment, done) }
                     else TransactionWizard(
                         request, data, saving, error,
                         onClose = { entry = null; error = null },
@@ -1536,6 +1667,11 @@ private fun MainShellContent(
                         },
                         onEditParent = { id -> data.snapshot.ledger.firstOrNull { it.id == id }?.let(::openEntry) },
                         onViewDebt = { id -> entry = null; selectedDebt = id },
+                        onViewInstallment = { id ->
+                            entry = null
+                            recurringView = RecurringView.INSTALLMENTS
+                            open(Page.RecurringDetail(id))
+                        },
                         onCreateSuggestedCategory = { suggestion, done ->
                             changeWithResult("Couldn't add the category.", { store.createSuggestedCategory(suggestion) }, done)
                         },
@@ -1549,8 +1685,8 @@ private fun MainShellContent(
                                 store.recordLoan(loan.direction, loan.person, loan.amount, loan.wallet, loan.at, loan.due, loan.note)
                             }) { entry = null }
                         },
-                    ) { details, split, allowRuleCategory ->
-                        save(details, split, another = false, legacy = true, allowRuleCategory)
+                    ) { details, split, allowRuleCategory, installment ->
+                        save(details, split, another = false, legacy = true, allowRuleCategory, installment)
                     }
                 }
             }
@@ -1672,6 +1808,7 @@ private fun MainShellContent(
                     add(PaletteCommand("series:${series.id}", series.title, CommandGroup.RECURRING, Res.drawable.ph_arrows_clockwise, "Subscription") {
                         navigate(WorkspaceDestination.RECURRING)
                         if (wide) open(Page.RecurringDetail(series.id))
+                        else if (series.installment != null) installmentEditor = RecurringEditRequest(seriesId = series.id)
                         else recurringEditor = RecurringEditRequest(seriesId = series.id)
                     })
                 }

@@ -83,6 +83,8 @@ data class TransactionDetails(
     val spendingTag: SpendingTag? = null,
     val title: String? = null,
     val excludeFromBudget: Boolean = false,
+    val addedBudgetId: String? = null,
+    val recurringId: String? = null,
 ) {
     init {
         require(amount > 0)
@@ -111,6 +113,7 @@ data class LedgerEntry(
     val assetId: String? = null,
     val isAssetTransfer: Boolean = false,
     val nonCashAssetProfit: Boolean = false,
+    val excludedFromCategoryBudgets: Boolean = false,
 ) {
     val countsAsDebtMovement: Boolean get() = debtRole != null && debtRole != DebtEntryRole.WRITE_OFF_EXPENSE
     val ledgerType: TransactionType get() = if (isAssetTransfer) TransactionType.TRANSFER else details.type

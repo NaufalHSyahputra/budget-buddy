@@ -187,6 +187,9 @@ internal fun BudgetsScreen(
     onBudget: (Long) -> Unit,
     onBack: () -> Unit,
     onEdit: (Long) -> Unit = {},
+    masked: Boolean = false,
+    onAddEvent: () -> Unit,
+    onEvent: (String) -> Unit,
 ) {
     val typography = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -195,6 +198,7 @@ internal fun BudgetsScreen(
         (it.stored.budget.schedule is BudgetSchedule.Repeated) == (type == BudgetType.REPEATED)
     }
     ScreenHeader("Budgets", onBack) { SecondaryAction("New Budget", onCreate, icon = Res.drawable.ph_plus) }
+    DailySpendingCard(data, masked)
     SegmentedPillRow(
         BudgetType.entries, selected, onType,
         { "${it.label()} (${forType(it).count { budget -> budget.progress.lifecycle != BudgetLifecycle.EXPIRED }})" },
@@ -221,6 +225,7 @@ internal fun BudgetsScreen(
         )
         if (showExpired) expired.forEach { summary -> BudgetCard(summary, keyboardSelected = summary.stored.id == selection, onClick = { onBudget(summary.stored.id) }) }
     }
+    AddedBudgetSection(data, masked, onAddEvent, onEvent)
 }
 
 @Composable

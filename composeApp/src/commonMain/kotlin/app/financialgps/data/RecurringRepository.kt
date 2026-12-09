@@ -35,7 +35,7 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
             val bySeries = all.groupBy { it.seriesId }
             val activeWallets = accounts().executeAsList().filter { it.is_archived == 0L }.mapTo(mutableSetOf()) { it.id }
             schedule.filter {
-                it.status == RecurringStatus.ACTIVE && it.walletId in activeWallets &&
+                it.installment == null && it.status == RecurringStatus.ACTIVE && it.walletId in activeWallets &&
                     (it.destinationId == null || it.destinationId in activeWallets)
             }.mapNotNull { series ->
                 val old = bySeries[series.id].orEmpty()
@@ -59,6 +59,7 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
         val today = now.toLocalDateTime(zone).date
         validate(draft.walletId, draft.destinationId, draft.categoryId, draft.type)
         val old = draft.id.takeIf(String::isNotEmpty)?.let { series(it) }
+        require(draft.installment == null && old?.installment == null) { "Use the installment editor" }
         if (origin != null && old == null && !separate) {
             val entry = transaction(origin).executeAsOne().toDomain()
             val existing = recurringSeries().executeAsList().map(Recurring_series::asRecurring)
@@ -89,6 +90,7 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
 
     fun changeStatus(id: String, status: RecurringStatus, zone: TimeZone) = store.write {
         val old = series(id)
+        require(old.installment == null) { "Use the installment editor" }
         val now = clock.now()
         val today = now.toLocalDateTime(zone).date
         if (status == RecurringStatus.ACTIVE && old.status != RecurringStatus.ACTIVE) {
@@ -167,7 +169,7 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
 
     fun cleanStale(today: LocalDate): Int = store.write {
         val targets = recurringSeries().executeAsList().map(Recurring_series::asRecurring).filter {
-            RecurringEngine.isStale(it, occurrences(it.id), today)
+            it.installment == null && RecurringEngine.isStale(it, occurrences(it.id), today)
         }
         val now = clock.now()
         targets.forEach { persist(it.copy(status = RecurringStatus.INACTIVE), now) }
@@ -176,10 +178,11 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
 
     /** Called inside the same SQL transaction as the ledger insert. */
     fun linkManual(queries: FinanceQueries, id: Long, details: TransactionDetails, now: Instant, zone: TimeZone) = with(queries) {
+        if (details.recurringId != null) return@with
         val logged = details.transactionAt.toLocalDateTime(zone).date
         val name = RecurringPatternDetector.normalize(details.rawMerchant?.takeIf(String::isNotBlank) ?: details.note.orEmpty())
         val matched = recurringSeries().executeAsList().map(Recurring_series::asRecurring).asSequence()
-            .filter { it.status == RecurringStatus.ACTIVE && it.mode == RecurringMode.MANUAL_CONFIRM &&
+            .filter { it.installment == null && it.status == RecurringStatus.ACTIVE && it.mode == RecurringMode.MANUAL_CONFIRM &&
                 RecurringPatternDetector.matchesRoute(it, details) &&
                 (if (name.isNotBlank()) it.nameKey == name
                 else it.categoryId != null && it.categoryId == details.categoryId && !it.variable && it.amount == details.amount) }
@@ -274,14 +277,15 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
     private fun FinanceQueries.occurrence(id: String) = recurringOccurrenceById(id).executeAsOne().asOccurrence()
     private fun FinanceQueries.occurrences(id: String) = recurringForSeries(id).executeAsList().map(Recurring_occurrences::asOccurrence)
 
-    private fun FinanceQueries.persist(series: RecurringSeries, now: Instant) {
+    internal fun FinanceQueries.persist(series: RecurringSeries, now: Instant) {
+        val storedStatus = if (series.status == RecurringStatus.COMPLETED) RecurringStatus.INACTIVE else series.status
         if (recurringSeriesById(series.id).executeAsOneOrNull() == null) saveRecurringSeries(
             series.id, series.title, series.matchedRawName, series.type.name, series.mode.name, series.amount,
             series.variable.toSqlFlag(), series.minimum, series.maximum, series.walletId.toString(),
             series.destinationId?.toString(), series.categoryId?.toString(), series.schedule.cadence.name,
             series.schedule.dayOfMonth?.toLong(), series.schedule.dayOfWeek?.toLong(), series.schedule.weekend.name,
             series.nextNominal.dateEpoch(), series.nextDue.dateEpoch(), series.lastPaid?.dateEpoch(),
-            series.endDate?.dateEpoch(), series.status.name, series.source.name, series.reminderDays.toLong(),
+            series.endDate?.dateEpoch(), storedStatus.name, series.source.name, series.reminderDays.toLong(),
             series.notes, now.toEpochMilliseconds(), now.toEpochMilliseconds(),
         ) else updateRecurringSeries(
             series.title, series.matchedRawName, series.type.name, series.mode.name, series.amount,
@@ -289,9 +293,12 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
             series.destinationId?.toString(), series.categoryId?.toString(), series.schedule.cadence.name,
             series.schedule.dayOfMonth?.toLong(), series.schedule.dayOfWeek?.toLong(), series.schedule.weekend.name,
             series.nextNominal.dateEpoch(), series.nextDue.dateEpoch(), series.lastPaid?.dateEpoch(),
-            series.endDate?.dateEpoch(), series.status.name, series.source.name, series.reminderDays.toLong(),
+            series.endDate?.dateEpoch(), storedStatus.name, series.source.name, series.reminderDays.toLong(),
             series.notes, now.toEpochMilliseconds(), series.id,
         )
+        series.installment?.let {
+            setInstallmentTerms(it.principal, it.tenor.toLong(), it.paid.toLong(), it.originTransactionId?.toString(), series.id)
+        }
     }
 
     private fun FinanceQueries.persist(item: RecurringOccurrence) {
@@ -332,7 +339,8 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
 internal fun coveringSeries(
     series: List<RecurringSeries>, occurrences: List<RecurringOccurrence>, entry: LedgerEntry, zone: TimeZone,
 ): RecurringSeries? {
-    val matching = series.filter { it.status == RecurringStatus.ACTIVE || it.status == RecurringStatus.SUGGESTED }
+    series.firstOrNull { it.installment?.originTransactionId == entry.id }?.let { return it }
+    val matching = series.filter { it.installment == null && (it.status == RecurringStatus.ACTIVE || it.status == RecurringStatus.SUGGESTED) }
     val linked = occurrences.firstOrNull { it.transactionId == entry.id }
     if (linked != null) return matching.firstOrNull { it.id == linked.seriesId }
     val date = entry.details.transactionAt.toLocalDateTime(zone).date
@@ -354,7 +362,12 @@ internal fun Recurring_series.asRecurring() = RecurringSeries(
     RecurringSchedule(RecurringCadence.valueOf(cadence), day_of_month?.toInt(), day_of_week?.toInt(), RecurringWeekend.valueOf(weekend_adjustment)),
     next_nominal_date_epoch.dateKey(), RecurringMode.valueOf(execution_mode), is_variable_amount != 0L,
     amount_min_idr, amount_max_idr, destination_wallet_id?.toLong(), last_paid_date_epoch?.dateKey(), end_date_epoch?.dateKey(),
-    RecurringStatus.valueOf(status), RecurringSource.valueOf(source), reminder_days_before.toInt(), notes,
+    if (schedule_type == "INSTALLMENT" && paid_installments == total_installments) RecurringStatus.COMPLETED else RecurringStatus.valueOf(status),
+    RecurringSource.valueOf(source), reminder_days_before.toInt(), notes,
+    if (schedule_type == "INSTALLMENT") InstallmentProgress(
+        requireNotNull(principal_amount_idr), requireNotNull(total_installments).toInt(), paid_installments.toInt(),
+        origin_transaction_id?.toLong(),
+    ) else null,
 )
 
 internal fun Recurring_occurrences.asOccurrence() = RecurringOccurrence(
@@ -363,5 +376,5 @@ internal fun Recurring_occurrences.asOccurrence() = RecurringOccurrence(
 )
 
 // A due date is a calendar day. UTC keys keep it stable when the device's time zone changes.
-private fun LocalDate.dateEpoch() = atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
-private fun Long.dateKey() = Instant.fromEpochMilliseconds(this).toLocalDateTime(TimeZone.UTC).date
+internal fun LocalDate.dateEpoch() = atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+internal fun Long.dateKey() = Instant.fromEpochMilliseconds(this).toLocalDateTime(TimeZone.UTC).date

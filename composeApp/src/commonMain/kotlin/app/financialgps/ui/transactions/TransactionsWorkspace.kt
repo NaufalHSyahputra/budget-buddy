@@ -626,5 +626,5 @@ private fun ProjectedInspector(
     SingleLineText(data.accounts[item.series.walletId]?.details?.name.orEmpty(), style = type.labelMd)
     item.series.notes?.let { Text(it, style = type.bodySm) }
     PrimaryButton("Confirm & Pay", { actions.payOccurrence(item) }, Modifier.fillMaxWidth(), enabled = !busy)
-    WorkspaceLink("Skip", { actions.skipOccurrence(item) }, enabled = !busy)
+    if (item.series.installment == null) WorkspaceLink("Skip", { actions.skipOccurrence(item) }, enabled = !busy)
 }
