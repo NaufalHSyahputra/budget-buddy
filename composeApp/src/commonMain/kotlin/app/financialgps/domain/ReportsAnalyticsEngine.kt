@@ -33,6 +33,9 @@ internal object ReportsAnalyticsEngine {
         entry.details.type != TransactionType.TRANSFER && !entry.countsAsDebtMovement && !entry.isAssetTransfer &&
             category?.isHidden == false && (!category.isSystem || entry.details.type == TransactionType.EXPENSE)
 
+    fun includesBudgetExpense(entry: LedgerEntry, category: Category?): Boolean =
+        entry.details.type == TransactionType.EXPENSE && !entry.details.excludeFromBudget && includes(entry, category)
+
     fun analyze(
         period: ReportPeriod,
         zone: TimeZone,

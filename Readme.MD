@@ -2,12 +2,15 @@
 
 BudgetBuddy is a local-first personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Every device keeps its ledger in a local SQLite database. The app works without an account or an internet connection.
 
+Current release is **1.8.1** with `VERSION_CODE = 16`. Migration [`11.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/11.sqm) advances SQLite to `PRAGMA user_version = 12`.
+
 ## Features
 
 - **Payday dashboard** shows spendable balances, Daily Safe-to-Spend, and cycle cash flow. Use **Customize Home** from Home or Settings to reorder seven widgets, choose which ones appear, and show or hide the cycle savings rate. The eye toggle masks amounts.
 - **Appearance** offers five accent palettes in Light and Dark mode and 16 wallet card styles.
 - **Wallets and accounts** cover cash, bank accounts, e-wallets, savings, and Credit & PayLater. Tap a wallet on Home to see its balance, payday cycle, and transactions. Balances update when you record a transaction, and you can reconcile a wallet with a balance adjustment.
 - **Transactions** include expenses, income, and transfers with optional admin fees. Use the IDR keypad and calculator for quick entry, pin templates for recurring transactions, or search and filter the ledger by date, type, wallet, and category.
+- **Smart rules** use text, wallet, amount, transaction type, or schedule conditions. Preview and apply changes to past transactions, or scan history for learned rules.
 - **Recurring transactions** can wait for confirmation or post automatically. BudgetBuddy finds patterns in local history and shows upcoming bills on Home and in the ledger.
 - **Reports** show cashflow, net balance history, spending pace, and category changes for a payday cycle or custom date range. Tap a category, wallet, or debt to open its matching transactions. Open Budgets from More or the optional Category Budgets widget.
 - **Savings** tracks pockets with or without a goal. Fund them from a wallet or enter an existing balance.

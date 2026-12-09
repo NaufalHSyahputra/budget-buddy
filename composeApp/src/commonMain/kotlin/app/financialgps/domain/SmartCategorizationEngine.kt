@@ -1,5 +1,7 @@
 package app.financialgps.domain
 
+import kotlin.time.Instant
+
 enum class RuleMatchType(val label: String) {
     CONTAINS("Contains"), STARTS_WITH("Starts With"), EXACT("Exact");
 
@@ -19,6 +21,10 @@ data class CategoryRuleDraft(
     val minAmount: Long? = null,
     val maxAmount: Long? = null,
     val enabled: Boolean = true,
+    val ruleName: String? = null,
+    val conditions: RuleConditionGroup? = null,
+    val actions: List<RuleAction>? = null,
+    val stopProcessing: Boolean = true,
 )
 
 data class UserCategoryRule(
@@ -45,6 +51,8 @@ data class CategorizationInput(
     val title: String? = null,
     val reviewedReceipt: Boolean = false,
     val retailItems: Boolean = false,
+    val toWalletId: Long? = null,
+    val transactionAt: Instant? = null,
 )
 
 enum class CategorySuggestionSource(val badge: String) {
@@ -75,8 +83,13 @@ object SmartCategorizationEngine {
         "admin", "food", "cash", "qris", "nmid",
     )
 
-    fun normalizeKeyword(value: String): String =
-        value.trim().lowercase().replace(whitespace, " ").replace(companyPrefix, "").replace(codeSuffix, "").trim()
+    private val channelPrefix = Regex("""^(?:qris(?:\s*[-:]\s*|\s+)|pembayaran\s+|transfer\s+ke\s+|trf\s+|top\s*up\s+)+""")
+    private val timeSuffix = Regex("""(?:[\s,;#–-]+(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{1,2}:\d{2}(?::\d{2})?))+$""")
+
+    fun normalizeKeyword(value: String): String {
+        val key = value.trim().lowercase().replace(whitespace, " ").replace(channelPrefix, "").replace(companyPrefix, "")
+        return key.replace(codeSuffix, "").replace(timeSuffix, "").replace(codeSuffix, "").trim()
+    }
 
     internal fun keyword(input: CategorizationInput): String? {
         val raw = input.rawMerchant?.takeIf { it.isNotBlank() }
@@ -107,11 +120,11 @@ object SmartCategorizationEngine {
         rules: List<UserCategoryRule>,
     ): Sequence<UserCategoryRule> = rules.asSequence().filter {
         val rule = it.draft
-        rule.enabled && rule.categoryId in categoryIds &&
+        rule.enabled && rule.conditions == null && rule.categoryId in categoryIds &&
             (rule.walletId == null || rule.walletId == input.walletId) &&
             (rule.minAmount == null || input.amount?.let { amount -> amount >= rule.minAmount } == true) &&
             (rule.maxAmount == null || input.amount?.let { amount -> amount <= rule.maxAmount } == true) &&
-            rule.matchType.matches(key, it.normalizedKeyword)
+            rule.matchType.matches(key, normalizeKeyword(rule.keyword))
     }.sortedWith(userOrder)
 
     fun evaluate(
@@ -121,14 +134,7 @@ object SmartCategorizationEngine {
         learnedRules: List<LearnedCategoryRule> = emptyList(),
     ): CategorizationResult {
         if (input.type == TransactionType.TRANSFER) return CategorizationResult()
-        val keys = if (input.reviewedReceipt) {
-            val title = input.title?.takeIf(String::isNotBlank) ?: input.rawMerchant
-            val titleKey = title?.let(::normalizeKeyword)?.takeIf(String::isNotBlank)
-            val noteKey = input.note?.trim()?.lowercase()?.replace(whitespace, " ")?.takeIf(String::isNotBlank)
-            if (input.retailItems) listOfNotNull(noteKey, titleKey).distinct() else listOfNotNull(titleKey, noteKey).distinct()
-        } else if (!input.title.isNullOrBlank()) {
-            listOfNotNull(keyword(input.copy(rawMerchant = input.title)), keyword(input.copy(rawMerchant = null, title = null))).distinct()
-        } else listOfNotNull(keyword(input))
+        val keys = ruleKeys(input)
         val eligible = categories.filter { !it.isSystem && it.type.name == input.type.name }
         val categoryIds = eligible.mapTo(mutableSetOf(), Category::id)
         var missing: MissingCategorySuggestion? = null
@@ -137,10 +143,11 @@ object SmartCategorizationEngine {
                 .map { CategorySuggestion(it.draft.categoryId, CategorySuggestionSource.USER_RULE) }
             val learned = learnedRules.asSequence()
                 .filter {
-                    it.categoryId in categoryIds && (key == it.normalizedKeyword ||
-                        (it.normalizedKeyword.length >= 4 && key.contains(it.normalizedKeyword)))
+                    val normalized = normalizeKeyword(it.normalizedKeyword)
+                    it.categoryId in categoryIds && normalized.isNotBlank() &&
+                        (key == normalized || (normalized.length >= 4 && key.contains(normalized)))
                 }
-                .sortedWith(compareByDescending<LearnedCategoryRule> { it.normalizedKeyword == key }
+                .sortedWith(compareByDescending<LearnedCategoryRule> { normalizeKeyword(it.normalizedKeyword) == key }
                     .thenByDescending { it.matchCount }.thenByDescending { it.lastMatchedAt }.thenBy { it.normalizedKeyword })
                 .map { CategorySuggestion(it.categoryId, CategorySuggestionSource.LEARNED) }
             val archetype = if (input.type == TransactionType.EXPENSE) MerchantLexicon.match(key) else null
@@ -149,7 +156,26 @@ object SmartCategorizationEngine {
             val merchant = resolved?.let { CategorySuggestion(it.id, CategorySuggestionSource.MERCHANT) }
             mine + learned + listOfNotNull(merchant).asSequence()
         }.distinctBy { it.categoryId }.take(3).toList()
-        return CategorizationResult(suggestions.firstOrNull(), suggestions.drop(1), missing)
+        if (userRules.none { it.draft.conditions != null }) {
+            return CategorizationResult(suggestions.firstOrNull(), suggestions.drop(1), missing)
+        }
+        val applied = applyRules(input, RuleOutcome(input.title, input.note, null, false),
+            categories.associateBy(Category::id), userRules)
+        val chosen = applied.categoryId?.let { CategorySuggestion(it, CategorySuggestionSource.USER_RULE) }
+        val ranked = (listOfNotNull(chosen) + suggestions.filter { it.source != CategorySuggestionSource.USER_RULE })
+            .distinctBy { it.categoryId }.take(3)
+        return CategorizationResult(ranked.firstOrNull(), ranked.drop(1), missing)
+    }
+
+    internal fun ruleKeys(input: CategorizationInput): List<String> {
+        return if (input.reviewedReceipt) {
+            val title = input.title?.takeIf(String::isNotBlank) ?: input.rawMerchant
+            val titleKey = title?.let(::normalizeKeyword)?.takeIf(String::isNotBlank)
+            val noteKey = input.note?.let(::normalizeKeyword)?.takeIf(String::isNotBlank)
+            if (input.retailItems) listOfNotNull(noteKey, titleKey).distinct() else listOfNotNull(titleKey, noteKey).distinct()
+        } else if (!input.title.isNullOrBlank()) {
+            listOfNotNull(keyword(input.copy(rawMerchant = input.title)), keyword(input.copy(rawMerchant = null, title = null))).distinct()
+        } else listOfNotNull(keyword(input))
     }
 
     internal fun merchantWords(value: String): String = wordsIn(normalizeKeyword(value))

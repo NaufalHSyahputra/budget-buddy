@@ -15,8 +15,8 @@ import kotlin.time.Instant
 class ReportsNavigationTest {
     @Test
     fun positionsAddBetweenTheFourEqualDestinations() {
-        assertEquals("1.8.0", AppInfo.VERSION_NAME)
-        assertEquals(15, AppInfo.VERSION_CODE)
+        assertEquals("1.8.1", AppInfo.VERSION_NAME)
+        assertEquals(16, AppInfo.VERSION_CODE)
         assertEquals(listOf("Home", "Transaction", null, "Reports", "More"), compactNavigationSlots.map { it?.label })
         assertEquals(MainTab.entries, compactNavigationSlots.filterNotNull())
     }

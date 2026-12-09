@@ -12,7 +12,8 @@ import app.financialgps.ui.templates.TemplateWorkspace
 
 import app.financialgps.ui.theme.LocalAppTypography
 import app.financialgps.ui.rules.RuleEditorRequest
-import app.financialgps.ui.rules.CategoryRuleEditor
+import app.financialgps.ui.rules.ruleRequestFromTransaction
+import app.financialgps.data.RuleApplyScope
 import app.financialgps.ui.rules.RuleBuilderDialog
 import app.financialgps.ui.rules.CategoryRulesScreen
 import app.financialgps.ui.components.SingleLineText
@@ -168,7 +169,6 @@ import app.financialgps.ui.transactions.KeyboardTransactionDialog
 import app.financialgps.ui.transactions.useKeyboardForm
 import app.financialgps.ui.debts.ExpenseSplit
 import app.financialgps.domain.CategoryRuleDraft
-import app.financialgps.domain.SmartCategorizationEngine
 import app.financialgps.ui.wallets.AdjustBalanceSheet
 import app.financialgps.ui.wallets.PayBillSheet
 import app.financialgps.ui.wallets.WalletActions
@@ -623,6 +623,27 @@ private fun MainShellContent(
         }
     }
 
+    fun openRuleFromTransaction(details: TransactionDetails, applyScope: RuleApplyScope = RuleApplyScope.UNCATEGORIZED) {
+        entry = null
+        error = null
+        ruleEditor = ruleRequestFromTransaction(details, applyScope)
+    }
+
+    fun offerRuleForSimilar(previous: LedgerEntry?, updated: TransactionDetails) {
+        if (previous == null || previous.details.categoryId == updated.categoryId) return
+        val category = data?.categories?.get(updated.categoryId)?.takeUnless { it.isSystem } ?: return
+        scope.launch {
+            val count = withContext(storageDispatcher) { store.categorization.countSimilar(updated, previous.id) }
+            if (count >= 2) {
+                val result = snackbar.showSnackbar(
+                    "Apply '${category.name.categoryDisplayName()}' to $count similar transactions & save as rule?",
+                    actionLabel = "Review rule", duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) openRuleFromTransaction(updated, RuleApplyScope.ALL)
+            }
+        }
+    }
+
     fun commitWithMilestone(creditWallet: Long?, newIncome: Boolean, commit: () -> Unit): Boolean = withDatabaseLock {
         val before = creditWallet?.let { id ->
             store.listAccounts().firstOrNull { it.id == id && it.details.group == AccountGroup.CREDIT_CARD }?.balance
@@ -994,6 +1015,15 @@ private fun MainShellContent(
                                             change("Couldn't reorder the rules.", { store.categorization.moveRule(rule.id, offset) })
                                         },
                                         matchCounts = store.categorization::previewCounts,
+                                        onScanHistory = {
+                                            changeWithResult("Couldn't scan past transactions.", store.categorization::backfillLearnedRulesFromHistory) { count ->
+                                                scope.launch { snackbar.showSnackbar(when (count) {
+                                                    0 -> "No new learned rules"
+                                                    1 -> "Learned 1 rule from past transactions"
+                                                    else -> "Learned $count rules from past transactions"
+                                                }) }
+                                            }
+                                        },
                                         onForget = { rule ->
                                             changeWithResult("Couldn't forget the rule.", { store.categorization.forget(rule.normalizedKeyword) }) { forgotten ->
                                                 if (forgotten != null) scope.launch {
@@ -1196,17 +1226,13 @@ private fun MainShellContent(
                                                 add = { showEntry(EntryRequest()) },
                                                 edit = ::openEntry,
                                                 change = { row, details, done ->
-                                                    change("Couldn't update the transaction.", { store.editTransaction(row.id, details) }, done)
+                                                    change("Couldn't update the transaction.", { store.editTransaction(row.id, details) }) {
+                                                        done()
+                                                        offerRuleForSimilar(row, details)
+                                                    }
                                                 },
                                                 duplicate = { showEntry(EntryRequest(prefill = it.details)) },
-                                                rule = { row ->
-                                                    error = null
-                                                    val keyword = row.details.title ?: row.details.rawMerchant ?: row.details.note.orEmpty()
-                                                    val category = data.categories[row.details.categoryId]?.takeUnless { it.isSystem }?.id ?: 0L
-                                                    ruleEditor = RuleEditorRequest(draft = CategoryRuleDraft(
-                                                        SmartCategorizationEngine.normalizeKeyword(keyword), category,
-                                                    ))
-                                                },
+                                                rule = { row -> openRuleFromTransaction(row.details) },
                                                 recurring = { recurringEditor = RecurringEditRequest(origin = it); error = null },
                                                 delete = { row, cascade, done ->
                                                     change("Couldn't delete the transaction.", { store.deleteTransaction(row.id, cascade) }, done)
@@ -1379,7 +1405,7 @@ private fun MainShellContent(
                         change("Couldn't delete the rule.", { store.categorization.deleteRule(id) }, closeRule)
                     }
                 }
-                if (wide) RuleBuilderDialog(request, data, saving, error, closeRule,
+                RuleBuilderDialog(request, data, saving, error, masked, closeRule,
                     store.categorization::preview, saveRule, onApply = { draft, applyScope ->
                         changeWithResult("Couldn't apply this rule.", { store.categorization.saveAndApply(draft, request.id, applyScope) }) { count ->
                             closeRule()
@@ -1388,7 +1414,6 @@ private fun MainShellContent(
                             }
                         }
                     }, onDelete = deleteRule)
-                else CategoryRuleEditor(request, data, saving, error, closeRule, saveRule, deleteRule)
             }
             if (loadingReceipt != null) ReceiptLoadingSheet(::cancelReceipt)
             if (choosingBudgetType) BudgetTypeSheet(
@@ -1464,18 +1489,25 @@ private fun MainShellContent(
 
             entry?.let { request ->
                 key(sheetEpoch, request) {
-                    fun save(details: TransactionDetails, split: ExpenseSplit?, another: Boolean, legacy: Boolean, done: () -> Unit = {}) {
+                    val buildRule = request.entry?.takeIf {
+                        it.parentTransactionId == null && it.debtRole == null && !it.isAssetTransfer && !it.nonCashAssetProfit &&
+                            (it.ledgerType == TransactionType.TRANSFER || data.categories[it.details.categoryId]?.isSystem == false)
+                    }?.let { row -> { openRuleFromTransaction(row.details) } }
+                    fun save(details: TransactionDetails, split: ExpenseSplit?, another: Boolean, legacy: Boolean,
+                        allowRuleCategory: Boolean, done: () -> Unit = {}) {
                         changeWithResult("Couldn't save the transaction. Check the amounts and wallets.", {
                             commitWithMilestone(details.toAccountId, request.entry == null && details.type == TransactionType.INCOME) {
                                 when {
                                     request.entry != null -> store.editTransaction(request.entry.id, details, preserveLegacyMetadata = legacy)
-                                    split != null -> store.splitExpense(details, split.person, split.amount, request.receipt?.parsed?.externalAccountKey)
-                                    else -> store.recordTransaction(details, zone, request.receipt?.parsed?.externalAccountKey)
+                                    split != null -> store.splitExpense(details, split.person, split.amount,
+                                        request.receipt?.parsed?.externalAccountKey, allowRuleCategory, zone)
+                                    else -> store.recordTransaction(details, zone, request.receipt?.parsed?.externalAccountKey, allowRuleCategory)
                                 }
                             }
                         }) { milestone ->
                             if (!another) entry = null
                             done()
+                            offerRuleForSimilar(request.entry, details)
                             if (milestone) celebrate()
                             recurringRefresh++
                         }
@@ -1485,7 +1517,8 @@ private fun MainShellContent(
                         onClose = { entry = null; error = null },
                         onDetailed = ::showEntry,
                         onScan = (receiptPlatform::pickReceipt).takeIf { receiptPlatform.supported },
-                    ) { details, another, done -> save(details, null, another, legacy = false, done = done) }
+                        onBuildRule = buildRule,
+                    ) { details, another, allowRuleCategory, done -> save(details, null, another, legacy = false, allowRuleCategory, done) }
                     else TransactionWizard(
                         request, data, saving, error,
                         onClose = { entry = null; error = null },
@@ -1494,6 +1527,7 @@ private fun MainShellContent(
                                 change("Couldn't delete the transaction.", { store.deleteTransaction(row.id, cascade) }) { entry = null }
                             }
                         },
+                        onBuildRule = buildRule,
                         onMakeRecurring = request.entry?.takeIf {
                             it.parentTransactionId == null && it.debtRole == null && !it.isAssetTransfer && !it.nonCashAssetProfit &&
                                 (it.ledgerType == TransactionType.TRANSFER || data.categories[it.details.categoryId]?.isSystem == false)
@@ -1515,8 +1549,8 @@ private fun MainShellContent(
                                 store.recordLoan(loan.direction, loan.person, loan.amount, loan.wallet, loan.at, loan.due, loan.note)
                             }) { entry = null }
                         },
-                    ) { details, split ->
-                        save(details, split, another = false, legacy = true)
+                    ) { details, split, allowRuleCategory ->
+                        save(details, split, another = false, legacy = true, allowRuleCategory)
                     }
                 }
             }

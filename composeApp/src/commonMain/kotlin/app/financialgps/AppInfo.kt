@@ -1,6 +1,6 @@
 package app.financialgps
 
 object AppInfo {
-    const val VERSION_NAME = "1.8.0"
-    const val VERSION_CODE = 15
+    const val VERSION_NAME = "1.8.1"
+    const val VERSION_CODE = 16
 }

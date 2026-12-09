@@ -455,7 +455,8 @@ private fun PostedLedgerRow(
         data.snapshot.recurringOccurrences.any { it.transactionId == entry.id }
     }
     val note = entry.displayNote()?.takeIf { it != title }
-    val subtitle = listOfNotNull("Recurring".takeIf { recurring }, note).joinToString(" · ")
+    val subtitle = listOfNotNull("Excluded from budget".takeIf { details.excludeFromBudget },
+        "Recurring".takeIf { recurring }, note).joinToString(" · ")
     var shift by remember { mutableStateOf(false) }
     HorizontalDivider(color = colors.outlineVariant)
     Row(Modifier.fillMaxWidth().height(48.dp).workspaceRow(active)
@@ -598,7 +599,8 @@ private fun LedgerInspector(
             WorkspaceLink("Make Recurring", { actions.recurring(entry) }, enabled = !busy)
             WorkspaceLink("Delete", onDelete, enabled = !busy)
         }
-        WorkspaceLink("Make Rule", { actions.rule(entry) }, "R", enabled = !busy)
+        if (entry.details.excludeFromBudget) FinanceBadge("Excluded from budget")
+        WorkspaceLink("Create Rule from Transaction", { actions.rule(entry) }, "R", enabled = !busy)
         if (review) WorkspaceLink("Mark reviewed", { actions.review(entry.id) }, enabled = !busy)
     }
     if (calendar) {

@@ -4,6 +4,7 @@ import app.financialgps.data.FinanceSchema
 import app.financialgps.data.SQLiteConnection
 import app.financialgps.data.SQLiteStatement
 import app.financialgps.data.execSQL
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -207,7 +208,13 @@ internal object LocalSyncLedger {
         }.map { record ->
             record.copy(fields = record.fields.mapValues { (name, value) ->
                 val field = table.byName.getValue(name)
-                if (field.parent == null || value == SqlValue.Null) value else {
+                if (field.parent == null || value == SqlValue.Null) {
+                    mapRuleReferences(name, value) { parent, id ->
+                        db.select("SELECT sync_id FROM $parent WHERE id = ?", integer(id.content.toLong())) {
+                            JsonPrimitive(it.getText(0))
+                        }.single()
+                    }
+                } else {
                     val parent = localSyncTables.single { it.local == field.parent }
                     val arg = if (parent.idKind == Kind.INTEGER && value is SqlValue.Text) integer(value.value.toLong()) else value
                     db.select("SELECT sync_id FROM ${parent.local} WHERE id = ?", arg) { text(it.getText(0)) }.single()
@@ -290,7 +297,12 @@ internal object LocalSyncLedger {
         if (localId != null) values["id"] = localId
         for ((name, value) in record.fields) {
             val field = table.byName[name] ?: continue
-            values[name] = if (field.parent == null || value == SqlValue.Null) value else {
+            values[name] = if (field.parent == null || value == SqlValue.Null) {
+                mapRuleReferences(name, value) { parent, id ->
+                    val local = ids[parent to id.content] ?: lookupId(db, parent, id.content)
+                    JsonPrimitive((local as? SqlValue.Integer)?.value ?: error("Rule has a missing dependency"))
+                }
+            } else {
                 val key = (value as SqlValue.Text).value
                 val local = ids[field.parent to key] ?: lookupId(db, field.parent, key)
                     ?: error("Sync record has a missing dependency")

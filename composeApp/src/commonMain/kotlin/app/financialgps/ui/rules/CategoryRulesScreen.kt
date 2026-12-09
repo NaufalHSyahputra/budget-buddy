@@ -21,6 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import app.financialgps.data.RuleApplyScope
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -70,7 +73,9 @@ import app.financialgps.ui.theme.tabularNumerals
 
 private enum class RulesTab(val label: String) { MINE("My Rules"), LEARNED("Learned") }
 
-internal data class RuleEditorRequest(val id: String? = null, val draft: CategoryRuleDraft? = null)
+internal data class RuleEditorRequest(
+    val id: String? = null, val draft: CategoryRuleDraft? = null, val applyScope: RuleApplyScope = RuleApplyScope.UNCATEGORIZED,
+)
 
 @Composable
 internal fun ColumnScope.CategoryRulesScreen(
@@ -80,6 +85,7 @@ internal fun ColumnScope.CategoryRulesScreen(
     onOpenEditor: (RuleEditorRequest) -> Unit,
     onToggle: (UserCategoryRule, Boolean) -> Unit,
     onForget: (LearnedCategoryRule) -> Unit,
+    onScanHistory: () -> Unit,
     onMove: (UserCategoryRule, Int) -> Unit = { _, _ -> },
     matchCounts: (List<UserCategoryRule>) -> Map<String, Int> = { emptyMap() },
 ) {
@@ -88,7 +94,7 @@ internal fun ColumnScope.CategoryRulesScreen(
     var tab by remember { mutableStateOf(RulesTab.MINE) }
     val rules = data.snapshot.categorization
     val wide = LocalAppWindowSizeClass.current.isWide
-    val ordered = if (wide) rules.userRules.sortedWith(SmartCategorizationEngine.userOrder) else rules.userRules
+    val ordered = rules.userRules.sortedWith(SmartCategorizationEngine.userOrder)
     val listState = rememberLazyListState()
     var active by remember { mutableStateOf<String?>(null) }
     val cursor = ordered.indexOfFirst { it.id == active }
@@ -118,7 +124,18 @@ internal fun ColumnScope.CategoryRulesScreen(
         }
     }
 
-    ScreenHeader("Auto-Categorize Rules", onBack)
+    var menu by remember { mutableStateOf(false) }
+    ScreenHeader("Auto-Categorize Rules", onBack) {
+        Box {
+            TextButton(onClick = { menu = true }, enabled = !busy) { Text("Actions") }
+            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Scan Past Transactions") }, onClick = {
+                    menu = false
+                    onScanHistory()
+                })
+            }
+        }
+    }
     SegmentedPillRow(RulesTab.entries, tab, { tab = it }, RulesTab::label, groupLabel = "Rule type", enabled = !busy)
 
     if (wide && tab == RulesTab.MINE && ordered.isNotEmpty()) {
@@ -146,14 +163,14 @@ internal fun ColumnScope.CategoryRulesScreen(
                     data.categories[learned.categoryId]?.type == category?.type &&
                         draft.matchType.matches(learned.normalizedKeyword, rule.normalizedKeyword)
                 }
-                val conditions = listOfNotNull(
+                val conditions = draft.conditions?.conditions?.joinToString(" · ") { it.editorLabel } ?: listOfNotNull(
                     data.accounts[draft.walletId]?.details?.name,
                     draft.minAmount?.let { "From ${it.formatIdr()}" },
                     draft.maxAmount?.let { "Up to ${it.formatIdr()}" },
                 ).joinToString(" · ")
 
                 if (wide) {
-                    val detail = listOfNotNull(draft.matchType.label, conditions.takeIf(String::isNotBlank),
+                    val detail = listOfNotNull(draft.matchType.label.takeIf { draft.conditions == null }, conditions.takeIf(String::isNotBlank),
                         "Overrides learned rule".takeIf { learnedOverride && draft.enabled }).joinToString(" · ")
                     WideRuleRow(rule, category, index + 1, detail, counts[rule.id], rule.id == active, !busy,
                         onSelect = {
@@ -164,25 +181,27 @@ internal fun ColumnScope.CategoryRulesScreen(
                         horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                         CategoryBubble(category)
                         Column(Modifier.weight(1f).padding(end = AppSpacing.md), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
-                            SingleLineText(draft.keyword, style = typography.titleMd)
-                            RuleLabels(category, draft.matchType.label)
+                            SingleLineText(draft.displayName, style = typography.titleMd)
+                            RuleLabels(category, draft.matchType.label.takeIf { draft.conditions == null })
                             if (conditions.isNotEmpty()) SingleLineText(conditions, style = typography.bodySm.tabularNumerals(), color = colors.onSurfaceVariant)
                             if (learnedOverride && draft.enabled) SingleLineText("Overrides learned rule", style = typography.bodySm, color = colors.onSurfaceVariant)
                         }
                         Switch(draft.enabled, { onToggle(rule, it) }, enabled = !busy,
-                            modifier = Modifier.semantics { contentDescription = "Enable rule for ${draft.keyword}" })
+                            modifier = Modifier.semantics { contentDescription = "Enable rule for ${draft.displayName}" })
+                    }
+                    if (ordered.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkspaceLink("Move up", { onMove(rule, -1) }, enabled = !busy && index > 0)
+                        WorkspaceLink("Move down", { onMove(rule, 1) }, enabled = !busy && index < ordered.lastIndex)
                     }
                 }
             }
         } else {
             item {
-                if (rules.learnedRules.isEmpty() && rules.userRules.isEmpty()) {
-                    MascotEmptyState(MascotEmptyContext.RULES, onAction = { onOpenEditor(RuleEditorRequest()) }, enabled = !busy)
-                } else RuleHelp(if (rules.learnedRules.isEmpty()) {
-                    "No learned rules yet. Rules appear as you scan receipts and log transactions."
-                } else {
-                    "Learned automatically from receipts and notes. Duplicate a rule to customize it."
-                })
+                if (rules.learnedRules.isEmpty()) {
+                    RuleHelp("No learned rules yet. Scan past transactions to find repeat spending.")
+                    app.financialgps.ui.components.SecondaryAction("Scan Past Transactions", onScanHistory,
+                        Modifier.fillMaxWidth(), enabled = !busy)
+                } else RuleHelp("Learned from receipts and notes. Duplicate a rule to customize it.")
             }
             items(rules.learnedRules, key = LearnedCategoryRule::id) { rule ->
                 RuleCard {
@@ -221,7 +240,7 @@ private fun RuleTableHeadings() {
     val ink = LocalAppColors.current.onSurfaceVariant
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SingleLineText("Priority", Modifier.width(48.dp), style = type.labelSm, color = ink)
-        SingleLineText("Keyword / Pattern", Modifier.weight(0.48f), style = type.labelSm, color = ink)
+        SingleLineText("Rule", Modifier.weight(0.48f), style = type.labelSm, color = ink)
         SingleLineText("Category", Modifier.weight(0.34f), style = type.labelSm, color = ink)
         SingleLineText("Matches", Modifier.weight(0.18f), style = type.labelSm, color = ink)
         SingleLineText("Active", Modifier.width(56.dp), style = type.labelSm, color = ink)
@@ -240,14 +259,14 @@ private fun WideRuleRow(
         .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SingleLineText(priority.toString(), Modifier.width(48.dp), style = type.labelMd.tabularNumerals(), color = colors.onSurfaceVariant)
         Column(Modifier.weight(0.48f)) {
-            SingleLineText(rule.draft.keyword, style = type.labelLg)
+            SingleLineText(rule.draft.displayName, style = type.labelLg)
             SingleLineText(detail, style = type.labelSm, color = colors.onSurfaceVariant)
         }
         Box(Modifier.weight(0.34f)) { RuleLabels(category) }
         SingleLineText(count?.toString() ?: "—", Modifier.weight(0.18f), style = type.labelMd.tabularNumerals())
         Box(Modifier.width(56.dp), contentAlignment = Alignment.CenterStart) {
             Switch(rule.draft.enabled, onToggle, enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = "Enable rule for ${rule.draft.keyword}" })
+                modifier = Modifier.semantics { contentDescription = "Enable rule for ${rule.draft.displayName}" })
         }
     }
 }

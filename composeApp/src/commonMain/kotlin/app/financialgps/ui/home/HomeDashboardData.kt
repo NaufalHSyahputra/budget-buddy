@@ -69,8 +69,8 @@ internal class HomeDashboardData(data: FinanceScreenData) {
     }
     private val elapsed = DateRange(data.cycle.start, data.today).inTimeZone(data.zone)
     private val expenses = snapshot.ledger.filter {
-        it.details.type == TransactionType.EXPENSE && it.details.transactionAt in elapsed &&
-            ReportsAnalyticsEngine.includes(it, data.categories[it.details.categoryId])
+        it.details.transactionAt in elapsed &&
+            ReportsAnalyticsEngine.includesBudgetExpense(it, data.categories[it.details.categoryId])
     }
     private val allocated = if (budgetLimit == null) 0L else snapshot.assetBook.events.filter { it.at in elapsed }
         .fold(0L) { sum, event -> addIdr(sum, event.walletDelta) }

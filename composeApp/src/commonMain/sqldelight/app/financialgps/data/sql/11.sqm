@@ -1,0 +1,5 @@
+ALTER TABLE user_category_rules ADD COLUMN rule_name TEXT;
+ALTER TABLE user_category_rules ADD COLUMN conditions_json TEXT;
+ALTER TABLE user_category_rules ADD COLUMN actions_json TEXT;
+ALTER TABLE user_category_rules ADD COLUMN stop_processing INTEGER NOT NULL DEFAULT 1 CHECK (stop_processing IN (0, 1));
+ALTER TABLE transactions ADD COLUMN exclude_from_budget INTEGER NOT NULL DEFAULT 0 CHECK (exclude_from_budget IN (0, 1));

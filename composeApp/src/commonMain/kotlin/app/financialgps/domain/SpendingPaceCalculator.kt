@@ -34,7 +34,7 @@ internal object SpendingPaceCalculator {
             val date = details.transactionAt.toLocalDateTime(zone).date
             if (date !in range) continue
             if (details.type == TransactionType.INCOME) income = addIdr(income, details.amount)
-            else if (date <= today) spendingByDate[date] = addIdr(spendingByDate[date] ?: 0, details.amount)
+            else if (!details.excludeFromBudget && date <= today) spendingByDate[date] = addIdr(spendingByDate[date] ?: 0, details.amount)
         }
         val baseline = budget ?: income
         val days = range.dayCount

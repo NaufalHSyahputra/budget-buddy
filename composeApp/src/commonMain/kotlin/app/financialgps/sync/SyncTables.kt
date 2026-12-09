@@ -2,14 +2,14 @@ package app.financialgps.sync
 
 internal enum class Kind(val sql: String) { TEXT("TEXT"), INTEGER("INTEGER"), REAL("REAL"), BLOB("BLOB") }
 
-internal data class Fields(val name: String, val kind: Kind, val parent: String? = null) {
+internal data class Fields(val name: String, val kind: Kind, val parent: String? = null, val defaultSql: String = "") {
     val remoteKind get() = if (parent == null) kind else Kind.TEXT
     val sensitive get() = name in privateFields
 }
 
 private val privateFields = setOf("name", "title", "note", "notes", "account_number", "account_holder_name",
     "counterparty_name", "counterparty_normalized", "description", "keyword", "normalized_keyword",
-    "raw_merchant", "matched_raw_name", "institution_name")
+    "raw_merchant", "matched_raw_name", "institution_name", "rule_name", "conditions_json", "actions_json")
 
 internal data class SyncTable(val local: String, val remote: String, val idKind: Kind?, val fields: List<Fields>,
     val segment: String? = null) {
@@ -142,6 +142,10 @@ internal val syncTables = listOf(
         Fields("created_at", Kind.INTEGER),
         Fields("updated_at", Kind.INTEGER),
         Fields("priority", Kind.INTEGER),
+        Fields("rule_name", Kind.TEXT),
+        Fields("conditions_json", Kind.TEXT),
+        Fields("actions_json", Kind.TEXT),
+        Fields("stop_processing", Kind.INTEGER, defaultSql = " NOT NULL DEFAULT 1"),
     )),
     SyncTable("transaction_templates", "pinned_templates", Kind.INTEGER, listOf(
         Fields("name", Kind.TEXT),
@@ -171,6 +175,7 @@ internal val syncTables = listOf(
         Fields("raw_merchant", Kind.TEXT),
         Fields("spending_tag", Kind.TEXT),
         Fields("title", Kind.TEXT),
+        Fields("exclude_from_budget", Kind.INTEGER, defaultSql = " NOT NULL DEFAULT 0"),
     )),
     SyncTable("debt_repayments", "debt_repayments", Kind.TEXT, listOf(
         Fields("debt_record_id", Kind.TEXT, "debt_records"),

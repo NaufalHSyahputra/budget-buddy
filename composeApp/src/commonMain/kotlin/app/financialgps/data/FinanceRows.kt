@@ -131,7 +131,8 @@ internal fun Categories.toDomain() =
 internal fun Transactions.toDomain() = LedgerEntry(
     id,
     TransactionDetails(TransactionType.valueOf(type), amount, account_id, to_account_id, category_id, note, transaction_at.asInstant(),
-        admin_fee, rawMerchant = raw_merchant, spendingTag = SpendingTag.fromKey(spending_tag), title = title),
+        admin_fee, rawMerchant = raw_merchant, spendingTag = SpendingTag.fromKey(spending_tag), title = title,
+        excludeFromBudget = exclude_from_budget != 0L),
     created_at.asInstant(), updated_at.asInstant(), parent_transaction_id?.toLong(), debt_record_id, debt_entry_role?.let(DebtEntryRole::valueOf),
 )
 

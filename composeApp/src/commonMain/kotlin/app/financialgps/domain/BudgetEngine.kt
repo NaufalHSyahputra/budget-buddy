@@ -125,7 +125,7 @@ object BudgetEngine {
         val spendingByPeriod = mutableMapOf<LocalDate, Long>()
         for (entry in ledger) {
             val transaction = entry.details
-            if (entry.countsAsDebtMovement || transaction.type != TransactionType.EXPENSE || transaction.categoryId != budget.categoryId ||
+            if (entry.countsAsDebtMovement || transaction.excludeFromBudget || transaction.type != TransactionType.EXPENSE || transaction.categoryId != budget.categoryId ||
                 transaction.transactionAt !in observationRange
             ) continue
             val localDate = transaction.transactionAt.toLocalDateTime(zone).date

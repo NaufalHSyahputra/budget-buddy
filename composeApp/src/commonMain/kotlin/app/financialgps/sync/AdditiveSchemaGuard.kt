@@ -18,7 +18,7 @@ internal object AdditiveSchemaGuard {
             val name = table.remote
             val known = result.rows.mapNotNull { it.text("name") }.toSet()
             val columns = listOf("updated_hlc TEXT NOT NULL DEFAULT ''", "deleted_at_epoch INTEGER",
-                "origin_device_id TEXT NOT NULL DEFAULT ''") + table.fields.map { "${it.name} ${it.remoteKind.sql}" }
+                "origin_device_id TEXT NOT NULL DEFAULT ''") + table.fields.map { "${it.name} ${it.remoteKind.sql}${it.defaultSql}" }
             columns.filterNot { it.substringBefore(' ') in known }.map {
                 SyncStatement("ALTER TABLE $name ADD COLUMN $it")
             }

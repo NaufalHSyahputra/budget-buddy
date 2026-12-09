@@ -44,7 +44,7 @@ private fun FinanceScreenData.budgetHealth(): WorkspaceBudgetHealth {
         val row = entry.details
         val category = categories[row.categoryId] ?: continue
         if (row.type == TransactionType.EXPENSE && row.transactionAt in span && !category.isSystem &&
-            ReportsAnalyticsEngine.includes(entry, category)) {
+            ReportsAnalyticsEngine.includesBudgetExpense(entry, category)) {
             totals[category.id] = addIdr(totals[category.id] ?: 0, row.amount)
         }
     }

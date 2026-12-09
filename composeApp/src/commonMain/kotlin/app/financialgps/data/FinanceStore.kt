@@ -298,8 +298,10 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         details: TransactionDetails,
         zone: TimeZone = TimeZone.currentSystemDefault(),
         receiptRecipientKey: String? = null,
+        allowRuleCategory: Boolean = true,
     ): List<Long> = write {
-        recordLedgerTransaction(details, clock.now(), zone).also { rememberRecipient(receiptRecipientKey, details) }
+        val confirmed = categorization.applyToNewTransaction(this, details, zone, allowRuleCategory)
+        recordLedgerTransaction(confirmed, clock.now(), zone).also { rememberRecipient(receiptRecipientKey, confirmed) }
     }
 
     internal fun lookupReceiptRecipient(key: String) = read { receiptRecipient(key).executeAsOneOrNull() }
@@ -313,7 +315,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     internal fun recordBillPayment(sourceId: Long, creditId: Long, amount: Long, zone: TimeZone): Long = write {
         val now = clock.now()
         val transfer = billPayment(requireAccount(sourceId), requireAccount(creditId), amount, now)
-        recordLedgerTransaction(transfer, now, zone).single()
+        recordLedgerTransaction(categorization.applyToNewTransaction(this, transfer, zone, true), now, zone).single()
     }
 
     private fun FinanceQueries.recordLedgerTransaction(details: TransactionDetails, now: Instant, zone: TimeZone): List<Long> {
@@ -333,6 +335,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         details.toAccountId?.takeIf { it != previous.details.toAccountId }?.let { requireActiveAccount(it) }
         val confirmed = details.copy(
             rawMerchant = previous.details.rawMerchant ?: details.rawMerchant,
+            excludeFromBudget = previous.details.excludeFromBudget,
             title = details.title ?: previous.details.title.takeIf { preserveLegacyMetadata },
             spendingTag = if (preserveLegacyMetadata && details.type == TransactionType.EXPENSE)
                 previous.details.spendingTag else details.spendingTag,
@@ -367,7 +370,8 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         if (confirmed.categoryId != previous.details.categoryId || confirmed.type != previous.details.type ||
             SmartCategorizationEngine.keyword(confirmed.categorizationInput()) !=
             SmartCategorizationEngine.keyword(previous.details.categorizationInput())) {
-            categorization.recordTransactionConfirmation(this, confirmed, now)
+            categorization.recordTransactionConfirmation(this, confirmed, now,
+                isManualOverride = confirmed.categoryId != previous.details.categoryId)
         }
         Unit
     }
@@ -434,16 +438,20 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         due: LocalDate? = null, note: String? = null,
     ): String = write { createDebt(direction, person, amount, wallet, at, due, note) }
 
-    fun splitExpense(expense: TransactionDetails, person: String, lent: Long, receiptRecipientKey: String? = null): String = write {
-        rememberRecipient(receiptRecipientKey, expense)
-        require(expense.type == TransactionType.EXPENSE)
-        validateCategoryFor(expense.type, expense.categoryId)
-        val personal = DebtAccounting.personalExpense(expense.amount, lent)
+    fun splitExpense(
+        expense: TransactionDetails, person: String, lent: Long, receiptRecipientKey: String? = null,
+        allowRuleCategory: Boolean = true, zone: TimeZone = TimeZone.currentSystemDefault(),
+    ): String = write {
+        val confirmed = categorization.applyToNewTransaction(this, expense, zone, allowRuleCategory)
+        rememberRecipient(receiptRecipientKey, confirmed)
+        require(confirmed.type == TransactionType.EXPENSE)
+        validateCategoryFor(confirmed.type, confirmed.categoryId)
+        val personal = DebtAccounting.personalExpense(confirmed.amount, lent)
         val now = clock.now()
-        val expenseId = if (personal == 0L) null else insertLedger(expense.copy(amount = personal), now)
-        if (expenseId != null) categorization.recordTransactionConfirmation(this, expense, now)
-        createDebt(DebtDirection.LEND, person, lent, expense.accountId, expense.transactionAt, null, expense.note,
-            expenseId, expense.categoryId)
+        val expenseId = if (personal == 0L) null else insertLedger(confirmed.copy(amount = personal), now)
+        if (expenseId != null) categorization.recordTransactionConfirmation(this, confirmed, now)
+        createDebt(DebtDirection.LEND, person, lent, confirmed.accountId, confirmed.transactionAt, null, confirmed.note,
+            expenseId, confirmed.categoryId)
     }
 
     fun repayDebt(id: String, amount: Long, wallet: Long, at: Instant, note: String? = null): Long = write {
@@ -739,7 +747,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         insertTransaction(
             details.type.name, details.amount, details.accountId, details.toAccountId, details.categoryId,
             details.note, details.transactionAt.toEpochMilliseconds(), now.toEpochMilliseconds(), now.toEpochMilliseconds(),
-            details.adminFee, parent?.toString(), debtId, role?.name, details.rawMerchant, details.spendingTag?.key, details.title,
+            details.adminFee, parent?.toString(), debtId, role?.name, details.rawMerchant, details.spendingTag?.key, details.title, details.excludeFromBudget.toSqlFlag(),
         )
         return newId()
     }
@@ -747,7 +755,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     internal fun FinanceQueries.updateLedger(id: Long, details: TransactionDetails, now: Instant) {
         updateTransaction(details.type.name, details.amount, details.accountId, details.toAccountId, details.categoryId,
             details.note, details.transactionAt.toEpochMilliseconds(), now.toEpochMilliseconds(), details.adminFee, details.rawMerchant,
-            details.spendingTag?.key, details.title, id)
+            details.spendingTag?.key, details.title, details.excludeFromBudget.toSqlFlag(), id)
     }
 
     internal fun FinanceQueries.applyLedgerChanges(removed: List<LedgerEntry>, added: List<LedgerEntry>) {

@@ -47,6 +47,13 @@ class SQLiteSyncTest {
                 categoryId = expenseCategory, note = "Lunch", transactionAt = leftClock.now())).single()
             left.recordTransaction(TransactionDetails(TransactionType.TRANSFER, 6000, cash, bank, note = "Transfer",
                 transactionAt = leftClock.now(), adminFee = 250)).also { assertEquals(2, it.size) }
+            val ruleCategory = left.createCategory("Office groceries", CategoryType.EXPENSE, "sapphire", "basket")
+            right.createCategory("Local groceries", CategoryType.EXPENSE, "peach", "basket")
+            val ruleId = left.categorization.saveRule(CategoryRuleDraft("", ruleCategory, ruleName = "Office groceries",
+                conditions = RuleConditionGroup(MatchMode.ALL, listOf(RuleCondition.WalletCondition(setOf(cash)),
+                    RuleCondition.TextCondition(TextTarget.BOTH, TextOperator.CONTAINS, "unused merchant"))),
+                actions = listOf(RuleAction.SetCategory(ruleCategory), RuleAction.SetOrAppendNote("Private", NoteActionMode.APPEND)),
+                stopProcessing = false))
             val inputs = SyncSettingsInput("libsql://example.turso.io", "demo-token", true, "a sync passphrase")
             assertTrue(a.connect(inputs))
             assertFalse(a.syncOnce())
@@ -61,6 +68,18 @@ class SQLiteSyncTest {
                 it.text("account_number")?.startsWith(SyncFieldCipher.prefix) == true
             })
             assertTrue(remote.all("transactions").none { it.text("note") == "Lunch" })
+
+            val encryptedRule = remote.all("auto_categorize_rules").single { it.text("id") == ruleId }
+            for (field in listOf("rule_name", "conditions_json", "actions_json")) {
+                assertTrue(encryptedRule.text(field)?.startsWith(SyncFieldCipher.prefix) == true)
+            }
+            val copiedRule = right.snapshot().categorization.userRules.single().draft
+            assertEquals("Office groceries", copiedRule.ruleName)
+            assertFalse(copiedRule.stopProcessing)
+            assertEquals(setOf(rightCash.id), copiedRule.conditions!!.conditions.filterIsInstance<RuleCondition.WalletCondition>().single().walletIds)
+            val rightCategory = right.listCategories().single { it.name == "Office groceries" }.id
+            assertNotEquals(ruleCategory, rightCategory)
+            assertEquals(rightCategory, copiedRule.actions!!.filterIsInstance<RuleAction.SetCategory>().single().categoryId)
 
             val rightExpense = right.listTransactions().first { it.details.note == "Lunch" }
             leftClock.value += 100
@@ -129,7 +148,7 @@ class SQLiteSyncTest {
             assertNotNull(upgraded.syncChanges("").singleOrNull { it.table.local == "accounts" })
             assertEquals(1, upgraded.syncChanges("").count { it.table.local == "transactions" })
             FinanceSchema.open(path).use { db ->
-                assertEquals(11L, db.longValue("PRAGMA user_version"))
+                assertEquals(12L, db.longValue("PRAGMA user_version"))
                 FinanceSchema.validateBackup(db)
             }
         } finally {
