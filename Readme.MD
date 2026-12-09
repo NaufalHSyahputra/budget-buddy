@@ -84,7 +84,7 @@ Use **Pair Another Device** to get a connection key. On the second device, choos
 | [`composeApp/src/iosMain`](composeApp/src/iosMain) | Existing iOS platform integration |
 | [`composeApp/src/commonTest`](composeApp/src/commonTest) and [`composeApp/src/androidInstrumentedTest`](composeApp/src/androidInstrumentedTest) | Shared unit tests and Android SQLite integration tests |
 | [`iosApp`](iosApp) | Xcode project and Swift app entry point |
-| [`docs`](docs) | Feature specifications, [design system](docs/financial_gps_design_system.md), and [HTML prototypes](docs/design) |
+| [docs](docs) | [Documentation index](docs/INDEX.md), [design system](docs/design_system.md), [architecture guides](docs/architecture), and [feature specifications](docs/specs) |
 
 The app uses Kotlin Multiplatform, Compose Multiplatform, SQLDelight with bundled SQLite, and `kotlinx-datetime`. Currency amounts are stored as whole-rupiah `Long` values. Transaction timestamps are stored in UTC and displayed in the device's local time zone.
 
