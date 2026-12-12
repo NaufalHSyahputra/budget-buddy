@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 internal sealed interface AutomationInboxOverlay {
     data class Draft(val draft: StagingDraft) : AutomationInboxOverlay
     data class Statement(val rows: List<StatementRow>) : AutomationInboxOverlay
+    data object Assistant : AutomationInboxOverlay
     data object Voice : AutomationInboxOverlay
     data object SmartPaste : AutomationInboxOverlay
 }
@@ -44,6 +45,7 @@ internal fun AutomationInboxDialogs(
     wallets: List<Account>,
     saving: Boolean,
     error: String?,
+    voiceTranscript: String? = null,
     onClose: () -> Unit,
     onEditDraft: (StagingDraft) -> Unit,
     onImport: (Long, List<StatementRow>) -> Unit,
@@ -55,9 +57,9 @@ internal fun AutomationInboxDialogs(
             EditIncompleteDraft(overlay.draft, state.directory, saving, onClose, onEditDraft)
         }
         is AutomationInboxOverlay.Statement -> StatementImportDialog(overlay.rows, wallets, saving, error, onClose, onImport)
-        AutomationInboxOverlay.Voice -> if (state != null) VoiceInputOverlay(state, onClose, onVoice)
+        AutomationInboxOverlay.Voice -> if (state != null) VoiceInputOverlay(state, onClose, onVoice, voiceTranscript)
         AutomationInboxOverlay.SmartPaste -> SmartPasteSheet(onClose, onSmartPaste)
-        null -> Unit
+        AutomationInboxOverlay.Assistant, null -> Unit
     }
 }
 

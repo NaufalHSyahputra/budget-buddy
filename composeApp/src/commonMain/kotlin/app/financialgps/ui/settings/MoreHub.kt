@@ -42,7 +42,8 @@ internal enum class MoreDestination(
     CATEGORIES("Categories", Res.drawable.ph_tag),
     TEMPLATES("Pinned Templates", Res.drawable.ph_push_pin),
     RULES("Auto-Categorize Rules", Res.drawable.ph_sparkle),
-    AUTOMATION_INBOX("Automation Inbox", Res.drawable.ph_tray_arrow_down),
+    ASSISTANT("Financial assistant", Res.drawable.ph_wallet),
+    AUTOMATION_INBOX("Draft Inbox", Res.drawable.ph_tray_arrow_down),
     AUTOMATION(SettingsSection.AUTOMATION.title, SettingsSection.AUTOMATION.icon, SettingsSection.AUTOMATION),
     INVESTMENTS("Investments", Res.drawable.ph_trend_up),
     APPEARANCE(SettingsSection.APPEARANCE.title, SettingsSection.APPEARANCE.icon, SettingsSection.APPEARANCE),
@@ -83,6 +84,7 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
             item(MoreDestination.DEBTS, if (openDebts == 0) "All settled" else "$openDebts open"),
         )),
         MoreHubGroup("Automation & Organization", buildList {
+            add(item(MoreDestination.ASSISTANT))
             add(item(MoreDestination.AUTOMATION, "Capture and review transactions"))
             add(item(MoreDestination.AUTOMATION_INBOX, snapshot.pendingStagingCount.takeIf { it > 0 }?.let { "$it pending" }))
             add(item(MoreDestination.CATEGORIES, snapshot.categories.count { !it.isHidden && !it.isSystem }.toString()))

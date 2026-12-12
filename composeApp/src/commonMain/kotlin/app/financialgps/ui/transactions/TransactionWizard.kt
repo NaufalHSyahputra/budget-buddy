@@ -136,12 +136,12 @@ internal fun TransactionWizard(
     var type by remember(request) { mutableStateOf(existing?.type ?: template?.type ?: parsed?.type ?: request.type) }
     var debtMode by remember(request) { mutableStateOf(request.startInDebt) }
     var direction by remember(request) { mutableStateOf(DebtDirection.LEND) }
-    var person by remember(request) { mutableStateOf("") }
+    var person by remember(request) { mutableStateOf(request.initialSplit?.person.orEmpty()) }
     var due by remember(request) { mutableStateOf<LocalDate?>(null) }
     var pickingDue by remember(request) { mutableStateOf(false) }
     var removeLinkedDebt by remember(request) { mutableStateOf(false) }
-    var split by remember(request) { mutableStateOf(false) }
-    var lentDigits by remember(request) { mutableStateOf("") }
+    var split by remember(request) { mutableStateOf(request.initialSplit != null) }
+    var lentDigits by remember(request) { mutableStateOf(request.initialSplit?.amount?.takeIf { it > 0 }?.toString().orEmpty()) }
     var addedBudget by remember(request) { mutableStateOf(existing?.addedBudgetId) }
     val installments = remember(request) { InstallmentFormState() }
     val wallets = data.activeAccounts

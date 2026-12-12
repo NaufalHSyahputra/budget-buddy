@@ -70,6 +70,13 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import app.financialgps.data.FinanceStore
+import app.financialgps.data.FinancialChatEngine
+import app.financialgps.data.categoryBudget
+import app.financialgps.data.transactionDetails
+import app.financialgps.domain.Budget as FinanceBudget
+import app.financialgps.domain.AddedBudgetDraft
+import app.financialgps.domain.MascotMood
+import app.financialgps.receipts.supplementReceipt
 import app.financialgps.data.SQLitePortabilityService
 import app.financialgps.data.RecurringPosted
 import app.financialgps.data.coveringSeries
@@ -223,7 +230,7 @@ private sealed interface Page {
     data object Budgets : Page
     data class Budget(val id: Long) : Page
     data class EventBudget(val id: String) : Page
-    data class NewBudget(val type: BudgetType, val categoryId: Long? = null) : Page
+    data class NewBudget(val type: BudgetType, val categoryId: Long? = null, val initial: FinanceBudget? = null, val onSaved: (() -> Unit)? = null) : Page
     data class EditBudget(val id: Long) : Page
     data object Categories : Page
     data class Category(val id: Long) : Page
@@ -233,7 +240,7 @@ private sealed interface Page {
     data class EditTemplate(val id: Long?) : Page
 }
 
-private data class EventBudgetEditorRequest(val id: String? = null)
+private data class EventBudgetEditorRequest(val id: String? = null, val initial: AddedBudgetDraft? = null, val onSaved: (() -> Unit)? = null)
 
 private data class BillPaymentRequest(val accountId: Long, val amount: Long)
 
@@ -322,6 +329,11 @@ private fun MainShellContent(
     val automationPlatform = LocalAutomationPlatform.current
     val automationState by rememberAutomationInboxState(store.automation)
     var automationOverlay by remember { mutableStateOf<AutomationInboxOverlay?>(null) }
+    var voiceTranscript by remember { mutableStateOf<String?>(null) }
+    val assistantSession = remember(store) { AssistantSession() }
+    val assistantEngine = remember(store, automationPlatform.localSlm, zone) {
+        FinancialChatEngine(store, automationPlatform.localSlm, zone)
+    }
     var tab by remember { mutableStateOf(MainTab.HOME) }
     val pages = remember { mutableStateListOf<Page>() }
     val page = pages.lastOrNull()
@@ -398,6 +410,47 @@ private fun MainShellContent(
 
     fun openAutomationInbox() {
         if (pages.lastOrNull() != Page.AutomationInbox) open(Page.AutomationInbox)
+    }
+
+    fun openAssistant() {
+        if (!saving && !settingsBusy) automationOverlay = AutomationInboxOverlay.Assistant
+    }
+
+    fun editAssistantProposal(proposal: FinancialProposal, onSaved: () -> Unit): Boolean {
+        when (proposal) {
+            is FinancialProposal.Transaction -> {
+                if (proposal.walletId == null || proposal.action !in setOf(
+                        TransactionAction.EXPENSE, TransactionAction.INCOME, TransactionAction.TRANSFER, TransactionAction.SPLIT_EXPENSE)) return false
+                automationOverlay = null
+                val split = if (proposal.action == TransactionAction.SPLIT_EXPENSE) {
+                    app.financialgps.ui.debts.ExpenseSplit(proposal.counterparty.orEmpty(), proposal.lentAmount)
+                } else null
+                showEntry(EntryRequest(prefill = proposal.transactionDetails(Clock.System.now()), useDetailed = true,
+                    initialSplit = split, onSaved = onSaved))
+            }
+            is FinancialProposal.Plan -> when (proposal.kind) {
+                PlanningKind.CATEGORY_RULE -> {
+                    val category = proposal.categoryId ?: return false
+                    if (proposal.titleOrKeyword.isBlank()) return false
+                    automationOverlay = null
+                    ruleEditor = RuleEditorRequest(draft = CategoryRuleDraft(proposal.titleOrKeyword, category), onSaved = onSaved)
+                }
+                PlanningKind.CATEGORY_BUDGET -> {
+                    if (proposal.categoryId == null || proposal.amountLimit <= 0) return false
+                    val initial = categoryBudget(proposal, today, settings.paydayRule)
+                    automationOverlay = null
+                    val type = if (proposal.cycle == PlanningCycle.ONE_TIME) BudgetType.ONE_TIME else BudgetType.REPEATED
+                    open(Page.NewBudget(type, proposal.categoryId, initial, onSaved))
+                }
+                PlanningKind.EVENT_BUDGET -> {
+                    if (proposal.titleOrKeyword.isBlank() || proposal.amountLimit <= 0) return false
+                    automationOverlay = null
+                    eventBudgetEditor = EventBudgetEditorRequest(initial = AddedBudgetDraft(proposal.titleOrKeyword, proposal.amountLimit), onSaved = onSaved)
+                }
+                PlanningKind.MERCHANT_AUTO_POST -> return false
+            }
+        }
+        return true
     }
 
     fun reviewStaging(draft: StagingDraft) {
@@ -573,7 +626,7 @@ private fun MainShellContent(
                                 if (it is CancellationException) throw it
                                 emptyList()
                             }
-                            val parsed = withContext(storageDispatcher) {
+                            val deterministic = withContext(storageDispatcher) {
                                 ReceiptParserEngine.parse(lines, screen.snapshot.accounts, screen.snapshot.categories,
                                     screen.snapshot.ledger, screen.zone).let { receipt ->
                                     val remembered = receipt.externalAccountKey?.let(store::lookupReceiptRecipient)
@@ -582,6 +635,10 @@ private fun MainShellContent(
                                     )
                                 }
                             }
+                            val parsed = if (launch.shared && automationPlatform.localSlm.isSupported) {
+                                val directory = withContext(storageDispatcher) { store.automation.snapshot().directory }
+                                supplementReceipt(deterministic, lines, directory, automationPlatform.localSlm)
+                            } else deterministic
                             val staged = if (launch.shared && parsed.amount != null) withContext(storageDispatcher) {
                                 store.automation.ingest(AutomationSource.OCR_SHARE,
                                     ProgrammableTransactionPayload(rawText = lines.joinToString("\n") { it.text }.take(1000),
@@ -673,21 +730,26 @@ private fun MainShellContent(
     }
 
     fun captureVoice(transcript: String) {
-        closeAutomationOverlay()
+        if (voiceTranscript != null) return
+        voiceTranscript = transcript
         scope.launch {
             try {
                 val drafts = withContext(storageDispatcher) { store.automation.voice(transcript, zone, automationPlatform.localSlm) }
+                closeAutomationOverlay()
                 val pendingDrafts = drafts.filter { it.status == StagingStatus.PENDING }
-                if (pendingDrafts.isNotEmpty()) {
-                    openAutomationInbox()
-                    pendingDrafts.singleOrNull()?.let(::reviewStaging)
-                } else if (drafts.any { it.status == StagingStatus.AUTO_POSTED }) {
-                    snackbar.showSnackbar("Transaction posted")
+                when {
+                    pendingDrafts.size == 1 -> reviewStaging(pendingDrafts.single())
+                    pendingDrafts.size > 1 -> openAutomationInbox()
+                    drafts.any { it.status == StagingStatus.AUTO_POSTED } -> snackbar.showSnackbar("Transaction posted")
+                    else -> snackbar.showSnackbar("No new draft")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                closeAutomationOverlay()
                 snackbar.showSnackbar("Couldn’t capture voice entry")
+            } finally {
+                voiceTranscript = null
             }
         }
     }
@@ -982,12 +1044,13 @@ private fun MainShellContent(
                 )
             }
             is Page.NewBudget -> NewBudgetForm(data = data, type = target.type, paydayRule = settings.paydayRule,
-                saving = saving, error = error, onBack = ::back, initialCategoryId = target.categoryId,
+                saving = saving, error = error, onBack = ::back, initialCategoryId = target.categoryId, initialBudget = target.initial,
                 onSave = { budget ->
                     change("Couldn't create the budget. Check the limit, dates, and category availability.", {
                         store.createBudget(budget)
                     }) {
                         budgetType = target.type
+                        target.onSaved?.invoke()
                         back()
                     }
                 },
@@ -1008,7 +1071,7 @@ private fun MainShellContent(
     val cloudLabel = rememberCloudStatus().second.takeIf { cloudAvailable }
     val settingsPane: @Composable (FinanceScreenData, Page.Settings) -> Unit = { screen, route ->
         if (route.section == SettingsSection.AUTOMATION) {
-            automationState?.let { AutomationSettingsPane(it, store.automation, ::openAutomationInbox) }
+            automationState?.let { AutomationSettingsPane(it, store.automation, ::openAutomationInbox, ::openAssistant) }
         } else SettingsPane(route.section, screen, settings, store,
             historyFilters.copy(
                 wallet = historyFilters.wallet?.takeIf { it in screen.accounts },
@@ -1094,7 +1157,7 @@ private fun MainShellContent(
                                 if (result?.isFailure == true) SetupError("Couldn't load your data.")
                             } else when (page) {
                                 Page.AutomationInbox -> {
-                                    ScreenHeader("Automation Inbox", ::back)
+                                    ScreenHeader("Draft Inbox", ::back)
                                     error?.let { SetupError(it) }
                                     automationState?.let { state ->
                                         StagingInboxScreen(state, saving, masked,
@@ -1361,6 +1424,7 @@ private fun MainShellContent(
                                             masked = masked,
                                             onMaskedChange = { masked = it },
                                             onCustomize = { error = null; customizingHome = true },
+                                            onAssistant = ::openAssistant,
                                             onReports = {
                                                 reportSelection = ReportsSelection()
                                                 select(MainTab.REPORTS)
@@ -1473,6 +1537,7 @@ private fun MainShellContent(
                                                 MoreDestination.RULES -> open(Page.CategoryRules)
                                                 MoreDestination.INVESTMENTS -> openAsset(AssetGroup.INVESTMENT)
                                                 MoreDestination.AUTOMATION_INBOX -> openAutomationInbox()
+                                                MoreDestination.ASSISTANT -> openAssistant()
                                                 else -> open(Page.Settings(checkNotNull(destination.settings), export = destination == MoreDestination.EXPORT))
                                             }
                                         }
@@ -1591,6 +1656,7 @@ private fun MainShellContent(
                         store.categorization.saveRule(draft, request.id)
                     }) {
                         closeRule()
+                        request.onSaved?.invoke()
                         scope.launch { snackbar.showSnackbar("Rule saved") }
                     }
                 }
@@ -1603,6 +1669,7 @@ private fun MainShellContent(
                     store.categorization::preview, saveRule, onApply = { draft, applyScope ->
                         changeWithResult("Couldn't apply this rule.", { store.categorization.saveAndApply(draft, request.id, applyScope) }) { count ->
                             closeRule()
+                            request.onSaved?.invoke()
                             scope.launch {
                                 snackbar.showSnackbar(if (count == 1) "Rule applied to 1 transaction" else "Rule applied to $count transactions")
                             }
@@ -1620,9 +1687,10 @@ private fun MainShellContent(
             )
             eventBudgetEditor?.let { request ->
                 val budget = data.snapshot.addedBudgets.firstOrNull { it.id == request.id }
-                AddedBudgetEditor(budget, today, saving, error, { eventBudgetEditor = null; error = null }) { draft ->
+                AddedBudgetEditor(budget, today, saving, error, { eventBudgetEditor = null; error = null }, initialDraft = request.initial) { draft ->
                     changeWithResult("Couldn't save this budget.", { store.saveAddedBudget(draft, request.id) }) { id ->
                         eventBudgetEditor = null
+                        request.onSaved?.invoke()
                         if (request.id == null) open(Page.EventBudget(id))
                     }
                 }
@@ -1792,6 +1860,7 @@ private fun MainShellContent(
                 }) { milestone ->
                     if (!submission.keepOpen) transactionEntry.close()
                     done()
+                    request.onSaved?.invoke()
                     offerRuleForSimilar(request.entry, details)
                     if (milestone) celebrate()
                     recurringRefresh++
@@ -1865,8 +1934,24 @@ private fun MainShellContent(
             }
         }
 
+        if (automationOverlay == AutomationInboxOverlay.Assistant && automationState != null && data != null) {
+            val prompts = buildList {
+                add("Sisa jatah harian sampai gajian?")
+                add(if (data.dashboard.mascotMood == MascotMood.CAREFUL_SAVING) "Kenapa pengeluaran minggu ini cepat?" else "Berapa saldo bersih?")
+                if (data.due.isNotEmpty()) add("Cek tagihan kartu kredit")
+                else add("Sisa budget bulan ini?")
+            }
+            FinancialAssistantSheet(
+                assistantEngine, assistantSession, checkNotNull(automationState), prompts, ::closeAutomationOverlay,
+                { closeAutomationOverlay(); openAutomationInbox() },
+                { closeAutomationOverlay(); open(Page.Settings(SettingsSection.AUTOMATION)) },
+                ::editAssistantProposal,
+            )
+        }
+
         AutomationInboxDialogs(
             automationOverlay, automationState, data?.activeAccounts.orEmpty(), saving, error,
+            voiceTranscript = voiceTranscript,
             onClose = ::closeAutomationOverlay,
             onEditDraft = { updated ->
                 change("Couldn’t save the draft", { store.automation.edit(updated) }, ::closeAutomationOverlay)
@@ -1881,7 +1966,8 @@ private fun MainShellContent(
 
         if (paletteOpen && data != null) {
             val commands = buildList {
-                add(PaletteCommand("automation:inbox", "Open Automation Inbox", CommandGroup.ACTION, Res.drawable.ph_tray_arrow_down) {
+                add(PaletteCommand("automation:assistant", "Open financial assistant", CommandGroup.ACTION, Res.drawable.ph_wallet) { openAssistant() })
+                add(PaletteCommand("automation:inbox", "Open Draft Inbox", CommandGroup.ACTION, Res.drawable.ph_tray_arrow_down) {
                     openAutomationInbox()
                 })
                 add(PaletteCommand("automation:voice", "Voice Transaction Entry", CommandGroup.ACTION, Res.drawable.ph_microphone) {

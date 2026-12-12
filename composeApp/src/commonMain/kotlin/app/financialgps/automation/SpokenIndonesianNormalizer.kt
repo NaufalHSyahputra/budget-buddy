@@ -6,8 +6,11 @@ internal object SpokenIndonesianNormalizer {
     private val slang = mapOf("ceban" to 10_000L, "noceng" to 2_000L, "goceng" to 5_000L,
         "seceng" to 1_000L, "gocap" to 50_000L, "cepek" to 100_000L)
     private val words = (digits + listOf("sepuluh", "sebelas", "seratus", "ratus", "puluh", "belas")).joinToString("|")
-    private val numbers = Regex("""\b(?:(?:$words)(?:\s+(?:$words))*|\d+(?:[.,]\d+)?)\s*(?:setengah\s*)?(?:ribu|rebu|juta|miliar)\b|\b(?:seribu|sejuta|setengah\s+juta|${slang.keys.joinToString("|")})\b""", RegexOption.IGNORE_CASE)
-    private val fee = Regex("""\b(admin(?: fee)?\s+)($words)\s+setengah\b(?!\s*(?:ribu|rebu|juta|miliar))""", RegexOption.IGNORE_CASE)
+    private val scales = mapOf("ribu" to 1_000L, "rebu" to 1_000L, "rb" to 1_000L, "k" to 1_000L,
+        "juta" to 1_000_000L, "jt" to 1_000_000L, "miliar" to 1_000_000_000L, "m" to 1_000_000_000L)
+    private val units = scales.keys.joinToString("|")
+    private val numbers = Regex("""\b((?:(?:$words)(?:\s+(?:$words))*|\d+(?:[.,]\d+)?)?)(?:\s*)(setengah\s*)?($units)\b|\b(?:seribu|sejuta|${slang.keys.joinToString("|")})\b""", RegexOption.IGNORE_CASE)
+    private val fee = Regex("""\b(admin(?: fee)?\s+)($words)\s+setengah\b(?!\s*(?:$units)\b)""", RegexOption.IGNORE_CASE)
     private val chunks = Regex("""\s+(?:sama|dan|terus|lalu)\s+(?=(?:beli|bayar|transfer|kirim|terima|pinjam|nabung|isi)\b)""", RegexOption.IGNORE_CASE)
 
     fun normalize(text: String): String {
@@ -15,28 +18,22 @@ internal object SpokenIndonesianNormalizer {
             val whole = wordsValue(match.groupValues[2].lowercase().split(' ')) ?: return@replace match.value
             match.groupValues[1] + (whole * 1_000 + 500).toString()
         }
-        return numbers.replace(fees) { amount(it.value.lowercase())?.toString() ?: it.value }
+        return numbers.replace(fees) { amount(it)?.toString() ?: it.value }
     }
 
     fun split(text: String): List<String> = normalize(text).split(chunks)
         .map(String::trim).filter(String::isNotEmpty)
 
-    private fun amount(value: String): Long? {
-        val tokens = value.trim().split(Regex("\\s+"))
+    private fun amount(match: MatchResult): Long? {
+        val value = match.value.lowercase()
         slang[value]?.let { return it }
         when (value) {
             "seribu" -> return 1_000
             "sejuta" -> return 1_000_000
         }
-        val scale = when (tokens.last()) {
-            "ribu", "rebu" -> 1_000L
-            "juta" -> 1_000_000L
-            "miliar" -> 1_000_000_000L
-            else -> return null
-        }
-        val count = tokens.dropLast(1)
-        val half = count.lastOrNull() == "setengah"
-        val whole = if (half) count.dropLast(1) else count
+        val scale = scales[match.groupValues[3].lowercase()] ?: return null
+        val half = match.groupValues[2].isNotBlank()
+        val whole = match.groupValues[1].lowercase().trim().split(Regex("\\s+")).filter(String::isNotEmpty)
         if (whole.isEmpty()) return if (half) scale / 2 else null
         val numeric = whole.singleOrNull()?.replace(',', '.')
         val integer = numeric?.substringBefore('.')?.toLongOrNull() ?: wordsValue(whole) ?: return null

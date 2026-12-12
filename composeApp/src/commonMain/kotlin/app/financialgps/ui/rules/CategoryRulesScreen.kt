@@ -75,6 +75,7 @@ private enum class RulesTab(val label: String) { MINE("My Rules"), LEARNED("Lear
 
 internal data class RuleEditorRequest(
     val id: String? = null, val draft: CategoryRuleDraft? = null, val applyScope: RuleApplyScope = RuleApplyScope.UNCATEGORIZED,
+    val onSaved: (() -> Unit)? = null,
 )
 
 @Composable

@@ -18,7 +18,8 @@ CREATE TABLE app_settings (
     automation_uri_token TEXT,
     voice_stt_engine TEXT NOT NULL DEFAULT 'SYSTEM' CHECK (voice_stt_engine IN ('SYSTEM', 'WHISPER_LOCAL')),
     voice_auto_stop_silence_ms INTEGER NOT NULL DEFAULT 1500 CHECK (voice_auto_stop_silence_ms BETWEEN 1000 AND 3000),
-    voice_auto_confirm_single INTEGER NOT NULL DEFAULT 0 CHECK (voice_auto_confirm_single IN (0, 1))
+    voice_auto_confirm_single INTEGER NOT NULL DEFAULT 0 CHECK (voice_auto_confirm_single IN (0, 1)),
+    automation_capture_notifications INTEGER NOT NULL DEFAULT 1 CHECK (automation_capture_notifications IN (0, 1))
 );
 
 CREATE TABLE accounts (
@@ -1191,7 +1192,8 @@ CREATE TABLE statement_import_rows (
 
 CREATE TABLE automation_monitored_apps (
     package_name TEXT NOT NULL PRIMARY KEY,
-    wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
+    wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    app_name TEXT NOT NULL DEFAULT ''
 );
 
 automationWallets:
@@ -1199,7 +1201,8 @@ SELECT * FROM accounts WHERE is_archived = 0 AND deleted_at_epoch IS NULL ORDER 
 
 updateAutomationSettings:
 UPDATE app_settings SET automation_enabled = ?, automation_auto_post_trusted = ?, automation_auto_post_max_amount_idr = ?,
-    automation_staging_retention_days = ?, voice_stt_engine = ?, voice_auto_stop_silence_ms = ?, voice_auto_confirm_single = ?
+    automation_staging_retention_days = ?, voice_stt_engine = ?, voice_auto_stop_silence_ms = ?, voice_auto_confirm_single = ?,
+    automation_capture_notifications = ?
 WHERE id = 1;
 
 insertStagingTransaction:
@@ -1264,7 +1267,7 @@ monitoredApp:
 SELECT * FROM automation_monitored_apps WHERE package_name = ?;
 
 monitorApp:
-INSERT OR REPLACE INTO automation_monitored_apps (package_name, wallet_id) VALUES (?, ?);
+INSERT OR REPLACE INTO automation_monitored_apps (package_name, wallet_id, app_name) VALUES (?, ?, ?);
 
 unmonitorApp:
 DELETE FROM automation_monitored_apps WHERE package_name = ?;

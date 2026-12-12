@@ -2,7 +2,7 @@
 
 BudgetBuddy is a local-first personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Every device keeps its ledger in a local SQLite database. The app works without an account or an internet connection.
 
-Current release is **2.0.0** with `VERSION_CODE = 18`. Migration [`14.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/14.sqm) advances SQLite to `PRAGMA user_version = 15`.
+Current release is **2.0.0** with `VERSION_CODE = 18`. Migration [`15.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/15.sqm) advances SQLite to `PRAGMA user_version = 16`.
 
 New to Kotlin Multiplatform? [Start with a walkthrough of saving an expense, the source sets, and the tests](docs/contributing/first-kmp-change.md).
 
@@ -14,6 +14,7 @@ New to Kotlin Multiplatform? [Start with a walkthrough of saving an expense, the
 - **Transactions** include expenses, income, and transfers with optional admin fees. Use the IDR keypad and calculator for quick entry, pin templates for recurring transactions, or search and filter the ledger by date, type, wallet, and category.
 - **Smart rules** use text, wallet, amount, transaction type, or schedule conditions. Preview and apply changes to past transactions, or scan history for learned rules.
 - **Automation Inbox** gathers drafts from receipts, statement files, voice, automation links, and opted-in Android notifications. Review drafts individually or approve the complete, high-confidence drafts together. Configure capture and posting limits under **More → Automation & AI**.
+- **Financial assistant** answers ledger questions in Indonesian and prepares draft transactions, budgets, and rules for review. Open it from Home, More, or Automation & AI. Basic commands work offline without a model. The optional on-device pack handles more phrasing. Save each proposal explicitly.
 - **Added-only budgets** track expenses you choose to link, such as a trip or renovation. Link expenses individually, in batches, or with a smart rule. Choose whether they also count toward category budgets.
 - **Daily Safe-to-Spend** on Home and Budgets subtracts upcoming bills and installments from remaining category budgets before dividing by days to payday.
 - **Installment plans** live in Recurring. Record a credit purchase once, then post payments or pay it off early to restore available credit.

@@ -45,7 +45,7 @@ class FinancialNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
         val pkg = notification.packageName
-        if (pkg !in monitoredFinancialApps) return
+        if (pkg == packageName) return
         scope.launch {
             try {
                 val automation = AndroidFinanceStore.open(applicationContext).automation
@@ -104,9 +104,16 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
         NotificationCaptureControls(
             hasAccess = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context),
             batteryRestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == false || power?.isPowerSaveMode == true,
-            installedApps = context.packageManager.getInstalledApplications(0).mapNotNullTo(mutableSetOf()) {
-                it.packageName.takeIf(monitoredFinancialApps::containsKey)
-            },
+            installedLaunchableApps = context.packageManager
+                .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .mapNotNull { info ->
+                    val appId = info.activityInfo.packageName
+                    if (appId == context.packageName) null
+                    else InstalledAppInfo(appId, info.loadLabel(context.packageManager).toString(),
+                        appId in monitoredFinancialApps)
+                }
+                .distinctBy(InstalledAppInfo::packageName)
+                .sortedBy { it.label.lowercase() },
             openAccessSettings = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             openBatterySettings = {
                 runCatching {
@@ -128,50 +135,82 @@ private class AndroidSystemSpeech(val context: Context, val requestPermission: s
 
     override suspend fun listen(silenceMillis: Long, vocabulary: String): SpeechSession {
         check(requestPermission()) { "Microphone permission is required" }
-        val availableOnDevice = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        val recognizer = if (availableOnDevice && Build.VERSION.SDK_INT >= 31) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } else SpeechRecognizer.createSpeechRecognizer(context)
         val events = Channel<SpeechEvent>(Channel.BUFFERED)
-        fun deliver(text: String?, partial: Boolean) {
-            events.trySend(if (partial) SpeechEvent.Partial(text.orEmpty()) else SpeechEvent.Final(text.orEmpty()))
+        var current: SpeechRecognizer? = null
+        var receivedSpeech = false
+        val fallbackErrors = setOf(
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_CLIENT,
+        )
+        fun fail(error: Int) {
+            events.trySend(SpeechEvent.Failed(when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Try again."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone access to use voice entry."
+                else -> "Speech recognition is unavailable. Try again or type the transaction."
+            }))
         }
-        val listener = object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) { events.trySend(SpeechEvent.Level((rmsdB + 2) / 15)) }
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            override fun onResults(results: Bundle?) = deliver(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull(), false)
-            override fun onPartialResults(partialResults: Bundle?) =
-                deliver(partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull(), true)
-            override fun onError(error: Int) {
-                events.trySend(SpeechEvent.Failed(when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Try again."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone access to use voice entry."
-                    else -> "Speech recognition is unavailable. Try again or type the transaction."
-                }))
+
+        fun start(onDevice: Boolean) {
+            val recognizer = if (onDevice && Build.VERSION.SDK_INT >= 31) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else SpeechRecognizer.createSpeechRecognizer(context)
+            current = recognizer
+            fun deliver(results: Bundle?, partial: Boolean) {
+                if (current !== recognizer) return
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (text.isNotBlank()) receivedSpeech = true
+                events.trySend(if (partial) SpeechEvent.Partial(text) else SpeechEvent.Final(text))
+            }
+            try {
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) = Unit
+                    override fun onBeginningOfSpeech() = Unit
+                    override fun onRmsChanged(rmsdB: Float) {
+                        if (current === recognizer) events.trySend(SpeechEvent.Level((rmsdB + 2) / 15))
+                    }
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() = Unit
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                    override fun onResults(results: Bundle?) = deliver(results, false)
+                    override fun onPartialResults(partialResults: Bundle?) = deliver(partialResults, true)
+                    override fun onError(error: Int) {
+                        if (current !== recognizer) return
+                        if (onDevice && !receivedSpeech && error in fallbackErrors) {
+                            current = null
+                            recognizer.destroy()
+                            runCatching { start(false) }.onFailure { fail(error) }
+                        } else fail(error)
+                    }
+                })
+                recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                    if (onDevice) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMillis)
+                })
+            } catch (error: Exception) {
+                current = null
+                recognizer.destroy()
+                throw error
             }
         }
+
+        val availableOnDevice = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         try {
-            recognizer.setRecognitionListener(listener)
-            recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMillis)
-            })
+            if (availableOnDevice) runCatching { start(true) }.getOrElse { start(false) }
+            else start(false)
         } catch (error: Exception) {
-            recognizer.destroy()
+            events.cancel()
             throw error
         }
         return object : SpeechSession {
             override val events = events.receiveAsFlow()
-            override fun stop() = recognizer.stopListening()
+            override fun stop() { current?.stopListening() }
             override fun close() {
-                recognizer.destroy()
+                val recognizer = current
+                current = null
+                recognizer?.destroy()
                 events.cancel()
             }
         }

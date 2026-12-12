@@ -23,10 +23,12 @@ internal interface SpeechToTextEngine {
     suspend fun listen(silenceMillis: Long, vocabulary: String): SpeechSession
 }
 
+internal data class InstalledAppInfo(val packageName: String, val label: String, val isSuggestedFinanceApp: Boolean)
+
 internal data class NotificationCaptureControls(
     val hasAccess: Boolean,
     val batteryRestricted: Boolean,
-    val installedApps: Set<String>,
+    val installedLaunchableApps: List<InstalledAppInfo>,
     val openAccessSettings: () -> Unit,
     val openBatterySettings: () -> Unit,
 )

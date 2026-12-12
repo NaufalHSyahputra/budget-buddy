@@ -54,7 +54,7 @@ class DashboardStoreTest {
                 db.execSQL("PRAGMA user_version = 4")
             }
             portability.validateAndRestoreDatabaseFile(legacy)
-            FinanceSchema.open(path).use { assertEquals(15L, it.longValue("PRAGMA user_version")) }
+            FinanceSchema.open(path).use { assertEquals(16L, it.longValue("PRAGMA user_version")) }
             assertEquals(DashboardPreferences().widgets, store.dashboardWidgets.widgets.value)
             assertEquals(35_000L, store.listAccounts().single().balance)
             assertEquals("Pocket", store.snapshot().assetBook.holdings.single().details.name)

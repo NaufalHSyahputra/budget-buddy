@@ -160,7 +160,7 @@ internal fun rawAutomationDraft(
     val namedWallet = active.filter {
         Regex("""(?i)(?<![\p{L}\d])${Regex.escape(it.details.name)}(?![\p{L}\d])""").containsMatchIn(spoken)
     }.singleOrNull()?.id ?: active.singleOrNull {
-        it.details.group == app.financialgps.domain.AccountGroup.CASH && Regex("(?i)\\btunai\\b").containsMatchIn(spoken)
+        it.details.group == app.financialgps.domain.AccountGroup.CASH && Regex("(?i)\\b(?:tunai|cash|kontan)\\b").containsMatchIn(spoken)
     }?.id
     val pocket = directory.pockets.singleOrNull { spoken.contains(it.details.name, ignoreCase = true) }
     val type = when {
@@ -193,3 +193,17 @@ internal fun rawAutomationDraft(
 
 internal fun String?.debtDirection(): DebtDirection? =
     DebtDirection.entries.firstOrNull { it.name.equals(this, ignoreCase = true) }
+
+private val everydayFood = Regex("""\b(?:jajan|es teh|kopi|makan|minum|bakso|nasi)\b""", RegexOption.IGNORE_CASE)
+private val everydayTransport = Regex("""\b(?:bensin|parkir|ojol|grab|gojek)\b""", RegexOption.IGNORE_CASE)
+
+internal fun everydayExpenseCategory(text: String, directory: AutomationDirectory): Long? {
+    val names = when {
+        everydayTransport.containsMatchIn(text) -> Regex("""\b(?:transport\w*|fuel|bensin)\b""")
+        everydayFood.containsMatchIn(text) -> Regex("""\b(?:food|dining|makan\w*|minum\w*|kuliner)\b""")
+        else -> return null
+    }
+    return directory.categories.firstOrNull {
+        it.type == app.financialgps.domain.CategoryType.EXPENSE && !it.isSystem && names.containsMatchIn(it.name.lowercase())
+    }?.id
+}

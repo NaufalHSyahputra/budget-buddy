@@ -20,7 +20,7 @@ import app.financialgps.ui.theme.LocalAppTypography
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun VoiceInputOverlay(state: AutomationInboxState, close: () -> Unit, onTranscript: (String) -> Unit) {
+internal fun VoiceInputOverlay(state: AutomationInboxState, close: () -> Unit, onTranscript: (String) -> Unit, processingTranscript: String? = null) {
     val platform = LocalAutomationPlatform.current
     val engine = platform.speech(state.settings.voiceEngine)
     var session by remember { mutableStateOf<SpeechSession?>(null) }
@@ -60,7 +60,11 @@ internal fun VoiceInputOverlay(state: AutomationInboxState, close: () -> Unit, o
                             if (text.isBlank()) {
                                 error = "No speech detected. Try again."
                                 started = false
-                            } else onTranscript(text)
+                            } else {
+                                partial = text
+                                started = false
+                                onTranscript(text)
+                            }
                         }
                     }
                 }
@@ -76,7 +80,7 @@ internal fun VoiceInputOverlay(state: AutomationInboxState, close: () -> Unit, o
             started = false
         }
     }
-    AdaptiveSheetOrDialog(true, close, "Voice Entry", onPreviewKey = {
+    AdaptiveSheetOrDialog(true, { if (processingTranscript == null) close() }, "Voice Entry", onPreviewKey = {
         if (it.type == KeyEventType.KeyDown && it.key in setOf(Key.Spacebar, Key.Enter) && session != null) {
             stop()
             true
@@ -103,7 +107,12 @@ internal fun VoiceInputOverlay(state: AutomationInboxState, close: () -> Unit, o
             }
             Text("Try “Transfer 500 ribu dari BCA ke GoPay admin seribu”", style = LocalAppTypography.current.bodySm)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (!started && engine != null) PrimaryButton("Start listening", { error = null; partial = ""; started = true })
+            if (processingTranscript != null) {
+                Text(processingTranscript, style = LocalAppTypography.current.bodyMd)
+                Text("Understanding transaction…", style = LocalAppTypography.current.bodySm)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            if (!started && engine != null && processingTranscript == null) PrimaryButton("Start listening", { error = null; partial = ""; started = true })
             if (session != null) PrimaryButton("Done", stop, enabled = !finishing)
         }
     }

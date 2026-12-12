@@ -40,8 +40,10 @@ internal data class AutomationInboxState(
     val directory: AutomationDirectory,
     val settings: AutomationSettings,
     val trustedMerchants: Map<String, Boolean>,
-    val monitoredApps: Map<String, Long?>,
+    val monitoredApps: Map<String, MonitoredApp>,
 )
+
+internal data class MonitoredApp(val walletId: Long?, val name: String)
 
 internal class InMemoryAutomationKeys : SyncSecretStorage {
     private var value: String? = null
@@ -67,7 +69,7 @@ internal class AutomationIngestionEngine(
             pendingStagingTransactions().executeAsList().map(Staging_transactions::toDraft),
             directory(), automationSettings(),
             merchantMemories().executeAsList().associate { it.normalized_merchant to (it.auto_post_enabled == 1L) },
-            monitoredApps().executeAsList().associate { it.package_name to it.wallet_id },
+            monitoredApps().executeAsList().associate { it.package_name to MonitoredApp(it.wallet_id, it.app_name) },
         )
     }
 
@@ -104,23 +106,25 @@ internal class AutomationIngestionEngine(
         val next = edit(automationSettings())
         require(next.maxAmount >= 0 && next.retentionDays in 1..3650 && next.silenceMillis in 1000..3000)
         updateAutomationSettings(next.enabled.flag(), next.trusted.flag(), next.maxAmount, next.retentionDays,
-            next.voiceEngine, next.silenceMillis, next.voiceAutoConfirm.flag())
+            next.voiceEngine, next.silenceMillis, next.voiceAutoConfirm.flag(), next.captureNotifications.flag())
     }
 
     fun setMerchantTrust(merchant: String, enabled: Boolean) = store.write {
         trustMerchant(enabled.flag(), clock.now().toEpochMilliseconds(), merchant)
     }
 
-    fun setMonitoredApp(packageName: String, enabled: Boolean, wallet: Long? = null) = store.write {
-        require(packageName in monitoredFinancialApps)
+    fun setMonitoredApp(packageName: String, enabled: Boolean, wallet: Long? = null, appName: String = "") = store.write {
+        require(packageName.length in 1..255 && packageName.all { it.isLetterOrDigit() || it == '_' || it == '.' })
         if (enabled) {
             require(wallet == null || directory().wallet(wallet) != null)
-            monitorApp(packageName, wallet)
+            monitorApp(packageName, wallet, appName.trim().take(120).ifBlank {
+                monitoredApp(packageName).executeAsOneOrNull()?.app_name.orEmpty()
+            })
         } else unmonitorApp(packageName)
     }
 
     fun isMonitoring(packageName: String) = store.read {
-        automationSettings().enabled && readSettings().onboardingCompleted &&
+        automationSettings().let { it.enabled && it.captureNotifications } && readSettings().onboardingCompleted &&
             monitoredApp(packageName).executeAsOneOrNull() != null
     }
 
@@ -144,7 +148,7 @@ internal class AutomationIngestionEngine(
         val directory = store.read {
             val settings = automationSettings()
             if (!settings.enabled || !readSettings().onboardingCompleted ||
-                source == AutomationSource.NOTIFICATION && monitoredApp(payload.source.orEmpty()).executeAsOneOrNull() == null) null
+                source == AutomationSource.NOTIFICATION && (!settings.captureNotifications || monitoredApp(payload.source.orEmpty()).executeAsOneOrNull() == null)) null
             else directory()
         } ?: return null
         val now = clock.now()
@@ -224,6 +228,7 @@ internal class AutomationIngestionEngine(
         val settings = automationSettings()
         if (!settings.enabled || !readSettings().onboardingCompleted) return null
         val monitored = if (request.source == AutomationSource.NOTIFICATION) {
+            if (!settings.captureNotifications) return null
             monitoredApp(request.payload.source.orEmpty()).executeAsOneOrNull() ?: return null
         } else null
         val now = clock.now()
@@ -342,7 +347,7 @@ internal class AutomationIngestionEngine(
     fun importStatement(wallet: Long, rows: List<StatementRow>, zone: TimeZone): StatementImportSummary = store.write {
         val account = automationWallets().executeAsList().singleOrNull { it.id == wallet }
         require(account != null && !account.sync_id.isNullOrBlank()) { "Choose an active wallet" }
-        require(automationSettings().enabled && readSettings().onboardingCompleted) { "Enable automation to import statements" }
+        require(automationSettings().let { it.enabled && it.captureNotifications } && readSettings().onboardingCompleted) { "Enable automation to import statements" }
         val occurrences = mutableMapOf<List<String>, Int>()
         var imported = 0
         var skipped = 0
@@ -541,7 +546,11 @@ internal class AutomationIngestionEngine(
                 directory.categories, learnedRules = categorizationRules().learnedRules,
             ).primarySuggestion?.categoryId
         } else null
-        val resolvedCategory = rule.categoryId?.takeUnless { it == Long.MIN_VALUE } ?: category ?: learned
+        val matchedCategory = rule.categoryId?.takeUnless { it == Long.MIN_VALUE } ?: category ?: learned
+        val everyday = if (matchedCategory == null && draft.merchant == null && type == TransactionType.EXPENSE) {
+            everydayExpenseCategory(draft.raw, directory)
+        } else null
+        val resolvedCategory = matchedCategory ?: everyday
         val trusted = !changed && draft.tier != ClassifierTier.LOCAL_SLM && draft.confidence > 0.0 && memory?.auto_post_enabled == 1L &&
             resolvedCategory == memory.category_id && wallet == memory.default_wallet_id && wallet != null
         val confidence = if (memory != null && draft.tier != ClassifierTier.LOCAL_SLM && draft.confidence > 0.0 && !changed)
@@ -550,7 +559,7 @@ internal class AutomationIngestionEngine(
             from = wallet.takeIf { type == TransactionType.EXPENSE },
             to = wallet.takeIf { type == TransactionType.INCOME },
             category = resolvedCategory, merchant = rule.title, note = rule.note, excludeFromBudget = rule.excludeFromBudget,
-            budget = rule.addedBudgetId, confidence = confidence,
+            budget = rule.addedBudgetId, confidence = if (everyday != null) 0.80 else confidence,
             tier = when {
                 changed -> ClassifierTier.V1_8_1_SMART_RULE
                 memory != null -> ClassifierTier.MERCHANT_MEMORY
@@ -615,7 +624,7 @@ private fun duplicateCapture(candidate: StagingDraft, others: List<StagingDraft>
 private fun App_settings.toAutomationSettings(localKey: String?) = AutomationSettings(
     automation_enabled == 1L, automation_auto_post_trusted == 1L, automation_auto_post_max_amount_idr,
     automation_staging_retention_days, localKey, voice_stt_engine, voice_auto_stop_silence_ms,
-    voice_auto_confirm_single == 1L,
+    voice_auto_confirm_single == 1L, automation_capture_notifications == 1L,
 )
 
 private fun Staging_transactions.toDraft() = StagingDraft(

@@ -81,7 +81,7 @@ class TransactionRuleStoreTest {
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         FinanceSchema.open(upgraded.path.toString()).use { connection ->
-            assertEquals(15L, connection.longValue("PRAGMA user_version"))
+            assertEquals(16L, connection.longValue("PRAGMA user_version"))
             FinanceSchema.validateBackup(connection)
         }
         assertEquals(rule, upgraded.snapshot().categorization.userRules.single().id)

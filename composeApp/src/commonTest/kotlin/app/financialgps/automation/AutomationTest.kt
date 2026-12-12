@@ -28,6 +28,34 @@ class AutomationTest {
     private val settings = AutomationSettings(true, true, 25_000, 30, "bb_0123456789abcdef", "SYSTEM", 1_500, false)
 
     @Test
+    fun normalizesAttachedSuffixesAndDecimals() {
+        val cases = mapOf(
+            "jajan 10ribu beli es teh pakai cash" to "jajan 10000 beli es teh pakai cash",
+            "kopi 25rb" to "kopi 25000",
+            "gaji 12.5jt" to "gaji 12500000",
+            "transfer 500k dari bca ke gopay" to "transfer 500000 dari bca ke gopay",
+            "1,5jt dan 2.5rb" to "1500000 dan 2500",
+            "setengah ribu" to "500",
+        )
+        for ((input, expected) in cases) assertEquals(expected, SpokenIndonesianNormalizer.normalize(input))
+    }
+
+    @Test
+    fun conversationalGrammarAllowsUnknownWalletsAndCategories() {
+        val catalog = AutomationToolCatalog(directory)
+        val grammar = catalog.conversationGrammar()
+        assertTrue(grammar.lineSequence().first { it.startsWith("wallet ::=") }.contains("UNSPECIFIED"))
+        assertTrue(grammar.lineSequence().first { it.startsWith("expense ::=") }.contains("UNSPECIFIED"))
+        assertFalse(grammar.contains("query_recent_candidates"))
+        val output = """{"name":"propose_transaction_action","arguments":{"action":"EXPENSE","amount":10000,"wallet_id":"UNSPECIFIED","to_wallet_id":"UNSPECIFIED","pocket_id":"UNSPECIFIED","category_id":"UNSPECIFIED"}}"""
+        val draft = assertIs<FinancialProposal.Transaction>(catalog.parseConversation(output))
+        assertNull(draft.walletId)
+        assertNull(draft.categoryId)
+        assertNull(catalog.parseConversation(output.replaceFirst("UNSPECIFIED", "w999")))
+        assertTrue(catalog.conversationPrompt("gaji ".repeat(500)).encodeToByteArray().size <= 900)
+    }
+
+    @Test
     fun shippedVersionAndSpokenAmounts() {
         assertEquals("2.0.0", AppInfo.VERSION_NAME)
         assertEquals(18, AppInfo.VERSION_CODE)

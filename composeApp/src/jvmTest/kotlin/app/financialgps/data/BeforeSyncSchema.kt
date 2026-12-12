@@ -34,7 +34,13 @@ internal fun SQLiteConnection.removeSmartRulesSchema() {
     }
 }
 
+internal fun SQLiteConnection.removeAssistantSchema() {
+    execSQL("ALTER TABLE automation_monitored_apps DROP COLUMN app_name")
+    execSQL("ALTER TABLE app_settings DROP COLUMN automation_capture_notifications")
+}
+
 internal fun SQLiteConnection.removeLedgerHardeningSchema() {
+    removeAssistantSchema()
     execSQL("DROP TABLE statement_import_rows")
     for ((table, field) in listOf("savings_investment_accounts" to "principal_base_idr",
         "asset_ledger_entries" to "principal_delta_idr")) {

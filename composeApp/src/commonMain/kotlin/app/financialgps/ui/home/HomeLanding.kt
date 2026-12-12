@@ -41,6 +41,7 @@ import app.financialgps.resources.Res
 import app.financialgps.resources.ph_push_pin
 import app.financialgps.resources.ph_sliders_horizontal
 import app.financialgps.resources.ph_warning_circle
+import app.financialgps.resources.ph_wallet
 import app.financialgps.resources.ph_x
 import app.financialgps.ui.components.FinanceCard
 import app.financialgps.ui.components.FinanceIcon
@@ -74,6 +75,7 @@ internal fun HomeLanding(
     masked: Boolean,
     onMaskedChange: (Boolean) -> Unit,
     onCustomize: () -> Unit,
+    onAssistant: () -> Unit = {},
     onReports: () -> Unit,
     onTemplate: (TemplateDetails) -> Unit,
     onTransactions: () -> Unit,
@@ -97,6 +99,8 @@ internal fun HomeLanding(
         }
         SecondaryAction("Customize", onCustomize, icon = Res.drawable.ph_sliders_horizontal)
     }
+
+    SecondaryAction("Financial assistant", onAssistant, icon = Res.drawable.ph_wallet)
 
     if (workspace == null) HomeHero(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports)
     else ExecutiveStrip(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports, workspace)

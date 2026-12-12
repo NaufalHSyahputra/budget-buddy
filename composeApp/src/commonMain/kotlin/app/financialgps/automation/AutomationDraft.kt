@@ -98,6 +98,7 @@ internal data class AutomationSettings(
     val voiceEngine: String,
     val silenceMillis: Long,
     val voiceAutoConfirm: Boolean,
+    val captureNotifications: Boolean = true,
 ) {
     fun permits(amount: Long) = enabled && trusted && amount > 0 && (maxAmount == 0L || amount <= maxAmount)
 

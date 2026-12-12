@@ -9,7 +9,7 @@ Start at the [documentation index](docs/INDEX.md). The [feature specifications](
 ## 2. KMP stack and layout
 
 - Shared Compose UI lives in `commonMain`. Use the 390 dp baseline for compact screens with bottom navigation and thumb-zone bottom sheets. At 600 dp and wider, the workspace uses a navigation rail and adapts its panes. Desktop and Web provide keyboard shortcuts and a command palette.
-- SQLDelight uses bundled SQLite on Android, Desktop, and iOS. Web runs SQLite through sql.js and persists its database to browser storage. All targets support portable `.db` backup, schema-validated restore, and atomic reset. The current migration is [`14.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/14.sqm), which advances the database to `PRAGMA user_version = 15`.
+- SQLDelight uses bundled SQLite on Android, Desktop, and iOS. Web runs SQLite through sql.js and persists its database to browser storage. All targets support portable `.db` backup, schema-validated restore, and atomic reset. The current migration is [`15.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/15.sqm), which advances the database to `PRAGMA user_version = 16`.
 - Shared domain code holds finance rules. `FinanceStore` owns database transactions and exposes state through Kotlin coroutines and `StateFlow`. The Compose shell owns navigation and UI state.
 - The `app.financialgps.sync` package handles optional Turso BYOD sync over Ktor Hrana HTTP. Local SQLite remains the source of truth.
 - Use `kotlinx-datetime` for deterministic payday cycle calculations.

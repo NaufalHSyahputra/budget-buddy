@@ -41,6 +41,8 @@ internal data class EntryRequest(
     val prefill: TransactionDetails? = null,
     val useDetailed: Boolean = false,
     val stagingId: String? = null,
+    val initialSplit: ExpenseSplit? = null,
+    val onSaved: (() -> Unit)? = null,
 )
 
 internal data class TransactionEntryUiState(

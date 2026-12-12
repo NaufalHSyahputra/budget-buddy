@@ -284,7 +284,7 @@ class AutomationStoreTest {
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         FinanceSchema.open(upgraded.path.toString()).use { database ->
-            assertEquals(15L, database.longValue("PRAGMA user_version"))
+            assertEquals(16L, database.longValue("PRAGMA user_version"))
             assertEquals(17_000L, database.longValue("SELECT principal_base_idr FROM savings_investment_accounts WHERE id = '$id'"))
             assertEquals(0L, database.longValue("SELECT count(automation_uri_token) FROM app_settings"))
             FinanceSchema.validateBackup(database)
@@ -313,6 +313,38 @@ class AutomationStoreTest {
             assertEquals(30_000L, record.repaid)
             assertEquals(DebtStatus.WRITTEN_OFF, record.status)
         }
+    }
+
+    @Test
+    fun everydayVoiceExpenseResolvesCashAndFood() = withStore { store, _ ->
+        val draft = runBlocking {
+            store.automation.voice("jajan 10ribu beli es teh pakai cash", TimeZone.UTC, NoOpLocalSlmEngine).single()
+        }
+        assertEquals(10_000L, draft.amount)
+        assertEquals(store.listAccounts().single { it.details.group == AccountGroup.CASH }.id, draft.from)
+        assertEquals(store.listCategories().single { it.name == "Food & Drinks" }.id, draft.category)
+        assertEquals(StagingStatus.PENDING, draft.status)
+    }
+
+    @Test
+    fun customAppsSurviveMigrationAndStayDeviceLocal() = withStore { store, clock ->
+        val wallet = store.listAccounts().first().id
+        store.automation.setMonitoredApp("id.co.bri.brimo", true, wallet)
+        FinanceSchema.open(store.path.toString()).use { database ->
+            database.removeAssistantSchema()
+            database.execSQL("PRAGMA user_version = 15")
+        }
+        val migrated = FinanceStore(store.path.toString(), clock)
+        assertTrue(migrated.automation.isMonitoring("id.co.bri.brimo"))
+        assertEquals(wallet, migrated.automation.snapshot().monitoredApps.getValue("id.co.bri.brimo").walletId)
+        migrated.automation.setMonitoredApp("id.co.bni.wondr", true, wallet, "wondr")
+        val reopened = FinanceStore(store.path.toString(), clock)
+        assertEquals(MonitoredApp(wallet, "wondr"), reopened.automation.snapshot().monitoredApps.getValue("id.co.bni.wondr"))
+        assertTrue(reopened.automation.isMonitoring("id.co.bni.wondr"))
+        reopened.automation.updateSettings { it.copy(captureNotifications = false) }
+        assertFalse(reopened.automation.isMonitoring("id.co.bni.wondr"))
+        assertTrue(reopened.automation.snapshot().settings.enabled)
+        assertFalse(reopened.syncChanges("").any { it.table.local == "automation_monitored_apps" })
     }
 
     private fun withStore(run: (FinanceStore, AdjustableClock) -> Unit) {

@@ -246,6 +246,17 @@ internal object ReceiptParserEngine {
             if (prefixOnly && !currencyPrefix.containsMatchIn(value)) null else normalizeIdr(value, monetaryRow)
         }
 
+    internal fun monetaryEvidence(lines: List<OcrTextLine>): Set<Long> {
+        val rows = reconstructRows(lines).map { row -> row.joinToString(" ") { it.text } }
+        return rows.flatMapIndexed { index, row ->
+            val monetaryLabel = listOf(principalLabel, posTotal, totalLabel, feeLabel, otherMoneyLabel).any { it.containsMatchIn(row) }
+            if (monetaryLabel && !nonMonetaryLabel.containsMatchIn(row)) {
+                amounts(row, monetaryRow = true).toList() +
+                    listOfNotNull(rows.getOrNull(index + 1)?.let { normalizeIdr(it, monetaryRow = true) })
+            } else amounts(row, monetaryRow = true, prefixOnly = true).toList()
+        }.toSet()
+    }
+
     private fun findName(rows: List<String>): String? = rows.indices.firstNotNullOfOrNull { index ->
         val row = rows[index]
         val inline = taggedName.matchEntire(row)?.groupValues?.get(1)?.trim() ?: return@firstNotNullOfOrNull null

@@ -40,7 +40,7 @@ internal data class ToolDraft(
         direction = direction, person = person, confidence = confidence.coerceAtMost(0.89), tier = ClassifierTier.LOCAL_SLM)
 }
 
-internal class AutomationToolCatalog(directory: AutomationDirectory) {
+internal class AutomationToolCatalog(private val directory: AutomationDirectory) {
     private val wallets = directory.activeWallets.mapIndexed { index, wallet -> "w${index + 1}" to wallet.account }.toMap()
     private val expenses = directory.categories.filter { it.type == CategoryType.EXPENSE && !it.isSystem }
         .mapIndexed { index, category -> "e${index + 1}" to category }.toMap()
@@ -109,6 +109,112 @@ internal class AutomationToolCatalog(directory: AutomationDirectory) {
         AutomationTool.Draft(result)
     }.getOrNull()
 
+    private val incomes = directory.categories.filter { it.type == CategoryType.INCOME && !it.isSystem }
+        .mapIndexed { index, category -> "i${index + 1}" to category }.toMap()
+
+    fun conversationPrompt(input: String, receipt: Boolean = false): String {
+        val instruction = if (receipt) {
+            "Extract the receipt as propose_transaction_action. Copy amounts from the text. Unknown IDs: UNSPECIFIED."
+        } else {
+            "Route Indonesian questions to query_financial_insight. Saldo bersih=NET_WORTH, jatah=SAFE_TO_SPEND, anggaran=BUDGET_STATUS. Draft writes with propose_transaction_action or propose_planning_or_rule. Copy amounts. Unknown IDs: UNSPECIFIED. Use direct_reply for clarification. No calculations."
+        }
+        val mention = input.lowercase()
+        val catalog = (hints.lines() + incomes.map { (key, item) -> "$key ${item.name.hint()}" })
+            .sortedByDescending { row -> row.substringAfter(' ').substringBefore(' ').lowercase() in mention }
+            .fold("") { current, row ->
+                val next = if (current.isEmpty()) row else "$current\n$row"
+                if (next.encodeToByteArray().size <= 300) next else current
+            }
+        val prefix = "$instruction\nIDs:\n$catalog\nInput: "
+        var text = input.utf8Prefix(if (receipt) 485 else 400)
+        var encoded = JsonPrimitive(text).toString()
+        while ((prefix + encoded).encodeToByteArray().size > 900) {
+            text = text.utf8Prefix((text.encodeToByteArray().size - 32).coerceAtLeast(0))
+            encoded = JsonPrimitive(text).toString()
+        }
+        return prefix + encoded
+    }
+
+    fun parseConversation(text: String): FinancialChatTool? = runCatching {
+        val result = Json.parseToJsonElement(text).jsonObject
+        val args = result.getValue("arguments").jsonObject
+        fun str(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim()?.take(200)?.takeIf(String::isNotEmpty)
+        fun amount(key: String) = args[key]?.jsonPrimitive?.takeUnless { it.isString }?.longOrNull
+        fun <T> resolve(options: Map<String, T>, key: String): T? = when (val id = str(key)) {
+            null, "UNSPECIFIED" -> null
+            else -> checkNotNull(options[id])
+        }
+        when (result.getValue("name").jsonPrimitive.content) {
+            "query_financial_insight" -> FinancialChatTool.Insight(
+                FinancialTopic.valueOf(checkNotNull(str("topic"))),
+                str("period")?.let(FinancialPeriod::valueOf) ?: FinancialPeriod.THIS_CYCLE,
+                str("category_hint"), amount("hypothetical_amount")?.takeIf { it > 0 },
+            )
+            "propose_transaction_action" -> {
+                val action = TransactionAction.valueOf(checkNotNull(str("action")))
+                val principal = checkNotNull(amount("amount")).also { require(it > 0) }
+                val fee = amount("admin_fee") ?: 0L
+                val lent = amount("lent_amount") ?: 0L
+                require(fee in 0..Long.MAX_VALUE - principal && lent in 0..principal)
+                FinancialProposal.Transaction(
+                    action, principal, resolve(wallets, "wallet_id")?.id, resolve(wallets, "to_wallet_id")?.id,
+                    resolve(pockets, "pocket_id")?.id, resolve(if (action == TransactionAction.INCOME) incomes else expenses, "category_id")?.id,
+                    fee, str("merchant"), str("counterparty"), lent, str("debt_direction").debtDirection(), str("note"),
+                )
+            }
+            "propose_planning_or_rule" -> FinancialProposal.Plan(
+                PlanningKind.valueOf(checkNotNull(str("kind"))), checkNotNull(str("title_or_keyword")),
+                amount("amount_limit") ?: 0L, resolve(expenses, "category_id")?.id,
+                str("cycle")?.let(PlanningCycle::valueOf) ?: PlanningCycle.PAYDAY,
+            )
+            "direct_reply" -> FinancialChatTool.Reply(
+                checkNotNull(str("message")), args["needs_clarification"]?.jsonPrimitive?.booleanOrNull ?: true,
+            )
+            else -> null
+        }
+    }.getOrNull()
+
+    fun conversationGrammar(receipt: Boolean = false): String {
+        fun choices(values: Iterable<String>) =
+            values.joinToString(" | ") { JsonPrimitive(JsonPrimitive(it).toString()).toString() }
+        fun field(name: String, rule: String) = """ "\"$name\"" ws ":" ws $rule """
+        fun fields(vararg values: Pair<String, String>) =
+            values.joinToString(""" ws "," ws """) { (name, rule) -> field(name, rule) }
+        fun optional(name: String, rule: String) = """ (ws "," ws ${field(name, rule)})? """
+        fun tool(name: String, args: String) =
+            """ "{" ws "\"name\"" ws ":" ws ${choices(listOf(name))} ws "," ws "\"arguments\"" ws ":" ws "{" ws $args ws "}" ws "}" """
+        val transaction = tool("propose_transaction_action", fields("action" to "action", "amount" to "integer",
+            "wallet_id" to "wallet", "to_wallet_id" to "wallet", "pocket_id" to "pocket", "category_id" to "expense") +
+            optional("admin_fee", "integer") + optional("merchant", "string") + optional("counterparty", "string") +
+            optional("lent_amount", "integer") + optional("debt_direction", "direction") + optional("note", "string"))
+        val root = if (receipt) transaction else listOf(
+            transaction,
+            tool("query_financial_insight", field("topic", "topic") + optional("category_hint", "string") +
+                optional("period", "period") + optional("hypothetical_amount", "integer")),
+            tool("propose_planning_or_rule", fields("kind" to "kind", "title_or_keyword" to "string") +
+                optional("amount_limit", "integer") + optional("category_id", "expense") + optional("cycle", "cycle")),
+            tool("direct_reply", fields("message" to "string", "needs_clarification" to "boolean")),
+        ).joinToString(" | ")
+        return buildString {
+            appendLine("root ::= $root")
+            appendLine("""ws ::= [ \t\n\r]*""")
+            appendLine("""integer ::= [1-9] [0-9]{0,18} | "0" """)
+            appendLine("""string ::= "\"" ([^"\\\x00-\x1F] | "\\" ["\\/bfnrt])* "\"" """)
+            appendLine("""boolean ::= "true" | "false" """)
+            appendLine("wallet ::= " + choices(wallets.keys + "UNSPECIFIED"))
+            appendLine("expense ::= " + choices(expenses.keys + incomes.keys + "UNSPECIFIED"))
+            appendLine("pocket ::= " + choices(pockets.keys + "UNSPECIFIED"))
+            appendLine("direction ::= " + choices(listOf("LEND", "BORROW", "UNSPECIFIED")))
+            val actions = if (receipt) listOf(TransactionAction.EXPENSE, TransactionAction.INCOME, TransactionAction.TRANSFER)
+                else TransactionAction.entries
+            appendLine("action ::= " + choices(actions.map { it.name }))
+            appendLine("topic ::= " + choices(FinancialTopic.entries.map { it.name }))
+            appendLine("period ::= " + choices(FinancialPeriod.entries.map { it.name }))
+            appendLine("kind ::= " + choices(PlanningKind.entries.map { it.name }))
+            appendLine("cycle ::= " + choices(PlanningCycle.entries.map { it.name }))
+        }
+    }
+
     fun grammar(queryFirst: Boolean): String {
         fun enumRule(values: Iterable<String>) = values.joinToString(" | ") { JsonPrimitive(JsonPrimitive(it).toString()).toString() }
         val names = if (queryFirst) listOf("query_recent_candidates", "ignore_notification") else buildList {
@@ -151,4 +257,12 @@ internal class AutomationToolCatalog(directory: AutomationDirectory) {
             if (pockets.isNotEmpty()) appendLine("pocket ::= " + enumRule(pockets.keys))
         }
     }
+}
+
+internal fun String.utf8Prefix(bytes: Int): String {
+    val encoded = encodeToByteArray()
+    if (encoded.size <= bytes) return this
+    var boundary = bytes
+    while (boundary > 0 && (encoded[boundary].toInt() and 0xC0) == 0x80) boundary--
+    return encoded.decodeToString(endIndex = boundary)
 }

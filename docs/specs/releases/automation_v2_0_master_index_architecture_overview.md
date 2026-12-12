@@ -23,6 +23,12 @@ Android, Desktop, and Web route transaction captures through a shared local-firs
 
 [Ingestion engine](../../../composeApp/src/commonMain/kotlin/app/financialgps/data/AutomationIngestionEngine.kt) · [Posting rules](../../../composeApp/src/commonMain/kotlin/app/financialgps/automation/AutomationRules.kt)
 
+## Financial assistant
+
+Open the assistant from Home, More, or Automation & AI. It accepts typed or spoken Indonesian. Read tools calculate allowances, budget progress, spending, wallet balances, and net worth from SQLite. The optional local model can phrase the results. Amounts that do not match the calculated facts trigger a deterministic reply.
+
+Transaction, budget, and rule proposals stay in the session until a user saves them. Clear chat removes the session timeline. Shared receipt OCR can use the local model to fill gaps before review. Model-suggested amounts and fees require matching OCR evidence.
+
 ## Local data and sync
 
 [`13.sqm`](../../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/13.sqm) adds device-local drafts and syncable merchant memory. [`14.sqm`](../../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/14.sqm) adds local statement fingerprints and clears the legacy SQLite automation key. Android, Desktop, and Web store the current key in platform credential storage. E2EE protects eligible synced merchant and ledger fields when enabled. [Database and sync guide](../../architecture/database_schema_and_sync.md#automation)

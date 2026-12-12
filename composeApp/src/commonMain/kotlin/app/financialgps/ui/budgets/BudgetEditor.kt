@@ -96,13 +96,14 @@ internal fun ColumnScope.NewBudgetForm(
     error: String?,
     onBack: () -> Unit,
     initialCategoryId: Long? = null,
+    initialBudget: Budget? = null,
     onSave: (Budget) -> Unit,
 ) {
     var category by remember { mutableStateOf(initialCategoryId) }
-    var digits by remember { mutableStateOf("") }
-    var start by remember { mutableStateOf(data.today) }
-    var fixedEnd by remember { mutableStateOf(data.today) }
-    var frequency by remember { mutableStateOf(CycleFrequency.MONTHLY) }
+    var digits by remember { mutableStateOf(initialBudget?.initialTerms?.baseLimit?.toString().orEmpty()) }
+    var start by remember { mutableStateOf(initialBudget?.schedule?.start ?: data.today) }
+    var fixedEnd by remember { mutableStateOf((initialBudget?.schedule as? BudgetSchedule.OneTime)?.period?.endInclusive ?: data.today) }
+    var frequency by remember { mutableStateOf((initialBudget?.schedule as? BudgetSchedule.Repeated)?.frequency ?: CycleFrequency.MONTHLY) }
     var duration by remember { mutableStateOf<OneTimeDuration?>(null) }
     var custom by remember { mutableStateOf("") }
     var rollover by remember { mutableStateOf(false) }

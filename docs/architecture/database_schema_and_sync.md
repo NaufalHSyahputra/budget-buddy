@@ -2,7 +2,7 @@
 
 [Docs index](../INDEX.md)
 
-BudgetBuddy v2.0.0 (`VERSION_CODE = 18`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `14.sqm`](../INDEX.md#database-migrations) to older files. `14.sqm` migrates version 14 to 15. Fresh and migrated databases report `PRAGMA user_version = 15`.
+BudgetBuddy v2.0.0 (`VERSION_CODE = 18`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `15.sqm`](../INDEX.md#database-migrations) to older files. `15.sqm` migrates version 15 to 16. Fresh and migrated databases report `PRAGMA user_version = 16`.
 
 [`FinanceSchema`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceSchema.kt) opens databases with foreign keys enabled and validates SQLite integrity and foreign keys during restore. [`SQLitePortabilityService`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/SQLitePortabilityService.kt) stages and migrates an older supported backup before replacing the active file. Keep all related financial writes in one SQLite transaction. IDR amounts use SQLite integers and Kotlin `Long`. System categories for initial balances and balance corrections stay out of category pickers and income and expense totals. An expense category can have at most one active budget.
 
@@ -47,10 +47,12 @@ Migration 11 preserves the legacy rule columns. Rules with no condition JSON sti
 | --- | --- |
 | `staging_transactions` | Device-local drafts, replay hashes, and the result of posting or dismissal. |
 | `statement_import_rows` | Device-local fingerprints used to skip repeat statement imports. |
-| `automation_monitored_apps` | Device-local Android notification allowlist and default wallet mappings. |
+| `automation_monitored_apps` | Device-local Android notification allowlist, app names, and default wallet mappings. |
 | `merchant_category_memory` | Confirmed merchant, category, and default wallet mappings. Turso syncs these in Wave 2 and encrypts merchant names when end-to-end encryption is enabled. |
 
 Automation preferences live in `app_settings`. Android, Desktop, and Web store the URI key separately in their platform credential vault. The key is bound to the local database identity and rotates when a backup replaces that database. Statement fingerprints use the wallet, statement date, signed amount, normalized description, and daily occurrence index. Imports report staged, skipped, and ambiguous rows. Confirming or auto-posting a draft writes its result and the corresponding ledger changes in one SQLite transaction. Ledger entries use the existing wallet balance and sync paths.
+
+The financial assistant keeps its timeline and proposals in memory. Read tools use deterministic ledger calculations. Confirmed proposals use the same atomic write transactions as regular entry. Android notification capture has a separate device-local switch.
 
 ## Optional modules and dashboard
 

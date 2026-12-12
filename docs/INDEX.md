@@ -1,6 +1,6 @@
 # BudgetBuddy documentation
 
-BudgetBuddy [v2.0.0 (build 18)](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt) uses SQLite schema version 15. See [database migrations](#database-migrations) for the upgrade history.
+BudgetBuddy [v2.0.0 (build 18)](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt) uses SQLite schema version 16. See [database migrations](#database-migrations) for the upgrade history.
 
 ## Start here
 
@@ -33,7 +33,7 @@ For v2.0.0, start with the [automation overview](specs/releases/automation_v2_0_
 
 | Release | Specification | Schema migrations |
 | --- | --- | --- |
-| v2.0.0 | [Automation Inbox, URI entry, local AI, and voice](specs/releases/automation_v2_0_master_index_architecture_overview.md) | `13.sqm`, `14.sqm` |
+| v2.0.0 | [Automation Inbox, URI entry, local AI, and voice](specs/releases/automation_v2_0_master_index_architecture_overview.md) | `13.sqm`, `14.sqm`, `15.sqm` |
 | v1.9.0 | [Added-only budgets, installment plans, and Daily Safe-to-Spend](specs/releases/v1_9_0_added_only_budgets_installments_safe_to_spend.md) | `12.sqm` |
 | v1.8.1 | [Smart transaction rules, learned rule backfill, and More accents](specs/releases/v1_8_1_smart_rules_and_fixes.md) | `11.sqm` |
 | v1.8.0 | [Turso BYOD sync and device pairing](specs/releases/v1_8_0_turso_byod_sync.md) | `10.sqm` |
@@ -73,3 +73,4 @@ For v2.0.0, start with the [automation overview](specs/releases/automation_v2_0_
 | [`12.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/12.sqm) | 12 → 13 | v1.9.0. Adds budget modes, transaction links, and installment terms to existing tables. |
 | [`13.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/13.sqm) | 13 → 14 | v2.0.0. Adds device-local staging, notification settings, and synced merchant memory. |
 | [`14.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/14.sqm) | 14 → 15 | v2.0.0. Preserves asset opening principal, adds cost-basis deltas and statement fingerprints, and clears legacy automation keys from SQLite. |
+| [`15.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/15.sqm) | 15 → 16 | v2.0.0. Stores display names for monitored apps and a device-local notification capture switch. |

@@ -87,9 +87,10 @@ private fun AddedBudgetCard(progress: AddedBudgetProgress, masked: Boolean, modi
 
 @Composable
 internal fun AddedBudgetEditor(
-    budget: AddedBudget?, today: LocalDate, saving: Boolean, error: String?, onClose: () -> Unit, onSave: (AddedBudgetDraft) -> Unit,
+    budget: AddedBudget?, today: LocalDate, saving: Boolean, error: String?, onClose: () -> Unit,
+    initialDraft: AddedBudgetDraft? = null, onSave: (AddedBudgetDraft) -> Unit,
 ) {
-    val initial = budget?.draft
+    val initial = budget?.draft ?: initialDraft
     var title by remember(budget?.id) { mutableStateOf(initial?.title.orEmpty()) }
     var digits by remember(budget?.id) { mutableStateOf(initial?.limit?.toString().orEmpty()) }
     var start by remember(budget?.id) { mutableStateOf(initial?.start) }
