@@ -1,7 +1,6 @@
 package app.financialgps
 
 import android.content.Intent
-import android.content.res.Configuration
 import app.financialgps.reminders.ReminderDestination
 import app.financialgps.reminders.rememberReminderPlatform
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +8,11 @@ import android.graphics.Color.TRANSPARENT
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import app.financialgps.sync.LocalSyncPlatform
 import app.financialgps.sync.rememberAndroidSyncPlatform
 import kotlinx.coroutines.channels.Channel
@@ -19,6 +23,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.financialgps.quickactions.AppDeepLinkRouter
@@ -27,12 +32,19 @@ import app.financialgps.quickactions.readReceiptUri
 import app.financialgps.quickactions.rememberReceiptPlatform
 import app.financialgps.quickactions.rememberShortcutSyncService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
 import app.financialgps.data.FinanceStore
+import app.financialgps.automation.AndroidFinanceStore
+import app.financialgps.automation.LocalAutomationPlatform
+import app.financialgps.automation.rememberAndroidAutomation
+import android.nfc.NfcAdapter
+import app.financialgps.ui.components.BudgetBuddySplashScreen
+import app.financialgps.ui.components.SPLASH_FADE_MILLIS
 import app.financialgps.ui.theme.AppColors
-import app.financialgps.ui.theme.resolveAccentColors
 import app.financialgps.ui.theme.MochaColors
 
 class MainActivity : ComponentActivity() {
@@ -54,7 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receiveLaunch(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
+        if (intent?.action == Intent.ACTION_VIEW || intent?.action == NfcAdapter.ACTION_NDEF_DISCOVERED) {
             val link = intent.dataString ?: return
             // Launchers can hold explicit intents from widgets and shortcuts pinned before the rename.
             val currentLink = if (link.startsWith("financialgps://", ignoreCase = true)) {
@@ -62,7 +74,7 @@ class MainActivity : ComponentActivity() {
             } else link
             if (currentLink.startsWith("budgetbuddy://pair?data=")) quickLaunch.pairing.trySend(currentLink)
             else AppDeepLinkRouter.parse(currentLink)?.let(quickLaunch.inbox::route)
-        } else if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+        } else if (intent?.action == Intent.ACTION_SEND && (intent.type?.startsWith("image/") == true || intent.type == "application/pdf")) {
             val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
             if (uri == null) {
@@ -73,7 +85,9 @@ class MainActivity : ComponentActivity() {
             val launchState = quickLaunch
             launchState.viewModelScope.launch {
                 try {
-                    launchState.inbox.receipt(readReceiptUri(resolver, uri))
+                    val bytes = readReceiptUri(resolver, uri)
+                    if (intent.type == "application/pdf") launchState.inbox.document("shared.pdf", bytes, shared = true)
+                    else launchState.inbox.receipt(bytes, shared = true)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -84,28 +98,40 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splash.setOnExitAnimationListener { provider ->
+            provider.view.animate()
+                .alpha(0f)
+                .setDuration(SPLASH_FADE_MILLIS.toLong())
+                .withEndAction { provider.remove() }
+                .start()
+        }
         receiveReminder(intent)
         if (savedInstanceState == null) receiveLaunch(intent)
-        val database = getDatabasePath("financial-gps.db")
-        database.parentFile?.mkdirs()
-        val settings = FinanceStore(database.absolutePath)
-        val systemIsDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val saved = settings.settings.value
-        val initialColors = resolveAccentColors(saved.accentTheme, saved.themeMode.isDark(systemIsDark))
-
-        // Match the first app frame to the saved choice before composing any views.
-        applyTheme(initialColors)
-
         val pairing = quickLaunch.pairing.receiveAsFlow()
         setContent {
-            CompositionLocalProvider(LocalSyncPlatform provides rememberAndroidSyncPlatform(this, pairing)) {
-                BudgetBuddyApp(
-                    settings, onResolvedThemeChanged = ::applyTheme, reminders = rememberReminderPlatform(),
-                    launchInbox = quickLaunch.inbox, receiptPlatform = rememberReceiptPlatform(quickLaunch.inbox),
-                    shortcutSync = rememberShortcutSyncService(),
-                )
+            val dark = isSystemInDarkTheme()
+            val startup by produceState<Result<FinanceStore>?>(null) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { AndroidFinanceStore.open(applicationContext) }
+                }
+            }
+            Crossfade(startup?.getOrNull(), animationSpec = tween(SPLASH_FADE_MILLIS), label = "Startup") { store ->
+                if (store == null) {
+                    BudgetBuddySplashScreen(dark, openingFailed = startup?.isFailure == true)
+                } else {
+                    CompositionLocalProvider(
+                        LocalSyncPlatform provides rememberAndroidSyncPlatform(this, pairing),
+                        LocalAutomationPlatform provides rememberAndroidAutomation(this),
+                    ) {
+                        BudgetBuddyApp(
+                            store, onResolvedThemeChanged = ::applyTheme, reminders = rememberReminderPlatform(),
+                            launchInbox = quickLaunch.inbox, receiptPlatform = rememberReceiptPlatform(quickLaunch.inbox),
+                            shortcutSync = rememberShortcutSyncService(),
+                        )
+                    }
+                }
             }
         }
     }

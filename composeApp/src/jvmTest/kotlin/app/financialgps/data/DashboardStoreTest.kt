@@ -54,7 +54,7 @@ class DashboardStoreTest {
                 db.execSQL("PRAGMA user_version = 4")
             }
             portability.validateAndRestoreDatabaseFile(legacy)
-            FinanceSchema.open(path).use { assertEquals(13L, it.longValue("PRAGMA user_version")) }
+            FinanceSchema.open(path).use { assertEquals(15L, it.longValue("PRAGMA user_version")) }
             assertEquals(DashboardPreferences().widgets, store.dashboardWidgets.widgets.value)
             assertEquals(35_000L, store.listAccounts().single().balance)
             assertEquals("Pocket", store.snapshot().assetBook.holdings.single().details.name)
@@ -87,7 +87,7 @@ class DashboardStoreTest {
             assertTrue(store.dashboardWidgets.showHeroSavingsRate.value)
             assertTrue(store.snapshot().reviewedTransactions.isEmpty())
             portability.validateAndRestoreDatabaseFile(current)
-            assertEquals(DashboardWidget.CREDIT_PAYLATER, store.dashboardWidgets.widgets.value.first().widget)
+            assertEquals(listOf(DashboardWidget.STAGING_INBOX, DashboardWidget.CREDIT_PAYLATER), store.dashboardWidgets.widgets.value.take(2).map { it.widget })
             assertFalse(store.dashboardWidgets.widgets.value.first { it.widget == DashboardWidget.MY_WALLETS }.isEnabled)
             assertFalse(store.dashboardWidgets.showHeroSavingsRate.value)
             assertTrue(store.listTransactions(review).isEmpty())

@@ -31,6 +31,10 @@ class FileDatabasePortabilityService(private val store: FinanceStore) {
         requireStandalonePath(target)
         temporarySibling(target) { staged ->
             FinanceSchema.open(store.path.toString()).use { connection -> connection.exportSnapshot(staged) }
+            FinanceSchema.open(staged.toString()).use { connection ->
+                connection.execSQL("UPDATE app_settings SET automation_uri_token = NULL")
+                connection.execSQL("VACUUM")
+            }
             fs.atomicMove(staged, target)
         }
         target.toString()
@@ -53,6 +57,8 @@ class FileDatabasePortabilityService(private val store: FinanceStore) {
             FinanceSchema.initialize(staged.toString())
             FinanceSchema.open(staged.toString()).use { connection ->
                 FinanceSchema.validateBackup(connection)
+                connection.execSQL("PRAGMA secure_delete = ON")
+                connection.execSQL("UPDATE app_settings SET automation_uri_token = NULL")
                 if (markOnboardingCompleted) {
                     require(connection.longValue("SELECT count(*) FROM accounts") > 0) {
                         "Onboarding restore requires at least one wallet"

@@ -4,23 +4,119 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#1E1E2E">
+    <meta name="theme-color" content="#FAF8F6" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#11111B" media="(prefers-color-scheme: dark)">
     <title>BudgetBuddy</title>
     <link rel="icon" href="./favicon.ico">
     <link rel="manifest" href="./manifest.json">
     <style>
+        :root {
+            --startup-background: #FAF8F6;
+            --startup-text: #383A4E;
+            --startup-accent: #4F63D8;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --startup-background: #11111B;
+                --startup-text: #CDD6F4;
+                --startup-accent: #B4BEFE;
+            }
+        }
         html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
-        #startup { margin: 2rem auto; padding: 1rem; max-width: 25rem; font: 1rem system-ui; }
+        body { background: var(--startup-background); }
+        #startup {
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            display: grid;
+            place-items: center;
+            box-sizing: border-box;
+            padding: 24px;
+            background: var(--startup-background);
+            color: var(--startup-text);
+            font: 1rem system-ui, sans-serif;
+            text-align: center;
+            transition: opacity 220ms ease, visibility 0s linear 220ms;
+        }
+        #startup[data-state="ready"] { opacity: 0; visibility: hidden; pointer-events: none; }
+        .startup-content { display: grid; justify-items: center; gap: 12px; max-width: 320px; }
+        .startup-content svg { width: 112px; height: 112px; }
+        .startup-content h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; }
+        #startup-status { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+        .startup-progress {
+            width: 144px;
+            height: 4px;
+            border-radius: 2px;
+            overflow: hidden;
+            background: color-mix(in srgb, var(--startup-accent) 16%, transparent);
+        }
+        .startup-progress::before {
+            content: "";
+            display: block;
+            width: 40%;
+            height: 100%;
+            border-radius: inherit;
+            background: var(--startup-accent);
+            animation: startup-progress 1.4s ease-in-out infinite;
+        }
+        #startup[data-state="error"] .startup-progress { display: none; }
+        #startup[data-state="ready"] .startup-progress::before { animation-play-state: paused; }
+        @keyframes startup-progress {
+            from { transform: translateX(-100%); }
+            to { transform: translateX(250%); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #startup { transition: none; }
+            .startup-progress::before { animation: none; transform: translateX(75%); }
+        }
     </style>
-    <script src="./sqlite/sql-wasm-browser.js"></script>
-    <script src="./browser.js"></script>
-    <script src="./ocr/tesseract.min.js"></script>
-    <script src="./receipts.js"></script>
-    <script src="./sync-storage.js"></script>
+    <script defer src="./sqlite/sql-wasm-browser.js"></script>
+    <script defer src="./browser.js"></script>
+    <script defer src="./ocr/tesseract.min.js"></script>
+    <script defer src="./receipts.js"></script>
+    <script defer src="./sync-storage.js"></script>
 </head>
 <body>
-<p id="startup" role="status">Opening BudgetBuddy…</p>
+<div id="startup" data-state="loading">
+    <div class="startup-content">
+        <!-- Mascot from the shared budgetbuddy-icon-transparent.svg -->
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false">
+            <circle cx="68" cy="68" r="32" fill="#FAB387"/>
+            <circle cx="68" cy="68" r="18" fill="#F5E0DC"/>
+            <circle cx="188" cy="68" r="32" fill="#FAB387"/>
+            <circle cx="188" cy="68" r="18" fill="#F5E0DC"/>
+            <ellipse cx="128" cy="116" rx="72" ry="66" fill="#FAB387"/>
+            <circle cx="98" cy="102" r="7" fill="#11111B"/>
+            <circle cx="158" cy="102" r="7" fill="#11111B"/>
+            <ellipse cx="128" cy="128" rx="33" ry="26" fill="#F5E0DC"/>
+            <path d="M 119 114 Q 128 111 137 114 Q 139 117 131 124 Q 128 126.5 125 124 Q 117 117 119 114 Z" fill="#11111B"/>
+            <line x1="128" y1="124" x2="128" y2="132" stroke="#11111B" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M 116 131 C 116 138, 128 138, 128 131 C 128 138, 140 138, 140 131" fill="none" stroke="#11111B" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="128" cy="186" r="42" fill="#F9E2AF"/>
+            <circle cx="128" cy="186" r="32" fill="none" stroke="#E5B85C" stroke-width="4"/>
+            <line x1="128" y1="170" x2="128" y2="202" stroke="#E5B85C" stroke-width="4.5" stroke-linecap="round"/>
+            <ellipse cx="80" cy="186" rx="26" ry="22" transform="rotate(-10 80 186)" fill="#FAB387"/>
+            <ellipse cx="176" cy="186" rx="26" ry="22" transform="rotate(10 176 186)" fill="#FAB387"/>
+        </svg>
+        <h1>BudgetBuddy</h1>
+        <p id="startup-status" role="status">Opening workspace…</p>
+        <div class="startup-progress" role="progressbar" aria-label="Opening workspace"></div>
+    </div>
+</div>
 <script type="module">
+    const splash = document.getElementById("startup");
+    const status = document.getElementById("startup-status");
+    const startupErrors = new AbortController();
+    window.setBudgetBuddyStartupMessage = (message) => {
+        if (message) status.textContent = message;
+        splash.dataset.state = message ? "error" : "ready";
+        startupErrors.abort();
+    };
+    const reportLoadFailure = () => window.setBudgetBuddyStartupMessage("Could not load BudgetBuddy.");
+    // The Webpack entry point may finish importing before its Wasm initialization rejects.
+    window.addEventListener("unhandledrejection", reportLoadFailure, { signal: startupErrors.signal });
+    window.addEventListener("error", reportLoadFailure, { signal: startupErrors.signal });
+
     if ("serviceWorker" in navigator) {
         try {
             await navigator.serviceWorker.register("./offline.js");
@@ -41,7 +137,7 @@
     try {
         await import("./composeApp.js");
     } catch (error) {
-        document.getElementById("startup").textContent = "Could not load BudgetBuddy.";
+        reportLoadFailure();
         console.error(error);
     }
 </script>

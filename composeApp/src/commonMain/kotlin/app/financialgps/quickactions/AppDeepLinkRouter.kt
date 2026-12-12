@@ -1,10 +1,13 @@
 package app.financialgps.quickactions
 
 import app.financialgps.domain.TransactionType
+import app.financialgps.automation.AutomationSource
+import app.financialgps.automation.ProgrammableTransactionPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.Json
 
 internal enum class QuickEntryType(val transactionType: TransactionType?) {
     EXPENSE(TransactionType.EXPENSE),
@@ -19,20 +22,35 @@ internal sealed interface AppRoute {
     data object Scan : AppRoute
     data object Templates : AppRoute
     data object Investments : AppRoute
+    data object Voice : AppRoute
+    data class Automation(val source: AutomationSource, val payload: ProgrammableTransactionPayload) : AppRoute
 }
 
 internal object AppDeepLinkRouter {
     private const val schemePrefix = "budgetbuddy://"
 
     fun parse(uriOrQuery: String): AppRoute? {
-        if (uriOrQuery.length > 2_048) return null
-        val input = uriOrQuery.substringBefore('#')
+        if (uriOrQuery.length > 12_288) return null
+        val input = if (uriOrQuery.startsWith("#/")) schemePrefix + uriOrQuery.drop(2)
+            else uriOrQuery.substringBefore('#')
         if (input.isEmpty()) return null
         val parameters = query(input.substringAfter('?', ""))
         val uri = input.substringBefore('?')
         val fromScheme = uri.startsWith(schemePrefix, ignoreCase = true)
         if (!fromScheme && uri.isNotEmpty()) return null
         val route = if (fromScheme) uri.drop(schemePrefix.length).trim('/') else parameters["route"].orEmpty().trim('/')
+        if (route == "voice") return AppRoute.Voice
+        val source = when (route) {
+            "tx/new" -> AutomationSource.URI_TX
+            "template/run" -> AutomationSource.URI_TEMPLATE
+            "ingest" -> AutomationSource.URI_INGEST
+            else -> null
+        }
+        if (source != null) {
+            val payload = ProgrammableTransactionPayload.parse(parameters) ?: return null
+            if (source == AutomationSource.URI_INGEST && payload.rawText.isNullOrBlank() && payload.validationError == null) return null
+            return AppRoute.Automation(source, payload)
+        }
         val action = if (fromScheme || route.isNotEmpty()) {
             when (route) {
                 "transaction/new" -> "new"
@@ -68,6 +86,20 @@ internal object AppDeepLinkRouter {
         AppRoute.Scan -> "transaction/scan"
         AppRoute.Templates -> "templates"
         AppRoute.Investments -> "investments"
+        AppRoute.Voice -> "voice"
+        is AppRoute.Automation -> {
+            val path = when (route.source) {
+                AutomationSource.URI_TX -> "tx/new"
+                AutomationSource.URI_TEMPLATE -> "template/run"
+                AutomationSource.URI_INGEST -> "ingest"
+                else -> error("This source has no URI route")
+            }
+            val payload = Json.encodeToString(ProgrammableTransactionPayload.serializer(), route.payload)
+            val encoded = payload.encodeToByteArray().joinToString("") { byte ->
+                "%" + byte.toUByte().toString(16).padStart(2, '0')
+            }
+            "$path?payload=$encoded"
+        }
     }
 
     private fun query(raw: String): Map<String, String> = buildMap {
@@ -105,7 +137,8 @@ internal object AppDeepLinkRouter {
 
 internal sealed interface AppLaunchEvent {
     class Route(val destination: AppRoute, val onTaken: (() -> Unit)?) : AppLaunchEvent
-    class Receipt(val bytes: ByteArray) : AppLaunchEvent
+    class Document(val name: String, val bytes: ByteArray, val shared: Boolean) : AppLaunchEvent
+    class Receipt(val bytes: ByteArray, val shared: Boolean = false) : AppLaunchEvent
     class ImageUnavailable : AppLaunchEvent
 }
 
@@ -119,11 +152,13 @@ internal class AppLaunchInbox {
 
     fun setReady(value: Boolean) { ready.value = value }
     fun route(route: AppRoute, onTaken: (() -> Unit)? = null) = offer(AppLaunchEvent.Route(route, onTaken))
-    fun receipt(bytes: ByteArray) = offer(AppLaunchEvent.Receipt(bytes))
+    fun receipt(bytes: ByteArray) = receipt(bytes, shared = false)
+    fun receipt(bytes: ByteArray, shared: Boolean) = offer(AppLaunchEvent.Receipt(bytes, shared))
+    fun document(name: String, bytes: ByteArray, shared: Boolean = false) = offer(AppLaunchEvent.Document(name, bytes, shared))
     fun unavailable() = offer(AppLaunchEvent.ImageUnavailable())
 
     private fun offer(event: AppLaunchEvent) {
-        val deferred = !ready.value
+        val deferred = !ready.value || event is AppLaunchEvent.Route && event.destination is AppRoute.Automation
         val delivery = AppLaunchDelivery(event, waitForFreeSheet = deferred)
         if (deferred) {
             current.update { it + delivery }
@@ -151,5 +186,6 @@ internal class AppLaunchInbox {
 
     private fun purge(delivery: AppLaunchDelivery) {
         (delivery.event as? AppLaunchEvent.Receipt)?.bytes?.fill(0)
+        (delivery.event as? AppLaunchEvent.Document)?.bytes?.fill(0)
     }
 }

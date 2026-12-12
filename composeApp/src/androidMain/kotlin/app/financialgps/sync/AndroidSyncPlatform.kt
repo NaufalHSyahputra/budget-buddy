@@ -115,9 +115,9 @@ private fun readQr(context: Context, uri: Uri): String? = runCatching {
     }
 }.getOrNull()
 
-private class AndroidSyncSecrets(context: Context) : SyncSecretStorage {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "budgetbuddy-sync"))
-    private val alias = "budgetbuddy.sync.credentials"
+internal class AndroidSyncSecrets(context: Context, namespace: String = "sync") : SyncSecretStorage {
+    private val file = AtomicFile(File(context.noBackupFilesDir, "budgetbuddy-$namespace"))
+    private val alias = "budgetbuddy.$namespace.credentials"
 
     override suspend fun load(): String? = withContext(Dispatchers.IO) {
         if (!file.baseFile.exists()) return@withContext null

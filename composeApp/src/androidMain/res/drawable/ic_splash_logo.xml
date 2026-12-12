@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <!-- Center the padded mascot in the 192dp system mask. -->
+    <group
+        android:pivotX="128"
+        android:pivotY="128"
+        android:translateX="16"
+        android:translateY="16"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <!-- Ears -->
+        <path android:fillColor="#FAB387" android:pathData="M36,68a32,32 0 1,0 64,0a32,32 0 1,0 -64,0" />
+        <path android:fillColor="#F5E0DC" android:pathData="M50,68a18,18 0 1,0 36,0a18,18 0 1,0 -36,0" />
+        <path android:fillColor="#FAB387" android:pathData="M156,68a32,32 0 1,0 64,0a32,32 0 1,0 -64,0" />
+        <path android:fillColor="#F5E0DC" android:pathData="M170,68a18,18 0 1,0 36,0a18,18 0 1,0 -36,0" />
+
+        <!-- Head -->
+        <path android:fillColor="#FAB387" android:pathData="M56,116a72,66 0 1,0 144,0a72,66 0 1,0 -144,0" />
+
+        <!-- Eyes -->
+        <path android:fillColor="#11111B" android:pathData="M91,102a7,7 0 1,0 14,0a7,7 0 1,0 -14,0" />
+        <path android:fillColor="#11111B" android:pathData="M151,102a7,7 0 1,0 14,0a7,7 0 1,0 -14,0" />
+
+        <!-- Snout -->
+        <path android:fillColor="#F5E0DC" android:pathData="M95,128a33,26 0 1,0 66,0a33,26 0 1,0 -66,0" />
+
+        <!-- Nose & Smile -->
+        <path android:fillColor="#11111B" android:pathData="M119,114 Q128,111 137,114 Q139,117 131,124 Q128,126.5 125,124 Q117,117 119,114 Z" />
+        <path android:strokeColor="#11111B" android:strokeWidth="3.6" android:strokeLineCap="round" android:pathData="M128,124 L128,132" />
+        <path android:fillColor="#00000000" android:strokeColor="#11111B" android:strokeWidth="3.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M116,131 C116,138 128,138 128,131 C128,138 140,138 140,131" />
+
+        <!-- Gold Coin -->
+        <path android:fillColor="#F9E2AF" android:pathData="M86,186a42,42 0 1,0 84,0a42,42 0 1,0 -84,0" />
+        <path android:fillColor="#00000000" android:strokeColor="#E5B85C" android:strokeWidth="4" android:pathData="M96,186a32,32 0 1,0 64,0a32,32 0 1,0 -64,0" />
+        <path android:strokeColor="#E5B85C" android:strokeWidth="4.5" android:strokeLineCap="round" android:pathData="M128,170 L128,202" />
+
+        <!-- Paws -->
+        <group android:pivotX="80" android:pivotY="186" android:rotation="-10">
+            <path android:fillColor="#FAB387" android:pathData="M54,186a26,22 0 1,0 52,0a26,22 0 1,0 -52,0" />
+        </group>
+        <group android:pivotX="176" android:pivotY="186" android:rotation="10">
+            <path android:fillColor="#FAB387" android:pathData="M150,186a26,22 0 1,0 52,0a26,22 0 1,0 -52,0" />
+        </group>
+    </group>
+</vector>

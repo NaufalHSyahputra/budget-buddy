@@ -55,7 +55,7 @@ internal class FinanceScreenData(
 
     val safeToSpend by lazy {
         SafeToSpendCalculator.calculate(today, cycle.endInclusive.plusDays(1), budgets.map { it.progress },
-            snapshot.recurringSeries.filter { it.walletId in activeAccountIds })
+            snapshot.recurringSeries.filter { it.walletId in activeAccountIds }, snapshot.recurringOccurrences)
     }
 
     val openRecurring by lazy {

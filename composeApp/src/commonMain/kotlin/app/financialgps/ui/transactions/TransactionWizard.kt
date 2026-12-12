@@ -61,20 +61,18 @@ import app.financialgps.domain.DebtDirection
 import app.financialgps.domain.Category
 import app.financialgps.domain.IdrKeypad
 import app.financialgps.domain.IdrOperator
-import app.financialgps.domain.LedgerEntry
-import app.financialgps.domain.TemplateDetails
 import app.financialgps.domain.TransactionDetails
 import app.financialgps.domain.TransactionType
 import app.financialgps.ui.theme.PresetColorPair
 import app.financialgps.domain.formatIdr
 import app.financialgps.resources.Res
+import app.financialgps.resources.ph_microphone
 import app.financialgps.resources.ph_arrow_left
 import app.financialgps.resources.ph_backspace
 import app.financialgps.resources.ph_calculator
 import app.financialgps.resources.ph_push_pin
 import app.financialgps.resources.ph_scan
 import app.financialgps.receipts.ReceiptLightbox
-import app.financialgps.receipts.ReceiptReview
 import app.financialgps.receipts.ReceiptReviewContent
 import app.financialgps.resources.ph_x
 import app.financialgps.ui.components.*
@@ -93,21 +91,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
-
-internal data class EntryRequest(
-    val type: TransactionType = TransactionType.EXPENSE,
-    val source: Long? = null,
-    val destination: Long? = null,
-    val amount: Long? = null,
-    val entry: LedgerEntry? = null,
-    val startInDebt: Boolean = false,
-    val template: TemplateDetails? = null,
-    val receipt: ReceiptReview? = null,
-    val imageUnavailable: Boolean = false,
-    val openScanner: Boolean = false,
-    val prefill: TransactionDetails? = null,
-    val useDetailed: Boolean = false,
-)
 
 private enum class EntryOverlay { CATEGORY, ADMIN_FEE, RECEIPT_SOURCE, DELETE }
 private enum class EntryMode(val transaction: TransactionType?) {
@@ -130,6 +113,7 @@ internal fun TransactionWizard(
     onLoan: (NewLoan) -> Unit,
     onScan: (() -> Unit)?,
     onCapture: (() -> Unit)?,
+    onVoice: (() -> Unit)? = null,
     onCreateSuggestedCategory: (MissingCategorySuggestion, (Long) -> Unit) -> Unit,
     onCreateRule: (CategoryRuleDraft, () -> Unit) -> Unit,
     onSave: (TransactionDetails, ExpenseSplit?, Boolean, InstallmentDraft?) -> Unit,
@@ -257,7 +241,7 @@ internal fun TransactionWizard(
     val activeOverride = overrideRule?.takeIf { it.categoryId == selectedCategory &&
         SmartCategorizationEngine.normalizeKeyword(it.keyword) == keyword &&
         noteReady }
-    val eligibleInstallments = !editing && !debtMode && type == TransactionType.EXPENSE && !useSplit &&
+    val eligibleInstallments = request.stagingId == null && !editing && !debtMode && type == TransactionType.EXPENSE && !useSplit &&
         data.accounts[source]?.details?.group == app.financialgps.domain.AccountGroup.CREDIT_CARD
     val suggestDue = installmentDue(data.accounts[source], maxOf(data.today, timestamp.date))
     val installment = if (eligibleInstallments && installments.enabled) installments.draft(amount, suggestDue, timestamp.date, data.accounts[source]) else null
@@ -340,7 +324,10 @@ internal fun TransactionWizard(
         ReceiptLightbox(receiptBitmap) { viewingReceipt = false }
     }) else null) {
         if (readOnly && existing != null) {
-            ScreenHeader(title) { HeaderButton(Res.drawable.ph_x, "Close", onClose) }
+            ScreenHeader(title) {
+                if (onVoice != null && !stepTwo) HeaderButton(Res.drawable.ph_microphone, "Voice entry", onVoice)
+                HeaderButton(Res.drawable.ph_x, "Close", onClose)
+            }
             FinanceCard(Modifier.fillMaxWidth()) {
                 Text(
                     when {
@@ -440,7 +427,7 @@ internal fun TransactionWizard(
                             }
                             if (!stepTwo || editing || parsed != null) {
                                 val mode = if (debtMode) EntryMode.DEBT else EntryMode.valueOf(type.name)
-                                val modes = if (editing) EntryMode.entries.filter { it.transaction != null } else EntryMode.entries
+                                val modes = if (editing || request.stagingId != null) EntryMode.entries.filter { it.transaction != null } else EntryMode.entries
                                 SegmentedPillRow(modes, mode, { chosen ->
                                     debtMode = chosen.transaction == null
                                     chosen.transaction?.let(::changeType)

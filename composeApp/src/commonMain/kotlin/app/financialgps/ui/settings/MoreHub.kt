@@ -21,6 +21,7 @@ import app.financialgps.ui.theme.*
 import org.jetbrains.compose.resources.DrawableResource
 
 internal enum class SettingsSection(val title: String, val icon: DrawableResource) {
+    AUTOMATION("Automation & AI", Res.drawable.ph_tray_arrow_down),
     CYCLE_AND_HOME("Payday Cycle & Budget Rules", Res.drawable.ph_calendar_blank),
     APPEARANCE("Appearance & Theme", Res.drawable.ph_circle_half),
     REMINDERS("Reminders & Notifications", Res.drawable.ph_clock_clockwise),
@@ -41,6 +42,8 @@ internal enum class MoreDestination(
     CATEGORIES("Categories", Res.drawable.ph_tag),
     TEMPLATES("Pinned Templates", Res.drawable.ph_push_pin),
     RULES("Auto-Categorize Rules", Res.drawable.ph_sparkle),
+    AUTOMATION_INBOX("Automation Inbox", Res.drawable.ph_tray_arrow_down),
+    AUTOMATION(SettingsSection.AUTOMATION.title, SettingsSection.AUTOMATION.icon, SettingsSection.AUTOMATION),
     INVESTMENTS("Investments", Res.drawable.ph_trend_up),
     APPEARANCE(SettingsSection.APPEARANCE.title, SettingsSection.APPEARANCE.icon, SettingsSection.APPEARANCE),
     CYCLE(SettingsSection.CYCLE_AND_HOME.title, SettingsSection.CYCLE_AND_HOME.icon, SettingsSection.CYCLE_AND_HOME),
@@ -80,6 +83,8 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
             item(MoreDestination.DEBTS, if (openDebts == 0) "All settled" else "$openDebts open"),
         )),
         MoreHubGroup("Automation & Organization", buildList {
+            add(item(MoreDestination.AUTOMATION, "Capture and review transactions"))
+            add(item(MoreDestination.AUTOMATION_INBOX, snapshot.pendingStagingCount.takeIf { it > 0 }?.let { "$it pending" }))
             add(item(MoreDestination.CATEGORIES, snapshot.categories.count { !it.isHidden && !it.isSystem }.toString()))
             add(item(MoreDestination.TEMPLATES, snapshot.templates.size.toString()))
             add(item(MoreDestination.RULES, snapshot.categorization.userRules.count { it.draft.enabled }.let { "$it active" }))

@@ -148,7 +148,7 @@ class SQLiteSyncTest {
             assertNotNull(upgraded.syncChanges("").singleOrNull { it.table.local == "accounts" })
             assertEquals(1, upgraded.syncChanges("").count { it.table.local == "transactions" })
             FinanceSchema.open(path).use { db ->
-                assertEquals(13L, db.longValue("PRAGMA user_version"))
+                assertEquals(15L, db.longValue("PRAGMA user_version"))
                 FinanceSchema.validateBackup(db)
             }
         } finally {

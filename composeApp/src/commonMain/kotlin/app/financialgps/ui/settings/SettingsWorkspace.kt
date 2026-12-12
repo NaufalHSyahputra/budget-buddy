@@ -26,7 +26,8 @@ internal fun ColumnScope.SettingsWorkspace(
     pane: @Composable ColumnScope.(SettingsSection) -> Unit,
 ) {
     val sections = listOf(SettingsSection.APPEARANCE, SettingsSection.CYCLE_AND_HOME, SettingsSection.REMINDERS,
-        SettingsSection.PRIVACY, SettingsSection.CLOUD_SYNC, SettingsSection.BACKUP_AND_DATA, SettingsSection.ABOUT)
+        SettingsSection.PRIVACY, SettingsSection.AUTOMATION, SettingsSection.CLOUD_SYNC, SettingsSection.BACKUP_AND_DATA,
+        SettingsSection.ABOUT)
         .filter { section -> state.groups.any { group -> group.items.any { it.destination.settings == section } } }
     val summaries = state.groups.flatMap { it.items }.filter { it.destination != MoreDestination.EXPORT }
         .associate { it.destination.settings to it.summary }

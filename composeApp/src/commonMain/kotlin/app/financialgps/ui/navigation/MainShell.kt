@@ -80,7 +80,6 @@ import app.financialgps.domain.ThemePreference
 import app.financialgps.domain.categoryDisplayName
 import app.financialgps.domain.TransactionDetails
 import app.financialgps.domain.formatIdr
-import app.financialgps.domain.InstallmentDraft
 import app.financialgps.domain.RecurringSeries
 import app.financialgps.ui.recurring.InstallmentEditorSheet
 import app.financialgps.ui.recurring.InstallmentList
@@ -167,14 +166,13 @@ import app.financialgps.ui.theme.AppSpacing
 import app.financialgps.ui.theme.LocalAppColors
 import app.financialgps.ui.theme.PresetColor
 import app.financialgps.ui.transactions.EntryRequest
+import app.financialgps.ui.transactions.TransactionEntryDialogs
+import app.financialgps.ui.transactions.TransactionEntryState
+import app.financialgps.ui.transactions.saveTransactionEntry
 import app.financialgps.ui.transactions.HistoryFilters
-import app.financialgps.ui.transactions.TransactionWizard
 import app.financialgps.ui.transactions.TransactionsScreen
 import app.financialgps.ui.transactions.TransactionsWorkspace
 import app.financialgps.ui.transactions.LedgerWorkspaceActions
-import app.financialgps.ui.transactions.KeyboardTransactionDialog
-import app.financialgps.ui.transactions.useKeyboardForm
-import app.financialgps.ui.debts.ExpenseSplit
 import app.financialgps.domain.CategoryRuleDraft
 import app.financialgps.ui.wallets.AdjustBalanceSheet
 import app.financialgps.ui.wallets.PayBillSheet
@@ -184,10 +182,10 @@ import app.financialgps.ui.wallets.WalletForm
 import app.financialgps.ui.wallets.WalletsScreen
 import app.financialgps.ui.wallets.WalletWorkspace
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
+import app.financialgps.automation.*
+import app.financialgps.ui.automation.*
 import app.financialgps.data.storageDispatcher
 import app.financialgps.data.withDatabaseLock
 import app.financialgps.domain.clearedCreditBalance
@@ -210,6 +208,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 
 private sealed interface Page {
+    data object AutomationInbox : Page
     data object Wallets : Page
     data class CreditWallets(val accountId: Long? = null) : Page
     data object Recurring : Page
@@ -257,6 +256,7 @@ private fun workspaceDestination(page: Page?, tab: MainTab) = when (page) {
     Page.Categories, is Page.Category, is Page.EditCategory -> WorkspaceDestination.CATEGORIES
     Page.CategoryRules -> WorkspaceDestination.RULES
     Page.Templates, is Page.EditTemplate -> WorkspaceDestination.TEMPLATES
+    Page.AutomationInbox -> WorkspaceDestination.TRANSACTIONS
     is Page.Settings, is Page.OptionalFeatures -> WorkspaceDestination.SETTINGS
     null -> when (tab) {
         MainTab.HOME -> WorkspaceDestination.DASHBOARD
@@ -319,6 +319,9 @@ private fun MainShellContent(
         }
     }
     val data = result?.getOrNull()
+    val automationPlatform = LocalAutomationPlatform.current
+    val automationState by rememberAutomationInboxState(store.automation)
+    var automationOverlay by remember { mutableStateOf<AutomationInboxOverlay?>(null) }
     var tab by remember { mutableStateOf(MainTab.HOME) }
     val pages = remember { mutableStateListOf<Page>() }
     val page = pages.lastOrNull()
@@ -339,7 +342,10 @@ private fun MainShellContent(
     }
     var goldRetryLimited by remember { mutableStateOf<Set<GoldSource>>(emptySet()) }
     var ruleEditor by remember { mutableStateOf<RuleEditorRequest?>(null) }
-    var entry by remember { mutableStateOf<EntryRequest?>(null) }
+    val transactionEntry = remember { TransactionEntryState() }
+    val transactionEntryUi = transactionEntry.uiState
+    val entry = transactionEntryUi.request
+    val loadingReceipt = transactionEntryUi.loadingReceipt
     var billPayment by remember { mutableStateOf<BillPaymentRequest?>(null) }
     var recurringEditor by remember { mutableStateOf<RecurringEditRequest?>(null) }
     var installmentEditor by remember { mutableStateOf<RecurringEditRequest?>(null) }
@@ -364,10 +370,6 @@ private fun MainShellContent(
     val homeScroll = rememberScrollState()
     val moreScroll = rememberScrollState()
     val homeState = rememberSaveableStateHolder()
-    var sheetEpoch by remember { mutableIntStateOf(0) }
-    var receiptJob by remember { mutableStateOf<Job?>(null) }
-    var loadingReceipt by remember { mutableStateOf<AppLaunchEvent.Receipt?>(null) }
-
     fun open(target: Page) {
         if (saving || settingsBusy) return
         error = null
@@ -391,7 +393,38 @@ private fun MainShellContent(
     fun showEntry(request: EntryRequest) {
         if (saving || settingsBusy) return
         error = null
-        entry = request
+        transactionEntry.open(request)
+    }
+
+    fun openAutomationInbox() {
+        if (pages.lastOrNull() != Page.AutomationInbox) open(Page.AutomationInbox)
+    }
+
+    fun reviewStaging(draft: StagingDraft) {
+        val details = draft.ledgerDetails()
+        if (details != null && draft.lent == 0L) {
+            showEntry(EntryRequest(prefill = details, useDetailed = true, stagingId = draft.id))
+        } else automationOverlay = AutomationInboxOverlay.Draft(draft)
+    }
+
+    fun dispatchAutomation(source: AutomationSource, payload: ProgrammableTransactionPayload) {
+        scope.launch {
+            try {
+                val draft = withContext(storageDispatcher) {
+                    store.automation.ingestWithAi(source, payload, automationPlatform.localSlm, zone)
+                }
+                if (draft?.status == StagingStatus.PENDING) {
+                    openAutomationInbox()
+                    if (draft.reviewReason == null && (source == AutomationSource.URI_TX || source == AutomationSource.URI_TEMPLATE)) {
+                        reviewStaging(draft)
+                    }
+                } else if (draft?.status == StagingStatus.AUTO_POSTED) snackbar.showSnackbar("Transaction posted")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                snackbar.showSnackbar("Couldn’t capture the transaction")
+            }
+        }
     }
 
     fun openAsset(group: AssetGroup, id: String? = null) {
@@ -427,15 +460,8 @@ private fun MainShellContent(
         }
     }
 
-    fun cancelReceipt() {
-        loadingReceipt = null
-        receiptJob?.cancel()
-        receiptJob = null
-    }
-
     fun dismissWorkspaceSheets() {
-        cancelReceipt()
-        entry = null
+        transactionEntry.reset()
         billPayment = null
         eventBudgetEditor = null
         installmentEditor = null
@@ -451,7 +477,7 @@ private fun MainShellContent(
         choosingBudgetType = false
         customizingHome = false
         paletteOpen = false
-        sheetEpoch++
+        automationOverlay = null
         if (pages.lastOrNull().isEditor()) pages.removeAt(pages.lastIndex)
         error = null
     }
@@ -466,7 +492,7 @@ private fun MainShellContent(
         choosingBudgetType || loadingReceipt != null || ruleEditor != null || assetSheet != null || customizingHome ||
         recurringEditor != null || recurringOccurrence != null || eventBudgetEditor != null ||
         installmentEditor != null || installmentPayment != null || installmentDeletion != null || page.isEditor()
-    val modalIsOpen = sheetIsOpen || paletteOpen
+    val modalIsOpen = sheetIsOpen || paletteOpen || automationOverlay != null
     LaunchedEffect(pending, data != null, saving, settingsBusy, modalIsOpen) {
         val delivery = pending ?: return@LaunchedEffect
         val screen = data ?: return@LaunchedEffect
@@ -485,6 +511,8 @@ private fun MainShellContent(
                     showEntry(EntryRequest(template = template?.details))
                     if (template == null) scope.launch { snackbar.showSnackbar("Template no longer exists") }
                 }
+                AppRoute.Voice -> automationOverlay = AutomationInboxOverlay.Voice
+                is AppRoute.Automation -> dispatchAutomation(route.source, route.payload)
                 AppRoute.Scan -> showEntry(EntryRequest(openScanner = true))
                 AppRoute.Templates -> {
                     select(MainTab.MORE)
@@ -495,10 +523,44 @@ private fun MainShellContent(
                     openAsset(AssetGroup.INVESTMENT)
                 }
             }
+            is AppLaunchEvent.Document -> {
+                scope.launch {
+                    try {
+                        val rows = withContext(storageDispatcher) {
+                            val text = if (launch.name.endsWith(".csv", true)) launch.bytes.decodeToString()
+                                else checkNotNull(automationPlatform.extractPdf) { "PDF reading is unavailable" }(launch.bytes)
+                            statementRows(launch.name, text, zone).filter { it.text.isNotBlank() }
+                        }
+                        if (rows.isEmpty()) snackbar.showSnackbar("No transactions found in this file")
+                        else if (rows.any(StatementRow::isStatement)) {
+                            error = null
+                            automationOverlay = AutomationInboxOverlay.Statement(rows)
+                        } else {
+                            val captured = withContext(storageDispatcher) {
+                                rows.mapNotNull { row ->
+                                    store.automation.ingestWithAi(AutomationSource.OCR_SHARE,
+                                        ProgrammableTransactionPayload(rawText = row.text, transactionDate = row.date?.toString(),
+                                            source = if (launch.shared) "share_sheet" else "statement"),
+                                        automationPlatform.localSlm, zone)
+                                }.filter { it.status == StagingStatus.PENDING }
+                            }
+                            if (captured.isNotEmpty()) {
+                                openAutomationInbox()
+                                if (launch.shared) captured.singleOrNull()?.let(::reviewStaging)
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        snackbar.showSnackbar("Couldn’t read this receipt or statement")
+                    } finally {
+                        launch.bytes.fill(0)
+                    }
+                }
+            }
             is AppLaunchEvent.ImageUnavailable -> showEntry(EntryRequest(imageUnavailable = true))
             is AppLaunchEvent.Receipt -> {
-                loadingReceipt = launch
-                receiptJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                transactionEntry.loadReceipt(scope, launch) {
                     try {
                         val normalized = try {
                             receiptPlatform.prepareImage(launch.bytes)
@@ -520,7 +582,18 @@ private fun MainShellContent(
                                     )
                                 }
                             }
-                            showEntry(EntryRequest(receipt = ReceiptReview(bitmap, parsed)))
+                            val staged = if (launch.shared && parsed.amount != null) withContext(storageDispatcher) {
+                                store.automation.ingest(AutomationSource.OCR_SHARE,
+                                    ProgrammableTransactionPayload(rawText = lines.joinToString("\n") { it.text }.take(1000),
+                                        source = "share_sheet"), zone = zone, receipt = parsed)
+                            } else null
+                            if (staged?.status == StagingStatus.DISMISSED) {
+                                snackbar.showSnackbar("This transaction was already captured")
+                            } else {
+                                if (staged != null) openAutomationInbox()
+                                showEntry(EntryRequest(receipt = ReceiptReview(bitmap, parsed), prefill = staged?.ledgerDetails(),
+                                    stagingId = staged?.id))
+                            }
                         } finally {
                             normalized.fill(0)
                         }
@@ -528,8 +601,6 @@ private fun MainShellContent(
                         throw cancelled
                     } catch (_: Exception) {
                         showEntry(EntryRequest(imageUnavailable = true))
-                    } finally {
-                        if (loadingReceipt === launch) loadingReceipt = null
                     }
                 }
             }
@@ -587,6 +658,39 @@ private fun MainShellContent(
 
     fun change(message: String, operation: () -> Unit, done: () -> Unit = {}) =
         changeWithResult(message, operation) { done() }
+
+    fun closeAutomationOverlay() {
+        if (automationOverlay is AutomationInboxOverlay.Statement) error = null
+        automationOverlay = null
+    }
+
+    fun importStatement(wallet: Long, rows: List<StatementRow>) {
+        changeWithResult("Couldn’t import the statement", { store.automation.importStatement(wallet, rows, zone) }) {
+            closeAutomationOverlay()
+            if (it.imported > 0) openAutomationInbox()
+            scope.launch { snackbar.showSnackbar("${it.imported} imported · ${it.skipped} skipped · ${it.ambiguous} unclear") }
+        }
+    }
+
+    fun captureVoice(transcript: String) {
+        closeAutomationOverlay()
+        scope.launch {
+            try {
+                val drafts = withContext(storageDispatcher) { store.automation.voice(transcript, zone, automationPlatform.localSlm) }
+                val pendingDrafts = drafts.filter { it.status == StagingStatus.PENDING }
+                if (pendingDrafts.isNotEmpty()) {
+                    openAutomationInbox()
+                    pendingDrafts.singleOrNull()?.let(::reviewStaging)
+                } else if (drafts.any { it.status == StagingStatus.AUTO_POSTED }) {
+                    snackbar.showSnackbar("Transaction posted")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                snackbar.showSnackbar("Couldn’t capture voice entry")
+            }
+        }
+    }
 
     fun publishRecurring(posted: List<RecurringPosted>) {
         if (posted.isEmpty()) return
@@ -649,7 +753,7 @@ private fun MainShellContent(
     }
 
     fun openRuleFromTransaction(details: TransactionDetails, applyScope: RuleApplyScope = RuleApplyScope.UNCATEGORIZED) {
-        entry = null
+        transactionEntry.close()
         error = null
         ruleEditor = ruleRequestFromTransaction(details, applyScope)
     }
@@ -778,6 +882,10 @@ private fun MainShellContent(
             }
             action == KeyboardAction.ESCAPE && !fromModal && modals.isOpen -> modals.dismissTop()
             !wide || fromModal || modalIsOpen || modals.isOpen || !available -> false
+            action == KeyboardAction.VOICE_ENTRY -> {
+                automationOverlay = AutomationInboxOverlay.Voice
+                true
+            }
             action == KeyboardAction.NEW_TRANSACTION -> {
                 if (workspace.handler?.invoke(action) != true) showEntry(EntryRequest())
                 true
@@ -899,7 +1007,9 @@ private fun MainShellContent(
     val cloudAvailable = LocalSyncEngine.current != null
     val cloudLabel = rememberCloudStatus().second.takeIf { cloudAvailable }
     val settingsPane: @Composable (FinanceScreenData, Page.Settings) -> Unit = { screen, route ->
-        SettingsPane(route.section, screen, settings, store,
+        if (route.section == SettingsSection.AUTOMATION) {
+            automationState?.let { AutomationSettingsPane(it, store.automation, ::openAutomationInbox) }
+        } else SettingsPane(route.section, screen, settings, store,
             historyFilters.copy(
                 wallet = historyFilters.wallet?.takeIf { it in screen.accounts },
                 category = historyFilters.category?.takeIf { screen.categories[it]?.isHidden == false },
@@ -911,6 +1021,7 @@ private fun MainShellContent(
             onCustomizeHome = { error = null; customizingHome = true },
             initialExport = route.export,
             onDatabaseReplaced = {
+                scope.launch { withContext(storageDispatcher) { store.automation.loadKey() } }
                 goldRefreshResults = emptyMap()
                 goldRetryLimited = emptySet()
                 historyFilters = HistoryFilters()
@@ -982,6 +1093,24 @@ private fun MainShellContent(
                                 ScreenHeader(tab.label)
                                 if (result?.isFailure == true) SetupError("Couldn't load your data.")
                             } else when (page) {
+                                Page.AutomationInbox -> {
+                                    ScreenHeader("Automation Inbox", ::back)
+                                    error?.let { SetupError(it) }
+                                    automationState?.let { state ->
+                                        StagingInboxScreen(state, saving, masked,
+                                            onSettings = { open(Page.Settings(SettingsSection.AUTOMATION)) },
+                                            onConfirm = { draft -> change("Couldn’t confirm the draft", {
+                                                store.automation.confirm(draft.id, zone)
+                                            }) },
+                                            onEdit = ::reviewStaging,
+                                            onDismiss = { draft -> change("Couldn’t dismiss the draft", { store.automation.dismiss(draft.id) }) },
+                                            onUpdate = { draft -> change("Couldn’t update the draft", { store.automation.edit(draft) }) },
+                                            onApproveAll = { changeWithResult("Couldn’t approve the drafts", { store.automation.approveAll(zone) }) { count ->
+                                                scope.launch { snackbar.showSnackbar("$count drafts posted") }
+                                            } },
+                                        )
+                                    }
+                                }
                                 is Page.Settings -> if (wide) {
                                     SettingsWorkspace(moreHubUiState(data, settings, masked, cloudLabel), page.section, available, ::selectSettings, ::back) {
                                         settingsPane(data, page)
@@ -1270,6 +1399,7 @@ private fun MainShellContent(
                                                 budget = { open(Page.Budget(it)) },
                                                 debts = { open(Page.Debts()) },
                                                 settleDebt = { selectedDebt = it },
+                                                automationInbox = ::openAutomationInbox,
                                             ),
                                             eveningReminder = settings.dailyReminder.takeIf { reminders.fallbackBanner },
                                             onLog = { showEntry(EntryRequest()) },
@@ -1277,6 +1407,10 @@ private fun MainShellContent(
                                         )
                                     }
                                     MainTab.TRANSACTIONS -> {
+                                        AutomationBanner(data.snapshot.pendingStagingCount, ::openAutomationInbox)
+                                        automationPlatform.importStatement?.let { import ->
+                                            TextButton(import, enabled = available) { Text("Import Receipt / Statement") }
+                                        }
                                         val review: (Long) -> Unit = { id ->
                                             change("Couldn't mark the transaction reviewed.", { store.markCategoryReviewed(id) })
                                         }
@@ -1338,6 +1472,7 @@ private fun MainShellContent(
                                                 MoreDestination.TEMPLATES -> open(Page.Templates)
                                                 MoreDestination.RULES -> open(Page.CategoryRules)
                                                 MoreDestination.INVESTMENTS -> openAsset(AssetGroup.INVESTMENT)
+                                                MoreDestination.AUTOMATION_INBOX -> openAutomationInbox()
                                                 else -> open(Page.Settings(checkNotNull(destination.settings), export = destination == MoreDestination.EXPORT))
                                             }
                                         }
@@ -1351,7 +1486,7 @@ private fun MainShellContent(
                         }
                     }
                     if (!wide && !editing) {
-                        NavigationBar(tab, ::select, { showEntry(EntryRequest()) }, enabled = available)
+                        NavigationBar(tab, ::select, { showEntry(EntryRequest()) }, enabled = available, onVoice = { automationOverlay = AutomationInboxOverlay.Voice })
                     }
                 }
             }
@@ -1474,7 +1609,7 @@ private fun MainShellContent(
                         }
                     }, onDelete = deleteRule)
             }
-            if (loadingReceipt != null) ReceiptLoadingSheet(::cancelReceipt)
+            if (loadingReceipt != null) ReceiptLoadingSheet(transactionEntry::cancelReceipt)
             if (choosingBudgetType) BudgetTypeSheet(
                 onClose = { choosingBudgetType = false },
                 onAdded = { choosingBudgetType = false; eventBudgetEditor = EventBudgetEditorRequest() },
@@ -1616,78 +1751,50 @@ private fun MainShellContent(
                 }
             }
 
-            entry?.let { request ->
-                key(sheetEpoch, request) {
-                    val buildRule = request.entry?.takeIf {
-                        it.parentTransactionId == null && it.debtRole == null && !it.isAssetTransfer && !it.nonCashAssetProfit &&
-                            (it.ledgerType == TransactionType.TRANSFER || data.categories[it.details.categoryId]?.isSystem == false)
-                    }?.let { row -> { openRuleFromTransaction(row.details) } }
-                    fun save(details: TransactionDetails, split: ExpenseSplit?, another: Boolean, legacy: Boolean,
-                        allowRuleCategory: Boolean, installment: InstallmentDraft?, done: () -> Unit = {}) {
-                        changeWithResult("Couldn't save the transaction. Check the amounts and wallets.", {
-                            commitWithMilestone(details.toAccountId, request.entry == null && details.type == TransactionType.INCOME) {
-                                when {
-                                    request.entry != null -> store.editTransaction(request.entry.id, details, preserveLegacyMetadata = legacy,
-                                        changeAddedBudget = true, zone = zone)
-                                    installment != null -> store.installments.create(details, installment, zone, allowRuleCategory)
-                                    split != null -> store.splitExpense(details, split.person, split.amount,
-                                        request.receipt?.parsed?.externalAccountKey, allowRuleCategory, zone)
-                                    else -> store.recordTransaction(details, zone, request.receipt?.parsed?.externalAccountKey, allowRuleCategory)
-                                }
-                            }
-                        }) { milestone ->
-                            if (!another) entry = null
-                            done()
-                            offerRuleForSimilar(request.entry, details)
-                            if (milestone) celebrate()
-                            recurringRefresh++
-                        }
+            TransactionEntryDialogs(
+                transactionEntryUi, data, wide, saving, error, receiptPlatform,
+                onClose = { transactionEntry.close(); error = null },
+                onDetailed = ::showEntry,
+                onVoice = { transactionEntry.close(); automationOverlay = AutomationInboxOverlay.Voice },
+                onBuildRule = { openRuleFromTransaction(it) },
+                onMakeRecurring = { row ->
+                    transactionEntry.close()
+                    error = null
+                    recurringEditor = RecurringEditRequest(origin = row)
+                },
+                onEditParent = { id -> data.snapshot.ledger.firstOrNull { it.id == id }?.let(::openEntry) },
+                onViewDebt = { id -> transactionEntry.close(); selectedDebt = id },
+                onViewInstallment = { id ->
+                    transactionEntry.close()
+                    recurringView = RecurringView.INSTALLMENTS
+                    open(Page.RecurringDetail(id))
+                },
+                onCreateSuggestedCategory = { suggestion, done ->
+                    changeWithResult("Couldn't add the category.", { store.createSuggestedCategory(suggestion) }, done)
+                },
+                onCreateRule = { draft, done ->
+                    change("Couldn't save the rule.", { store.categorization.saveRule(draft) }, done)
+                },
+                onLoan = { loan ->
+                    change("Couldn't save the debt record.", {
+                        store.recordLoan(loan.direction, loan.person, loan.amount, loan.wallet, loan.at, loan.due, loan.note)
+                    }, transactionEntry::close)
+                },
+                onDelete = { id, cascade ->
+                    change("Couldn't delete the transaction.", { store.deleteTransaction(id, cascade) }, transactionEntry::close)
+                },
+            ) { request, submission, done ->
+                val details = submission.details
+                changeWithResult("Couldn't save the transaction. Check the amounts and wallets.", {
+                    commitWithMilestone(details.toAccountId, request.entry == null && details.type == TransactionType.INCOME) {
+                        store.saveTransactionEntry(request, submission, zone)
                     }
-                    if (wide && request.useKeyboardForm(data)) KeyboardTransactionDialog(
-                        request, data, saving, error,
-                        onClose = { entry = null; error = null },
-                        onDetailed = ::showEntry,
-                        onScan = (receiptPlatform::pickReceipt).takeIf { receiptPlatform.supported },
-                        onBuildRule = buildRule,
-                    ) { details, another, allowRuleCategory, installment, done -> save(details, null, another, legacy = false, allowRuleCategory, installment, done) }
-                    else TransactionWizard(
-                        request, data, saving, error,
-                        onClose = { entry = null; error = null },
-                        onDelete = { cascade ->
-                            request.entry?.let { row ->
-                                change("Couldn't delete the transaction.", { store.deleteTransaction(row.id, cascade) }) { entry = null }
-                            }
-                        },
-                        onBuildRule = buildRule,
-                        onMakeRecurring = request.entry?.takeIf {
-                            it.parentTransactionId == null && it.debtRole == null && !it.isAssetTransfer && !it.nonCashAssetProfit &&
-                                (it.ledgerType == TransactionType.TRANSFER || data.categories[it.details.categoryId]?.isSystem == false)
-                        }?.let { row ->
-                            { entry = null; error = null; recurringEditor = RecurringEditRequest(origin = row) }
-                        },
-                        onEditParent = { id -> data.snapshot.ledger.firstOrNull { it.id == id }?.let(::openEntry) },
-                        onViewDebt = { id -> entry = null; selectedDebt = id },
-                        onViewInstallment = { id ->
-                            entry = null
-                            recurringView = RecurringView.INSTALLMENTS
-                            open(Page.RecurringDetail(id))
-                        },
-                        onCreateSuggestedCategory = { suggestion, done ->
-                            changeWithResult("Couldn't add the category.", { store.createSuggestedCategory(suggestion) }, done)
-                        },
-                        onCreateRule = { draft, done ->
-                            change("Couldn't save the rule.", { store.categorization.saveRule(draft) }, done)
-                        },
-                        onScan = (receiptPlatform::pickReceipt).takeIf { receiptPlatform.supported },
-                        onCapture = (receiptPlatform::captureReceipt).takeIf { receiptPlatform.hasCamera },
-                        onLoan = { loan ->
-                            change("Couldn't save the debt record.", {
-                                store.recordLoan(loan.direction, loan.person, loan.amount, loan.wallet, loan.at, loan.due, loan.note)
-                            }) { entry = null }
-                        },
-                    ) { details, split, allowRuleCategory, installment ->
-                        save(details, split, another = false, legacy = true, allowRuleCategory, installment)
-                    }
+                }) { milestone ->
+                    if (!submission.keepOpen) transactionEntry.close()
+                    done()
+                    offerRuleForSimilar(request.entry, details)
+                    if (milestone) celebrate()
+                    recurringRefresh++
                 }
             }
 
@@ -1758,8 +1865,42 @@ private fun MainShellContent(
             }
         }
 
+        AutomationInboxDialogs(
+            automationOverlay, automationState, data?.activeAccounts.orEmpty(), saving, error,
+            onClose = ::closeAutomationOverlay,
+            onEditDraft = { updated ->
+                change("Couldn’t save the draft", { store.automation.edit(updated) }, ::closeAutomationOverlay)
+            },
+            onImport = ::importStatement,
+            onVoice = ::captureVoice,
+            onSmartPaste = { text ->
+                closeAutomationOverlay()
+                dispatchAutomation(AutomationSource.URI_INGEST, ProgrammableTransactionPayload(rawText = text, source = "command_palette"))
+            },
+        )
+
         if (paletteOpen && data != null) {
             val commands = buildList {
+                add(PaletteCommand("automation:inbox", "Open Automation Inbox", CommandGroup.ACTION, Res.drawable.ph_tray_arrow_down) {
+                    openAutomationInbox()
+                })
+                add(PaletteCommand("automation:voice", "Voice Transaction Entry", CommandGroup.ACTION, Res.drawable.ph_microphone) {
+                    automationOverlay = AutomationInboxOverlay.Voice
+                })
+                add(PaletteCommand("automation:paste", "Smart Paste", CommandGroup.ACTION, Res.drawable.ph_file_csv, "Ingest text") {
+                    automationOverlay = AutomationInboxOverlay.SmartPaste
+                })
+                automationPlatform.importStatement?.let { import ->
+                    add(PaletteCommand("automation:import", "Import Receipt / Statement", CommandGroup.ACTION,
+                        Res.drawable.ph_upload_simple, "PDF CSV", import))
+                }
+                data.snapshot.templates.forEach { template ->
+                    add(PaletteCommand("template:run:${template.id}", "Run ${template.details.name}", CommandGroup.ACTION,
+                        Res.drawable.ph_push_pin, "Template") {
+                        dispatchAutomation(AutomationSource.URI_TEMPLATE, ProgrammableTransactionPayload(templateName = template.details.name,
+                            source = "command_palette"))
+                    })
+                }
                 WorkspaceDestination.entries.forEach { destination ->
                     add(PaletteCommand(destination.name, destination.label, CommandGroup.DESTINATION,
                         destination.icon, destination.aliases) { navigate(destination) })

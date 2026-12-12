@@ -198,7 +198,8 @@ internal fun GoldRetryStatus() {
 @Composable
 internal fun GoldRefreshStatus(source: GoldSource, result: GoldRefreshResult?, hasQuote: Boolean) {
     val message = when (result) {
-        GoldRefreshResult.FROM_HISTORY -> "Live price unavailable. Showing the last recorded quote."
+        GoldRefreshResult.FROM_HISTORY -> "Showing the latest price from history"
+        GoldRefreshResult.FROM_CACHE -> "Showing your saved price"
         GoldRefreshResult.UNAVAILABLE -> if (hasQuote) "Refresh failed. Showing the saved quote."
             else "No buyback quote available. You can enter a manual price."
         else -> return

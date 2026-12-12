@@ -14,8 +14,8 @@ import kotlin.test.assertEquals
 class MascotTest {
     @Test
     fun fiveMoodsHaveTheirOwnSpeech() {
-        assertEquals("1.9.0", AppInfo.VERSION_NAME)
-        assertEquals(17, AppInfo.VERSION_CODE)
+        assertEquals("2.0.0", AppInfo.VERSION_NAME)
+        assertEquals(18, AppInfo.VERSION_CODE)
         assertEquals(listOf(HAPPY_RELAXED, CAREFUL_SAVING, CELEBRATING, COZY_RESTING, CURIOUS_SEARCHING), MascotMood.entries.toList())
         assertEquals(listOf(
             "You're pacing nicely! Plenty of wiggle room left until payday.",
@@ -29,6 +29,7 @@ class MascotTest {
     @Test
     fun eachEmptyContextHasItsOwnMoodCopyAndAction() {
         val expected = listOf(
+            EmptyCopy(COZY_RESTING, "All caught up", "Captured transactions will appear here for review.", "Automation & AI Settings"),
             EmptyCopy(COZY_RESTING, "Your wallet is taking a breather",
                 "Nothing logged in this cycle yet. Add your first expense or income whenever you're ready.", "+ Add Transaction"),
             EmptyCopy(CURIOUS_SEARCHING, "Nothing turned up here",

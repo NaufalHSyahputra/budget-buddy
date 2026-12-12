@@ -5,10 +5,10 @@ import app.financialgps.sync.localSyncTriggers
 
 internal fun SQLiteConnection.removeSyncSchema() {
     removeSmartRulesSchema()
-    for (trigger in localSyncTriggers) execSQL("DROP TRIGGER " + trigger.removePrefix("CREATE TRIGGER ").substringBefore(' '))
+    for (trigger in localSyncTriggers) execSQL("DROP TRIGGER IF EXISTS " + trigger.removePrefix("CREATE TRIGGER ").substringBefore(' '))
     listOf("protect_category_type", "budget_category_insert", "budget_category_update").forEach { execSQL("DROP TRIGGER IF EXISTS $it") }
     val alreadyDeleted = setOf("accounts", "transactions", "savings_investment_accounts", "recurring_series")
-    for (table in localSyncTables.map { it.local }) {
+    for (table in localSyncTables.map { it.local }.filterNot { it == "merchant_category_memory" }) {
         execSQL("DROP INDEX sync_${table}_id")
         execSQL("DROP INDEX sync_${table}_hlc")
         for (column in listOf("sync_id", "updated_hlc", "origin_device_id") +
@@ -34,7 +34,35 @@ internal fun SQLiteConnection.removeSmartRulesSchema() {
     }
 }
 
+internal fun SQLiteConnection.removeLedgerHardeningSchema() {
+    execSQL("DROP TABLE statement_import_rows")
+    for ((table, field) in listOf("savings_investment_accounts" to "principal_base_idr",
+        "asset_ledger_entries" to "principal_delta_idr")) {
+        val trigger = "sync_${table}_update"
+        val sql = schemaTrigger(trigger)
+        execSQL("DROP TRIGGER $trigger")
+        execSQL("ALTER TABLE $table DROP COLUMN $field")
+        execSQL(sql.replace(", $field", ""))
+    }
+}
+
+internal fun SQLiteConnection.removeAutomationSchema() {
+    removeLedgerHardeningSchema()
+    val categoryTrigger = schemaTrigger("sync_delete_category_links")
+    execSQL("DROP TRIGGER sync_delete_category_links")
+    execSQL(categoryTrigger.lineSequence().filterNot { "UPDATE merchant_category_memory" in it }.joinToString("\n"))
+    for (table in listOf("staging_transactions", "merchant_category_memory", "automation_monitored_apps")) {
+        execSQL("DROP TABLE $table")
+    }
+    for (column in listOf("automation_enabled", "automation_auto_post_trusted", "automation_auto_post_max_amount_idr",
+        "automation_staging_retention_days", "automation_uri_token", "voice_stt_engine",
+        "voice_auto_stop_silence_ms", "voice_auto_confirm_single")) {
+        execSQL("ALTER TABLE app_settings DROP COLUMN $column")
+    }
+}
+
 internal fun SQLiteConnection.removeV190Schema() {
+    removeAutomationSchema()
     for (name in listOf("budget_category_insert", "budget_category_update")) execSQL("DROP TRIGGER IF EXISTS $name")
     for (name in listOf("idx_transactions_added_budget_id", "idx_transactions_recurring_id")) execSQL("DROP INDEX $name")
     val columns = mapOf(

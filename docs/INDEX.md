@@ -1,7 +1,8 @@
 # BudgetBuddy documentation
 
-BudgetBuddy is at [v1.9.0 with `VERSION_CODE = 17`](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt). SQLDelight migrations run through `12.sqm`. That file upgrades schema version 12 to 13, so a current database reports `PRAGMA user_version = 13`.
+BudgetBuddy is at [v2.0.0 with `VERSION_CODE = 18`](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt). SQLDelight migrations run through `14.sqm`. The current database reports `PRAGMA user_version = 15`.
 
+- [Start here for Kotlin Multiplatform](contributing/first-kmp-change.md)
 - [Design system](design_system.md)
 - [Database schema and sync](architecture/database_schema_and_sync.md)
 - [Platform matrix](architecture/platform_matrix.md)
@@ -45,6 +46,7 @@ Use the core specs for the original rules. Where a later release changes a rule 
 | v1.8.0 | Turso BYOD sync and device pairing | [Turso BYOD sync](specs/releases/v1_8_0_turso_byod_sync.md) | [`10.sqm`](#database-migrations) | Implemented on Android, Desktop, and Web |
 | v1.8.1 | Smart transaction rules, learned rule backfill, and More accents | [Smart rules & fixes](specs/releases/v1_8_1_smart_rules_and_fixes.md) | [`11.sqm`](#database-migrations) | Implemented |
 | v1.9.0 | Added-only budgets, installment plans, and Daily Safe-to-Spend | [Release spec](specs/releases/v1_9_0_added_only_budgets_installments_safe_to_spend.md) | [`12.sqm`](#database-migrations) | Implemented |
+| v2.0.0 | Automation Inbox, URI entry, local AI, and voice | [Automation specs](specs/releases/automation_v2_0_master_index_architecture_overview.md) | [`13.sqm`](#database-migrations) | Implemented with platform limits |
 
 ## Database migrations
 
@@ -62,3 +64,5 @@ Use the core specs for the original rules. Where a later release changes a rule 
 | [`10.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/10.sqm) | 10 → 11 | v1.8.0. Adds row sync metadata, sync state, change capture, and tombstones. |
 | [`11.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/11.sqm) | 11 → 12 | v1.8.1. Adds rule names, conditions, actions, stop processing, and transaction budget exclusion. |
 | [`12.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/12.sqm) | 12 → 13 | Adds budget modes, transaction links, and installment terms to existing tables. |
+| [`13.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/13.sqm) | 13 → 14 | Adds device-local staging, notification settings, and synced merchant memory. |
+| [`14.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/14.sqm) | 14 → 15 | Preserves asset opening principal, adds cost-basis deltas and statement fingerprints, and clears legacy automation keys from SQLite. |

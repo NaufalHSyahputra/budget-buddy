@@ -2,15 +2,18 @@
 
 BudgetBuddy is a local-first personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Every device keeps its ledger in a local SQLite database. The app works without an account or an internet connection.
 
-Current release is **1.9.0** with `VERSION_CODE = 17`. Migration [`12.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/12.sqm) advances SQLite to `PRAGMA user_version = 13`.
+Current release is **2.0.0** with `VERSION_CODE = 18`. Migration [`14.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/14.sqm) advances SQLite to `PRAGMA user_version = 15`.
+
+New to Kotlin Multiplatform? [Start with a walkthrough of saving an expense, the source sets, and the tests](docs/contributing/first-kmp-change.md).
 
 ## Features
 
-- **Payday dashboard** shows spendable balances, Daily Safe-to-Spend, and cycle cash flow. Use **Customize Home** from Home or Settings to reorder seven widgets, choose which ones appear, and show or hide the cycle savings rate. The eye toggle masks amounts.
+- **Payday dashboard** shows spendable balances, Daily Safe-to-Spend, and cycle cash flow. Use **Customize Home** from Home or Settings to reorder eight widgets, choose which ones appear, and show or hide the cycle savings rate. The eye toggle masks amounts.
 - **Appearance** offers five accent palettes in Light and Dark mode and 16 wallet card styles.
 - **Wallets and accounts** cover cash, bank accounts, e-wallets, savings, and Credit & PayLater. Tap a wallet on Home to see its balance, payday cycle, and transactions. Balances update when you record a transaction, and you can reconcile a wallet with a balance adjustment.
 - **Transactions** include expenses, income, and transfers with optional admin fees. Use the IDR keypad and calculator for quick entry, pin templates for recurring transactions, or search and filter the ledger by date, type, wallet, and category.
 - **Smart rules** use text, wallet, amount, transaction type, or schedule conditions. Preview and apply changes to past transactions, or scan history for learned rules.
+- **Automation Inbox** gathers drafts from receipts, statement files, voice, automation links, and opted-in Android notifications. Review drafts individually or approve the complete, high-confidence drafts together. Configure capture and posting limits under **More → Automation & AI**.
 - **Added-only budgets** track expenses you choose to link, such as a trip or renovation. Link expenses individually, in batches, or with a smart rule. Choose whether they also count toward category budgets.
 - **Daily Safe-to-Spend** on Home and Budgets subtracts upcoming bills and installments from remaining category budgets before dividing by days to payday.
 - **Installment plans** live in Recurring. Record a credit purchase once, then post payments or pay it off early to restore available credit.
@@ -40,7 +43,7 @@ From the project root, you can also build or install the debug app with the Grad
 
 Use `gradlew.bat` on Windows.
 
-To scan a receipt, open **Scan Receipt** from transaction entry or choose **Share to BudgetBuddy** from another app. Android has small and medium home screen widgets. The medium widget shows up to three pinned templates.
+To scan a receipt, open **Scan Receipt** from transaction entry or choose **Log to BudgetBuddy** from another app. Android has small and medium home screen widgets. The medium widget shows up to three pinned templates.
 
 ### Desktop
 
@@ -92,6 +95,17 @@ curl -fsS https://budget-buddy-46t.pages.dev/manifest.json
 Check the manifest's `version` field after deployment. Keep the [production URL](https://budget-buddy-46t.pages.dev/) for updates so returning users retain access to their browser-local ledger.
 
 If you're deploying to a different Cloudflare account for the first time, create a Direct Upload project with `npx wrangler@4.172.1 pages project create <project-name> --production-branch main`. Use that project name in the deploy command.
+
+### Optional offline AI and speech
+
+For a desktop build with local AI and transcription, run the native build on the target OS and CPU before packaging. The script uses CMake and a C/C++ toolchain. For Android, also set `ANDROID_NDK_HOME` and run the script for each ABI you package. On Windows, run the script from a shell with access to the Windows toolchain.
+
+```sh
+scripts/build-automation-native.sh desktop
+scripts/build-automation-native.sh android arm64-v8a
+```
+
+In BudgetBuddy, open **More → Automation & AI** to download the verified Qwen classifier and Whisper Base Q5_1 speech pack. Android and supported browsers also offer system speech. The system provider may process audio online. The offline speech pack runs locally.
 
 ### Windows desktop
 

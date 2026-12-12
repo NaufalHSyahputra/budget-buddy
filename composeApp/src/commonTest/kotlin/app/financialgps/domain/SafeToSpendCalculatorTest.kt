@@ -11,8 +11,8 @@ class SafeToSpendCalculatorTest {
 
     @Test
     fun releaseMetadataAndDailyAllowanceUseExactIntegerDivision() {
-        assertEquals("1.9.0", AppInfo.VERSION_NAME)
-        assertEquals(17, AppInfo.VERSION_CODE)
+        assertEquals("2.0.0", AppInfo.VERSION_NAME)
+        assertEquals(18, AppInfo.VERSION_CODE)
         val budget = budget(300_000, 100_000)
         val regular = series(20_003, today)
         val installment = series(100_000, payday.plusDays(-1)).copy(installment = InstallmentProgress(1_200_000, 12))
@@ -39,6 +39,22 @@ class SafeToSpendCalculatorTest {
         assertEquals(InstallmentPayment(3_333_333, 500), progress.copy(paid = 2).nextPayment(3_333_834, false))
         assertEquals(InstallmentPayment(6_666_667, 0), progress.copy(paid = 1).nextPayment(3_333_834, true))
         assertEquals(4_611_686_018_427_387_904L, installmentPrincipalPerMonth(Long.MAX_VALUE, 2))
+    }
+
+    @Test
+    fun weeklyBillsReserveEveryDueAndHonorEditsAndResolvedDates() {
+        val start = LocalDate(2026, 12, 12)
+        val next = LocalDate(2027, 1, 2)
+        val weekly = series(100_000, start).copy(schedule = RecurringSchedule(RecurringCadence.WEEKLY, dayOfWeek = 6))
+        val budget = budget(600_000, 0)
+        assertEquals(300_000L, SafeToSpendCalculator.calculate(start, next, listOf(budget), listOf(weekly))?.commitments)
+        val rows = listOf(
+            RecurringOccurrence("one", weekly.id, start, 100_000, OccurrenceStatus.PAID),
+            RecurringOccurrence("two", weekly.id, start.plusDays(7), 100_000, OccurrenceStatus.SKIPPED),
+            RecurringOccurrence("three", weekly.id, start.plusDays(14), 45_000, OccurrenceStatus.UPCOMING),
+        )
+        assertEquals(DailySpendingAllowance(26_428, 600_000, 45_000, 21),
+            SafeToSpendCalculator.calculate(start, next, listOf(budget), listOf(weekly), rows))
     }
 
     private fun budget(limit: Long, spent: Long) =

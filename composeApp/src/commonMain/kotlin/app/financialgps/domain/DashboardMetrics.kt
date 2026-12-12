@@ -95,7 +95,9 @@ internal object DashboardMetrics {
 
     fun visible(
         config: DashboardWidgetConfig, creditCount: Int, upcomingCount: Int, pocketCount: Int, reviewCount: Int, openDebt: Boolean,
+        pendingStagingCount: Int = 0,
     ): Boolean = config.isEnabled && when (config.widget) {
+        DashboardWidget.STAGING_INBOX -> pendingStagingCount > 0
         DashboardWidget.CREDIT_PAYLATER -> creditCount > 0
         DashboardWidget.UPCOMING_BILLS_MATURITIES -> upcomingCount > 0
         DashboardWidget.SAVINGS_GOALS -> pocketCount > 0

@@ -35,18 +35,19 @@
             db.close();
         }
     }
+    const automationKey = "budgetbuddy.automation.credentials.v1";
     const operations = {
-        async load() {
-            const data = localStorage.getItem(credentialKey);
+        async load(slot = credentialKey) {
+            const data = localStorage.getItem(slot);
             if (data === null) return null;
             const bytes = decode(data);
             const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) },
                 await storageKey(false), bytes.slice(12));
             return new TextDecoder().decode(clear);
         },
-        async save(value) {
+        async save(value, slot = credentialKey) {
             if (value === null) {
-                localStorage.removeItem(credentialKey);
+                localStorage.removeItem(slot);
                 return null;
             }
             const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -55,9 +56,11 @@
             const data = new Uint8Array(iv.length + cipher.length);
             data.set(iv);
             data.set(cipher, iv.length);
-            localStorage.setItem(credentialKey, encode(data));
+            localStorage.setItem(slot, encode(data));
             return null;
         },
+        loadAutomation() { return operations.load(automationKey); },
+        saveAutomation(value) { return operations.save(value, automationKey); },
         random(count) {
             return encode(crypto.getRandomValues(new Uint8Array(Number(count))));
         },
@@ -86,6 +89,6 @@
         },
     };
     globalThis.budgetBuddySecureSync = (operation, a, b, c, done, failed) => {
-        Promise.resolve().then(() => operations[operation](a, b, c)).then(done, () => failed());
+        Promise.resolve().then(() => (operation === "load" ? operations.load() : operation === "save" ? operations.save(a) : operations[operation](a, b, c))).then(done, () => failed());
     };
 })();

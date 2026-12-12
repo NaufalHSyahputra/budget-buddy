@@ -9,7 +9,8 @@ internal data class Fields(val name: String, val kind: Kind, val parent: String?
 
 private val privateFields = setOf("name", "title", "note", "notes", "account_number", "account_holder_name",
     "counterparty_name", "counterparty_normalized", "description", "keyword", "normalized_keyword",
-    "raw_merchant", "matched_raw_name", "institution_name", "rule_name", "conditions_json", "actions_json")
+    "raw_merchant", "matched_raw_name", "institution_name", "rule_name", "conditions_json", "actions_json",
+    "normalized_merchant")
 
 internal data class SyncTable(val local: String, val remote: String, val idKind: Kind?, val fields: List<Fields>,
     val segment: String? = null) {
@@ -26,6 +27,7 @@ private val savingsTable = SyncTable("savings_investment_accounts", "savings_poc
         Fields("icon_key", Kind.TEXT),
         Fields("color_hex", Kind.TEXT),
         Fields("principal_idr", Kind.INTEGER),
+        Fields("principal_base_idr", Kind.INTEGER),
         Fields("target_idr", Kind.INTEGER),
         Fields("annual_rate_percent", Kind.REAL),
         Fields("tax_enabled", Kind.INTEGER),
@@ -169,6 +171,14 @@ internal val syncTables = listOf(
         Fields("sort_order", Kind.INTEGER),
         Fields("admin_fee", Kind.INTEGER),
     )),
+    SyncTable("merchant_category_memory", "merchant_category_memory", Kind.TEXT, listOf(
+        Fields("normalized_merchant", Kind.TEXT),
+        Fields("category_id", Kind.INTEGER, "categories"),
+        Fields("default_wallet_id", Kind.INTEGER, "accounts"),
+        Fields("confirm_count", Kind.INTEGER, defaultSql = " NOT NULL DEFAULT 1"),
+        Fields("auto_post_enabled", Kind.INTEGER, defaultSql = " NOT NULL DEFAULT 0"),
+        Fields("updated_at", Kind.INTEGER),
+    )),
     SyncTable("transactions", "transactions", Kind.INTEGER, listOf(
         Fields("type", Kind.TEXT),
         Fields("amount", Kind.INTEGER),
@@ -212,6 +222,7 @@ internal val syncTables = listOf(
         Fields("asset_id", Kind.TEXT, "savings_investment_accounts"),
         Fields("kind", Kind.TEXT),
         Fields("value_delta_idr", Kind.INTEGER),
+        Fields("principal_delta_idr", Kind.INTEGER),
         Fields("wallet_delta_idr", Kind.INTEGER),
         Fields("wallet_transaction_id", Kind.INTEGER, "transactions"),
         Fields("profit_transaction_id", Kind.INTEGER, "transactions"),

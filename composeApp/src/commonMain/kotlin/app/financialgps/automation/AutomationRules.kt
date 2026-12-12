@@ -1,0 +1,195 @@
+package app.financialgps.automation
+
+import app.financialgps.domain.AccountMatcher
+import app.financialgps.domain.DebtDirection
+import app.financialgps.domain.RecurringItem
+import app.financialgps.domain.RecurringMode
+import app.financialgps.domain.RecurringStatus
+import app.financialgps.domain.OccurrenceStatus
+import app.financialgps.domain.SmartCategorizationEngine
+import app.financialgps.domain.TransactionType
+import app.financialgps.receipts.OcrTextLine
+import app.financialgps.receipts.ReceiptParserEngine
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import okio.ByteString.Companion.encodeUtf8
+import kotlin.math.abs
+import kotlin.time.Instant
+
+internal const val REPLAY_WINDOW_MS = 120_000L
+internal const val TRANSFER_WINDOW_MS = 300_000L
+internal const val RECURRING_WINDOW_MS = 86_400_000L
+internal val transferFees = setOf(0L, 1_000L, 2_500L, 6_500L)
+private val disallowedAlert = Regex("""\b(?:otp|kode verifikasi|verification code|promo|penawaran|cashback hingga|gagal|failed|dibatalkan|pending)\b""", RegexOption.IGNORE_CASE)
+private val moneyIndicator = Regex("""(?i)\b(?:rp\.?|idr)\s*[0-9o]""")
+private val digitMistake = Regex("""(?i)(\b(?:rp\.?|idr)\s*)([0-9o][0-9o.,]*)""")
+private val movement = Regex("""\b(?:transfer|trf|bi[ -]?fast|beli|bayar|pembayaran|debit|kredit|top[ -]?up|penerimaan|masuk|keluar|terima|belanja|qris|pinjam|talangin|nabung)\b""", RegexOption.IGNORE_CASE)
+private val rawIncome = Regex("""\b(?:transfer masuk|trf masuk|dana masuk|uang masuk|gaji|terima|diterima|kredit|income|refund)\b""", RegexOption.IGNORE_CASE)
+private val rawTransfer = Regex("""(?i)\b(?:transfer|trf|kirim)\b.*?\bdari\s+(.+?)\s+ke\s+(.+?)(?=\s+(?:admin|sebesar|rp\b|idr\b|\d)|[\n,;]|$)""")
+private val merchantMention = Regex("""(?i)\b(?:di|merchant)\s+([\p{L}][\p{L}\d .&'-]{1,90})(?=\n|[;,]|$)""")
+private val spokenAmount = Regex("""(?<![\w.])\d+(?![\w.])""")
+private val spokenFee = Regex("""(?i)\badmin(?: fee)?\s+(\d+)\b""")
+
+internal fun automationHash(seed: String, amount: Long, bucket: Long) =
+    "$seed\u001f$amount\u001f$bucket".encodeUtf8().sha256().hex()
+
+internal fun merchantKey(name: String?) = name?.let(SmartCategorizationEngine::normalizeKeyword)
+    ?.trim()?.takeIf { it.length >= 2 && it.any(Char::isLetter) }
+
+internal sealed interface AutomationPostingDecision {
+    data class Duplicate(val reason: String) : AutomationPostingDecision
+    data object NeedsReview : AutomationPostingDecision
+    data object ReadyToPost : AutomationPostingDecision
+}
+
+internal fun decideAutomationPosting(
+    settings: AutomationSettings,
+    draft: StagingDraft,
+    complete: Boolean,
+    requested: Boolean,
+    token: String?,
+    trustedMerchant: Boolean,
+    voiceConfirmed: Boolean,
+    allowAutomatic: Boolean,
+    duplicateReason: String?,
+): AutomationPostingDecision = when {
+    duplicateReason != null -> AutomationPostingDecision.Duplicate(duplicateReason)
+    allowAutomatic && canAutoPost(settings, draft, complete, requested, token, trustedMerchant, voiceConfirmed) ->
+        AutomationPostingDecision.ReadyToPost
+    else -> AutomationPostingDecision.NeedsReview
+}
+
+internal fun canAutoPost(
+    settings: AutomationSettings, draft: StagingDraft, complete: Boolean,
+    requested: Boolean, token: String?, trustedMerchant: Boolean, voiceConfirmed: Boolean,
+): Boolean {
+    if (!complete || draft.reviewReason != null || !settings.permits(draft.amount)) return false
+    return when (draft.source) {
+        AutomationSource.URI_TX, AutomationSource.URI_TEMPLATE ->
+            requested && settings.accepts(token)
+        AutomationSource.URI_INGEST -> (!requested || settings.accepts(token)) &&
+            trustedMerchant && draft.confidence >= 0.90
+        AutomationSource.VOICE -> voiceConfirmed && settings.voiceAutoConfirm && draft.confidence >= 0.90
+        else -> trustedMerchant && draft.confidence >= 0.90
+    }
+}
+
+private val transferReference = Regex(
+    """(?i)\b(?:rrn|ref(?:erensi|erence)?|id transaksi|no\.?\s*trx)\s*[:#-]?\s*([a-z0-9][a-z0-9-]{5,39})\b""",
+)
+private val transferAccount = Regex(
+    """(?im)\b(?:rekening(?:\s+(?:asal|tujuan))?|nomor tujuan|dari|ke|from|to)\s*[:#-]?\s*([0-9*xX•●][0-9*xX•● .-]{3,31})""",
+)
+private val transferHolder = Regex("""(?im)\b(?:a\.?\s*n\.?|nama (?:penerima|pengirim)|account holder)\s*[:#-]?\s*([^\r\n]+)""")
+
+private fun StagingDraft.references() =
+    transferReference.findAll(raw).map { it.groupValues[1].lowercase().replace("-", "") }
+        .filter { it.any(Char::isDigit) }.toSet()
+
+private fun StagingDraft.namesAccount(id: Long, directory: AutomationDirectory): Boolean {
+    val accounts = directory.activeWallets.map(AutomationWallet::account)
+    val holder = transferHolder.find(raw)?.groupValues?.get(1)?.trim()
+    return transferAccount.findAll(raw).any { match ->
+        AccountMatcher.match(match.groupValues[1].trim(), holder, accounts)?.id == id
+    }
+}
+
+internal fun transferPair(left: StagingDraft, right: StagingDraft, directory: AutomationDirectory): StagingDraft? {
+    if (left.amount <= 0 || right.amount <= 0 ||
+        abs((left.eventAt - right.eventAt).inWholeMilliseconds) > TRANSFER_WINDOW_MS) return null
+    val outgoing = listOf(left, right).singleOrNull { it.type == DraftType.EXPENSE } ?: return null
+    val incoming = listOf(left, right).singleOrNull { it.type == DraftType.INCOME } ?: return null
+    if (outgoing.from == null || incoming.to == null || outgoing.from == incoming.to || outgoing.lent > 0) return null
+    val outgoingReferences = outgoing.references()
+    val incomingReferences = incoming.references()
+    val sharedReference = outgoingReferences.any { it in incomingReferences }
+    if (!sharedReference && outgoingReferences.isNotEmpty() && incomingReferences.isNotEmpty()) return null
+    if (!sharedReference && !outgoing.namesAccount(incoming.to, directory) && !incoming.namesAccount(outgoing.from, directory)) return null
+    val fee = outgoing.amount - incoming.amount
+    if (fee !in transferFees) return null
+    return left.copy(type = DraftType.TRANSFER, amount = incoming.amount, adminFee = fee,
+        from = outgoing.from, to = incoming.to, category = null, merchant = outgoing.merchant ?: incoming.merchant,
+        note = outgoing.note ?: incoming.note, confidence = minOf(outgoing.confidence, incoming.confidence),
+        excludeFromBudget = false, pocket = null, recurring = null, occurrence = null, budget = null)
+}
+
+internal fun recurringCollision(
+    draft: StagingDraft, items: List<RecurringItem>, zone: TimeZone, postedTime: (Long) -> Instant?,
+): RecurringItem? {
+    if (draft.amount <= 0 || draft.wallet == null) return null
+    return items.asSequence().filter { (plan, occurrence) ->
+        plan.installment == null && plan.status == RecurringStatus.ACTIVE && plan.type == draft.ledgerType &&
+            plan.walletId == draft.wallet && plan.destinationId == draft.to.takeIf { draft.type == DraftType.TRANSFER } &&
+            (occurrence.status.isOpen && plan.mode == RecurringMode.MANUAL_CONFIRM ||
+                occurrence.status == OccurrenceStatus.PAID && occurrence.transactionId != null)
+    }.filter { (plan, occurrence) ->
+        val identified = draft.category != null && draft.category == plan.categoryId ||
+            merchantKey(draft.merchant)?.let { it == merchantKey(plan.matchedRawName ?: plan.title) } == true
+        val expected = occurrence.actual ?: occurrence.expected
+        draft.amount == expected && (identified || draft.category == null && draft.merchant.isNullOrBlank()) ||
+            plan.variable && identified && abs(draft.amount - expected) <= expected / 20
+    }.mapNotNull { item ->
+        val at = if (item.occurrence.status == OccurrenceStatus.PAID) {
+            item.occurrence.transactionId?.let(postedTime) ?: return@mapNotNull null
+        } else item.occurrence.date.atStartOfDayIn(zone)
+        val distance = abs((draft.eventAt - at).inWholeMilliseconds)
+        (item to distance).takeIf { distance <= RECURRING_WINDOW_MS }
+    }.sortedWith(compareBy({ it.second }, { it.first.occurrence.status != OccurrenceStatus.PAID }))
+        .firstOrNull()?.first
+}
+
+internal fun rawAutomationDraft(
+    draft: StagingDraft, directory: AutomationDirectory, preferredWallet: Long?, zone: TimeZone,
+): StagingDraft? {
+    if (draft.source == AutomationSource.NOTIFICATION &&
+        (disallowedAlert.containsMatchIn(draft.raw) || !moneyIndicator.containsMatchIn(draft.raw) ||
+            !movement.containsMatchIn(draft.raw))) return null
+    val normalized = digitMistake.replace(draft.raw) { it.groupValues[1] + it.groupValues[2].uppercase().replace('O', '0') }
+    val rows = normalized.lines().filter(String::isNotBlank).take(80)
+    val lines = rows.mapIndexed { index, row ->
+        val scale = rows.size.coerceAtLeast(1).toFloat()
+        OcrTextLine(row, 0f, index / scale, 1f, (index + 0.8f) / scale)
+    }
+    val active = directory.activeWallets.map(AutomationWallet::account)
+    val parsed = ReceiptParserEngine.parse(lines, active, directory.categories, zone = zone, now = draft.eventAt)
+    val voice = draft.source == AutomationSource.VOICE
+    val spoken = if (voice) normalized else ""
+    val route = rawTransfer.find(spoken)
+    val voiceFrom = route?.groupValues?.get(1)?.trim()?.let { directory.resolveWallet(null, it, it) }
+    val voiceTo = route?.groupValues?.get(2)?.trim()?.let { directory.resolveWallet(null, it, it) }
+    val namedWallet = active.filter {
+        Regex("""(?i)(?<![\p{L}\d])${Regex.escape(it.details.name)}(?![\p{L}\d])""").containsMatchIn(spoken)
+    }.singleOrNull()?.id ?: active.singleOrNull {
+        it.details.group == app.financialgps.domain.AccountGroup.CASH && Regex("(?i)\\btunai\\b").containsMatchIn(spoken)
+    }?.id
+    val pocket = directory.pockets.singleOrNull { spoken.contains(it.details.name, ignoreCase = true) }
+    val type = when {
+        voice && pocket != null && Regex("(?i)\\b(nabung|isi|top up)\\b").containsMatchIn(spoken) -> DraftType.SAVINGS_TOPUP
+        voice && route != null -> DraftType.TRANSFER
+        parsed.matchedInternal -> DraftType.TRANSFER
+        rawIncome.containsMatchIn(normalized) -> DraftType.INCOME
+        draft.source == AutomationSource.NOTIFICATION && parsed.type == TransactionType.TRANSFER &&
+            parsed.toAccountId == null -> DraftType.EXPENSE
+        else -> DraftType.valueOf(parsed.type.name)
+    }
+    val wallet = directory.wallet(preferredWallet)?.id ?: parsed.accountId ?: namedWallet
+    val fee = if (type == DraftType.TRANSFER) spokenFee.find(spoken)?.groupValues?.get(1)?.toLongOrNull() ?: parsed.adminFee else 0L
+    val principal = parsed.amount ?: spokenAmount.find(spoken)?.value?.toLongOrNull() ?: 0L
+    val amount = if (type == DraftType.EXPENSE && parsed.type == TransactionType.TRANSFER &&
+        principal <= Long.MAX_VALUE - parsed.adminFee) principal + parsed.adminFee else principal
+    val merchant = parsed.title ?: merchantMention.find(normalized)?.groupValues?.get(1)?.trim()
+    return draft.copy(type = type, amount = amount, adminFee = fee, pocket = pocket?.id,
+        from = if (type == DraftType.INCOME) null else voiceFrom ?: wallet,
+        to = if (type == DraftType.INCOME) wallet else voiceTo ?: parsed.toAccountId,
+        category = parsed.categoryId, eventAt = parsed.at, merchant = merchant,
+        note = parsed.note.ifBlank { normalized.take(200) },
+        confidence = when {
+            parsed.warning != null || amount <= 0L -> 0.0
+            parsed.matchedInternal || voice && wallet != null -> 0.90
+            wallet != null -> 0.85
+            else -> 0.60
+        })
+}
+
+internal fun String?.debtDirection(): DebtDirection? =
+    DebtDirection.entries.firstOrNull { it.name.equals(this, ignoreCase = true) }

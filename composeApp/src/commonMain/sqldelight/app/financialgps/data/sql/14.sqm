@@ -1,0 +1,22 @@
+ALTER TABLE savings_investment_accounts ADD COLUMN principal_base_idr INTEGER;
+ALTER TABLE asset_ledger_entries ADD COLUMN principal_delta_idr INTEGER;
+
+UPDATE savings_investment_accounts SET principal_base_idr = CASE
+    WHEN savings_investment_accounts.asset_type = 'UNIT_ASSET' THEN savings_investment_accounts.principal_idr
+    ELSE max(0, savings_investment_accounts.principal_idr - coalesce((
+        SELECT sum(e.value_delta_idr) FROM asset_ledger_entries e
+        WHERE e.asset_id = savings_investment_accounts.id AND e.deleted_at_epoch IS NULL
+          AND e.kind IN ('ADD_FUNDS', 'WITHDRAW', 'ROLLOVER', 'DISBURSE')
+    ), 0))
+END
+WHERE savings_investment_accounts.deleted_at_epoch IS NULL AND savings_investment_accounts.is_active = 1
+  AND (savings_investment_accounts.asset_type = 'UNIT_ASSET' OR NOT EXISTS (
+      SELECT 1 FROM asset_ledger_entries e WHERE e.asset_id = savings_investment_accounts.id AND e.deleted_at_epoch IS NULL AND e.kind = 'OPEN'
+  ));
+
+PRAGMA secure_delete = ON;
+UPDATE app_settings SET automation_uri_token = NULL;
+
+CREATE TABLE statement_import_rows (
+    fingerprint TEXT NOT NULL PRIMARY KEY
+);

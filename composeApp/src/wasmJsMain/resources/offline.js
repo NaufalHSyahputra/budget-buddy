@@ -1,4 +1,4 @@
-const cacheName = "budgetbuddy-app-v1.9.0";
+const cacheName = "budgetbuddy-app-v2.0.0";
 const bootstrap = [
     "./", "./index.html", "./browser.js", "./receipts.js", "./sync-storage.js", "./manifest.json",
     "./favicon.ico", "./icon-192.png", "./icon-512.png",
@@ -25,6 +25,20 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
     const request = event.request;
+    if (request.method === "POST" && request.url === new URL("./share", self.registration.scope).href) {
+        event.respondWith((async () => {
+            try {
+                const form = await request.formData();
+                const text = String(form.get("text") || form.get("title") || "").slice(0, 1000);
+                const destination = new URL("./", self.registration.scope);
+                if (text) destination.hash = "/ingest?source=share_target&rawText=" + encodeURIComponent(text);
+                return Response.redirect(destination.href, 303);
+            } catch {
+                return Response.redirect(self.registration.scope, 303);
+            }
+        })());
+        return;
+    }
     if (request.method !== "GET" || new URL(request.url).origin !== location.origin) return;
     event.respondWith(caches.open(cacheName).then(async (cache) => {
         const cached = await cache.match(request);

@@ -10,7 +10,15 @@ CREATE TABLE app_settings (
     daily_reminder_hour INTEGER NOT NULL DEFAULT 20 CHECK (daily_reminder_hour BETWEEN 0 AND 23),
     daily_reminder_minute INTEGER NOT NULL DEFAULT 30 CHECK (daily_reminder_minute BETWEEN 0 AND 59),
     daily_reminder_skip_if_logged INTEGER NOT NULL DEFAULT 1 CHECK (daily_reminder_skip_if_logged IN (0, 1)),
-    selected_accent_theme TEXT NOT NULL DEFAULT 'classic_periwinkle'
+    selected_accent_theme TEXT NOT NULL DEFAULT 'classic_periwinkle',
+    automation_enabled INTEGER NOT NULL DEFAULT 1 CHECK (automation_enabled IN (0, 1)),
+    automation_auto_post_trusted INTEGER NOT NULL DEFAULT 1 CHECK (automation_auto_post_trusted IN (0, 1)),
+    automation_auto_post_max_amount_idr INTEGER NOT NULL DEFAULT 250000 CHECK (automation_auto_post_max_amount_idr >= 0),
+    automation_staging_retention_days INTEGER NOT NULL DEFAULT 30 CHECK (automation_staging_retention_days > 0),
+    automation_uri_token TEXT,
+    voice_stt_engine TEXT NOT NULL DEFAULT 'SYSTEM' CHECK (voice_stt_engine IN ('SYSTEM', 'WHISPER_LOCAL')),
+    voice_auto_stop_silence_ms INTEGER NOT NULL DEFAULT 1500 CHECK (voice_auto_stop_silence_ms BETWEEN 1000 AND 3000),
+    voice_auto_confirm_single INTEGER NOT NULL DEFAULT 0 CHECK (voice_auto_confirm_single IN (0, 1))
 );
 
 CREATE TABLE accounts (
@@ -318,6 +326,7 @@ CREATE TABLE savings_investment_accounts (
     sync_id TEXT,
     updated_hlc TEXT NOT NULL DEFAULT '',
     origin_device_id TEXT NOT NULL DEFAULT '',
+    principal_base_idr INTEGER,
     CHECK ((asset_type = 'SAVINGS_POCKET') = (module_group = 'SAVINGS')),
     CHECK ((asset_type = 'TIME_DEPOSIT') = (maturity_date_epoch IS NOT NULL)),
     CHECK (maturity_date_epoch IS NULL OR maturity_date_epoch > start_date_epoch),
@@ -338,6 +347,7 @@ CREATE TABLE asset_ledger_entries (
     updated_hlc TEXT NOT NULL DEFAULT '',
     deleted_at_epoch INTEGER,
     origin_device_id TEXT NOT NULL DEFAULT '',
+    principal_delta_idr INTEGER,
     CHECK ((wallet_transaction_id IS NULL) = (wallet_delta_idr = 0))
 );
 
@@ -820,6 +830,49 @@ updateAssetPosition:
 UPDATE savings_investment_accounts SET principal_idr = ?, unit_quantity_micro = ?, is_active = ?,
     start_date_epoch = ?, maturity_date_epoch = ?, updated_at = ? WHERE id = ?;
 
+assetPrincipalTotals:
+SELECT a.id, a.principal_idr, coalesce(a.principal_base_idr, 0) + coalesce(sum(
+    CASE
+        WHEN a.asset_type = 'UNIT_ASSET' THEN coalesce(e.principal_delta_idr, 0)
+        WHEN e.kind IN ('OPEN', 'ADD_FUNDS', 'WITHDRAW', 'ROLLOVER', 'DISBURSE') THEN e.value_delta_idr
+        ELSE 0
+    END), 0) AS ledger_principal
+FROM savings_investment_accounts a
+LEFT JOIN asset_ledger_entries e ON e.asset_id = a.id AND e.deleted_at_epoch IS NULL
+WHERE a.deleted_at_epoch IS NULL AND a.is_active = 1
+GROUP BY a.id
+HAVING a.principal_base_idr IS NOT NULL OR count(CASE WHEN e.kind = 'OPEN' THEN 1 END) > 0;
+
+reconcileAssetPrincipal:
+UPDATE savings_investment_accounts SET principal_idr = ? WHERE id = ?;
+
+rememberLegacyAssetPrincipals:
+UPDATE savings_investment_accounts SET principal_base_idr = CASE
+    WHEN savings_investment_accounts.asset_type = 'UNIT_ASSET' THEN savings_investment_accounts.principal_idr
+    ELSE max(0, savings_investment_accounts.principal_idr - coalesce((
+        SELECT sum(e.value_delta_idr) FROM asset_ledger_entries e
+        WHERE e.asset_id = savings_investment_accounts.id AND e.deleted_at_epoch IS NULL
+          AND e.kind IN ('ADD_FUNDS', 'WITHDRAW', 'ROLLOVER', 'DISBURSE')
+    ), 0))
+END
+WHERE savings_investment_accounts.deleted_at_epoch IS NULL AND savings_investment_accounts.is_active = 1 AND savings_investment_accounts.principal_base_idr IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM asset_ledger_entries e WHERE e.asset_id = savings_investment_accounts.id AND e.deleted_at_epoch IS NULL AND e.kind = 'OPEN'
+  );
+
+debtRepaymentTotals:
+SELECT d.id, d.principal_amount, d.repaid_amount, d.status,
+    CAST(min(d.principal_amount, coalesce(sum(r.amount), 0)) AS INTEGER) AS ledger_repaid,
+    EXISTS(SELECT 1 FROM transactions t WHERE t.debt_record_id = d.id
+        AND t.debt_entry_role = 'WRITE_OFF_EXPENSE' AND t.deleted_at_epoch IS NULL) AS has_write_off
+FROM debt_records d
+LEFT JOIN debt_repayments r ON r.debt_record_id = d.id AND r.deleted_at_epoch IS NULL
+WHERE d.deleted_at_epoch IS NULL
+GROUP BY d.id;
+
+reconcileDebtRepayments:
+UPDATE debt_records SET repaid_amount = ?, status = ? WHERE id = ?;
+
 assetEvents:
 SELECT e.*, a.module_group FROM asset_ledger_entries e
 JOIN savings_investment_accounts a ON a.id = e.asset_id
@@ -831,7 +884,7 @@ WHERE deleted_at_epoch IS NULL AND (wallet_transaction_id = :tx OR profit_transa
 
 insertAssetEvent:
 INSERT INTO asset_ledger_entries (asset_id, kind, value_delta_idr, wallet_delta_idr, wallet_transaction_id,
-    profit_transaction_id, profit_affects_wallet, event_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+    profit_transaction_id, profit_affects_wallet, event_at, principal_delta_idr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 goldPrices:
 SELECT * FROM gold_price_cache;
@@ -1082,3 +1135,162 @@ WHERE id = ?;
 installmentPayments:
 SELECT * FROM transactions WHERE recurring_id = ? AND installment_payment_number IS NOT NULL
     AND deleted_at_epoch IS NULL ORDER BY installment_payment_number, id;
+
+CREATE TABLE staging_transactions (
+    id TEXT NOT NULL PRIMARY KEY,
+    source TEXT NOT NULL CHECK (source IN ('NOTIFICATION', 'URI_TX', 'URI_TEMPLATE', 'URI_INGEST', 'OCR_SHARE', 'VOICE')),
+    source_app TEXT,
+    raw_payload TEXT NOT NULL,
+    dedup_hash TEXT NOT NULL,
+    proposed_type TEXT NOT NULL CHECK (proposed_type IN ('EXPENSE', 'INCOME', 'TRANSFER', 'DEBT', 'SAVINGS_TOPUP')),
+    amount INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount >= 0),
+    admin_fee INTEGER NOT NULL DEFAULT 0 CHECK (typeof(admin_fee) = 'integer' AND admin_fee >= 0),
+    from_wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    to_wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    to_savings_pocket_id TEXT REFERENCES savings_investment_accounts(id) ON DELETE SET NULL,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    exclude_from_budget INTEGER NOT NULL DEFAULT 0 CHECK (exclude_from_budget IN (0, 1)),
+    debt_direction TEXT CHECK (debt_direction IN ('LEND', 'BORROW')),
+    counterparty_name TEXT,
+    lent_amount INTEGER NOT NULL DEFAULT 0 CHECK (typeof(lent_amount) = 'integer' AND lent_amount >= 0),
+    merchant_name TEXT,
+    note TEXT,
+    confidence REAL NOT NULL DEFAULT 0.0 CHECK (confidence BETWEEN 0.0 AND 1.0),
+    classifier_tier TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'CONFIRMED', 'AUTO_POSTED', 'DISMISSED')),
+    posted_tx_id TEXT,
+    matched_recurring_id TEXT REFERENCES recurring_series(id) ON DELETE SET NULL,
+    event_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    due_date TEXT,
+    added_budget_id TEXT,
+    matched_occurrence_id TEXT REFERENCES recurring_occurrences(id) ON DELETE SET NULL,
+    dismiss_reason TEXT
+);
+
+CREATE INDEX staging_transactions_dedup ON staging_transactions(dedup_hash, created_at);
+CREATE INDEX staging_transactions_status ON staging_transactions(status, event_at);
+
+CREATE TABLE merchant_category_memory (
+    normalized_merchant TEXT NOT NULL PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    default_wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    confirm_count INTEGER NOT NULL DEFAULT 1 CHECK (confirm_count > 0),
+    auto_post_enabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_post_enabled IN (0, 1)),
+    updated_at INTEGER NOT NULL,
+    sync_id TEXT UNIQUE,
+    updated_hlc TEXT NOT NULL DEFAULT '',
+    deleted_at_epoch INTEGER,
+    origin_device_id TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE statement_import_rows (
+    fingerprint TEXT NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE automation_monitored_apps (
+    package_name TEXT NOT NULL PRIMARY KEY,
+    wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
+);
+
+automationWallets:
+SELECT * FROM accounts WHERE is_archived = 0 AND deleted_at_epoch IS NULL ORDER BY sort_order, id;
+
+updateAutomationSettings:
+UPDATE app_settings SET automation_enabled = ?, automation_auto_post_trusted = ?, automation_auto_post_max_amount_idr = ?,
+    automation_staging_retention_days = ?, voice_stt_engine = ?, voice_auto_stop_silence_ms = ?, voice_auto_confirm_single = ?
+WHERE id = 1;
+
+insertStagingTransaction:
+INSERT INTO staging_transactions (
+    id, source, source_app, raw_payload, dedup_hash, proposed_type, amount, admin_fee,
+    from_wallet_id, to_wallet_id, to_savings_pocket_id, category_id, exclude_from_budget, debt_direction,
+    counterparty_name, lent_amount, merchant_name, note, confidence, classifier_tier, event_at, created_at,
+    due_date, added_budget_id, matched_recurring_id, matched_occurrence_id, dismiss_reason
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+pendingStagingTransactions:
+SELECT * FROM staging_transactions WHERE status = 'PENDING' ORDER BY event_at DESC, id;
+
+stagingTransaction:
+SELECT * FROM staging_transactions WHERE id = ? AND status = 'PENDING';
+
+replayedStagingTransaction:
+SELECT EXISTS(SELECT 1 FROM staging_transactions WHERE dedup_hash = ? AND created_at >= ?);
+
+stagingTransactionsAround:
+SELECT * FROM staging_transactions WHERE event_at BETWEEN ? AND ? AND status != 'DISMISSED';
+
+pruneStagingTransactions:
+DELETE FROM staging_transactions WHERE created_at < ?;
+
+resolveStagingTransaction:
+UPDATE staging_transactions SET status = ?, posted_tx_id = ?, dismiss_reason = ? WHERE id = ? AND status = 'PENDING';
+
+updateStagingDraft:
+UPDATE staging_transactions SET proposed_type = ?, amount = ?, admin_fee = ?, from_wallet_id = ?, to_wallet_id = ?, to_savings_pocket_id = ?,
+    category_id = ?, merchant_name = ?, note = ?, debt_direction = ?, counterparty_name = ?, lent_amount = ?, due_date = ?,
+    event_at = ?, exclude_from_budget = ?, added_budget_id = ?
+WHERE id = ? AND status = 'PENDING';
+
+merchantMemory:
+SELECT * FROM merchant_category_memory WHERE normalized_merchant = ? AND deleted_at_epoch IS NULL;
+
+merchantMemories:
+SELECT * FROM merchant_category_memory WHERE deleted_at_epoch IS NULL ORDER BY normalized_merchant;
+
+merchantMemoryExists:
+SELECT EXISTS(SELECT 1 FROM merchant_category_memory WHERE normalized_merchant = ?);
+
+insertMerchantMemory:
+INSERT INTO merchant_category_memory (normalized_merchant, id, category_id, default_wallet_id, updated_at) VALUES (?, ?, ?, ?, ?);
+
+confirmMerchantMemory:
+UPDATE merchant_category_memory SET
+    confirm_count = CASE WHEN deleted_at_epoch IS NULL THEN confirm_count + 1 ELSE 1 END,
+    auto_post_enabled = CASE WHEN deleted_at_epoch IS NULL AND category_id = :category AND default_wallet_id = :wallet
+        THEN auto_post_enabled ELSE 0 END,
+    category_id = :category, default_wallet_id = :wallet, updated_at = :updated, deleted_at_epoch = NULL
+WHERE normalized_merchant = :merchant;
+
+trustMerchant:
+UPDATE merchant_category_memory SET auto_post_enabled = ?, updated_at = ? WHERE normalized_merchant = ? AND deleted_at_epoch IS NULL;
+
+monitoredApps:
+SELECT * FROM automation_monitored_apps ORDER BY package_name;
+
+monitoredApp:
+SELECT * FROM automation_monitored_apps WHERE package_name = ?;
+
+monitorApp:
+INSERT OR REPLACE INTO automation_monitored_apps (package_name, wallet_id) VALUES (?, ?);
+
+unmonitorApp:
+DELETE FROM automation_monitored_apps WHERE package_name = ?;
+
+lastInsertedAssetWalletTransaction:
+SELECT asset_id, wallet_transaction_id FROM asset_ledger_entries WHERE rowid = last_insert_rowid();
+
+automationTransactionIdentity:
+SELECT uuid FROM transaction_identities WHERE transaction_id = ?;
+
+automationLedgerAround:
+SELECT * FROM transactions WHERE deleted_at_epoch IS NULL AND parent_transaction_id IS NULL
+AND transaction_at BETWEEN ? AND ? ORDER BY transaction_at, id;
+
+pendingStagingCount:
+SELECT count(*) FROM staging_transactions WHERE status = 'PENDING';
+
+
+rememberStatementRow:
+INSERT OR IGNORE INTO statement_import_rows(fingerprint) VALUES (?);
+
+automationDatabaseIdentity:
+SELECT database_id FROM sync_local_state WHERE id = 1;
+
+statementSeen:
+SELECT EXISTS(SELECT 1 FROM statement_import_rows WHERE fingerprint = ?);
+
+automationCategoryIdentity:
+SELECT sync_id FROM categories WHERE id = ? AND deleted_at_epoch IS NULL;

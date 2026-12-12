@@ -16,9 +16,10 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 
-internal fun desktopSyncPlatform(store: FinanceStore, window: Window) = SyncPlatform(
+internal fun desktopSyncPlatform(store: FinanceStore, window: Window, incoming: kotlinx.coroutines.flow.Flow<String>) = SyncPlatform(
     DesktopSyncSecrets(Path.of(store.path.parent.toString()).resolve("sync")),
     JvmSyncCrypto,
+    incomingPairing = incoming,
     http = { HttpClient(CIO) {
         followRedirects = false
         install(HttpTimeout) { requestTimeoutMillis = 20_000 }
@@ -33,7 +34,7 @@ internal fun desktopSyncPlatform(store: FinanceStore, window: Window) = SyncPlat
     },
 )
 
-private class DesktopSyncSecrets(private val directory: Path) : SyncSecretStorage {
+internal class DesktopSyncSecrets(private val directory: Path) : SyncSecretStorage {
     private val keyFile = directory.resolve("key")
     private val config = directory.resolve("credentials")
 

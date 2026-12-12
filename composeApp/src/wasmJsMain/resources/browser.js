@@ -31,7 +31,7 @@
                 ready();
                 // The browser releases this lock when the tab closes.
                 await new Promise(() => {});
-            }).catch((error) => failed(error.message));
+            }).catch((error) => failed(error?.message || "Could not open the local database."));
         },
         load: () => localStorage.getItem(databaseKey),
         save: (value) => localStorage.setItem(databaseKey, value),

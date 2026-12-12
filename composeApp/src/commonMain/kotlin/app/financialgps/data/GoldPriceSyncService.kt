@@ -33,7 +33,7 @@ internal const val GOLD_MANUAL_INTERVAL = 60_000L
 internal fun goldRefreshDue(now: Long, last: Long?, interval: Long): Boolean =
     last == null || (now >= last && now - last >= interval)
 
-internal enum class GoldRefreshResult { UPDATED, FROM_HISTORY, TRY_AGAIN_SOON, UNAVAILABLE, SKIPPED }
+internal enum class GoldRefreshResult { UPDATED, FROM_HISTORY, FROM_CACHE, TRY_AGAIN_SOON, UNAVAILABLE, SKIPPED }
 
 internal class GoldPriceSyncService(
     private val store: FinanceStore,
@@ -75,23 +75,34 @@ internal class GoldPriceSyncService(
             Reservation.Skipped -> return GoldRefreshResult.SKIPPED
         }
         if (!store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS)) return GoldRefreshResult.SKIPPED
-        return try {
-            val url = "$endpoint/api/prices/${source.key}"
-            val payload = download(url)
-            val latest = parse(payload, source, clock.now())
-            // Keep automatic sync to one request. Manual refresh can check the same provider's history.
-            val quote = latest ?: if (manual) {
-                parse(download("$url/history?length=50&material=gold"), source, clock.now(), historical = true)
-            } else null
-            if (quote == null) return GoldRefreshResult.UNAVAILABLE
-            withContext(storageDispatcher) { store.assetRepository.cachePrices(quote, endpoint, manual) }
-            if (latest == null) GoldRefreshResult.FROM_HISTORY else GoldRefreshResult.UPDATED
+        val url = "$endpoint/api/prices/${source.key}"
+        val latest = fetchQuote(url, source)
+        // Keep automatic sync to one request. Manual refresh can check the same provider's history.
+        val quote = latest ?: if (manual) fetchQuote("$url/history?length=50&material=gold", source, historical = true)
+            else null
+        return withContext(storageDispatcher) {
+            val current = store.read { readGoldPrices()[source] }
+            if (quote == null || current?.date?.let { it > quote.date } == true) {
+                if (current != null) GoldRefreshResult.FROM_CACHE else GoldRefreshResult.UNAVAILABLE
+            } else try {
+                store.assetRepository.cachePrices(quote, endpoint, manual)
+                if (latest == null) GoldRefreshResult.FROM_HISTORY else GoldRefreshResult.UPDATED
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (current != null) GoldRefreshResult.FROM_CACHE else GoldRefreshResult.UNAVAILABLE
+            }
+        }
+    }
+
+    private suspend fun fetchQuote(url: String, source: GoldSource, historical: Boolean = false): GoldPrice? =
+        try {
+            parse(download(url), source, clock.now(), historical)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            GoldRefreshResult.UNAVAILABLE
+            null
         }
-    }
 
     private sealed interface Reservation {
         data class Ready(val endpoint: String, val lastAutomatic: Long?) : Reservation

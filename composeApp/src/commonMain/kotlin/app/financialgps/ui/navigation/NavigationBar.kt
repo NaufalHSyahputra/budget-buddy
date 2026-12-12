@@ -3,6 +3,10 @@ package app.financialgps.ui.navigation
 import app.financialgps.ui.components.SingleLineText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +49,12 @@ internal enum class MainTab(val label: String, val icon: DrawableResource) {
 
 internal val compactNavigationSlots = listOf(MainTab.HOME, MainTab.TRANSACTIONS, null, MainTab.REPORTS, MainTab.MORE)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun NavigationBar(selected: MainTab, onTab: (MainTab) -> Unit, onAdd: () -> Unit, enabled: Boolean) {
+internal fun NavigationBar(
+    selected: MainTab, onTab: (MainTab) -> Unit, onAdd: () -> Unit, enabled: Boolean, onVoice: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
     val colors = LocalAppColors.current
     Column(Modifier.fillMaxWidth().background(colors.surfaceContainer.copy(alpha = if (colors.isDark) 0.88f else 0.85f))) {
         HorizontalDivider(color = colors.outline)
@@ -59,8 +67,13 @@ internal fun NavigationBar(selected: MainTab, onTab: (MainTab) -> Unit, onAdd: (
                 else {
                     Box(Modifier.width(60.dp), contentAlignment = Alignment.Center) {
                         Surface(
-                            onClick = onAdd, enabled = enabled,
-                            modifier = Modifier.offset(y = (-8).dp).size(48.dp),
+                            modifier = Modifier.offset(y = (-8).dp).size(48.dp).combinedClickable(
+                                enabled = enabled, role = androidx.compose.ui.semantics.Role.Button,
+                                onClick = onAdd, onLongClickLabel = "Voice entry", onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onVoice()
+                                },
+                            ),
                             shape = AppShapes.pill, color = colors.primary,
                             border = BorderStroke(2.dp, colors.surface),
                             shadowElevation = 3.dp,

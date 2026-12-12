@@ -157,7 +157,7 @@ class AssetStoreTest {
             assertEquals(GoldRefreshResult.SKIPPED, sync.refresh(GoldSource.PEGADAIAN, manual = false))
             clock.at += 1.hours
             online = false
-            assertEquals(GoldRefreshResult.UNAVAILABLE, sync.refresh(GoldSource.PEGADAIAN, manual = false))
+            assertEquals(GoldRefreshResult.FROM_CACHE, sync.refresh(GoldSource.PEGADAIAN, manual = false))
             assertEquals(2, requests)
             assertEquals(GoldRefreshResult.TRY_AGAIN_SOON, sync.refresh(GoldSource.PEGADAIAN, manual = false))
             assertEquals(8_400_000L, net(store))
@@ -184,7 +184,7 @@ class AssetStoreTest {
             requests.add(url.substringAfter("/api/prices/"))
             when {
                 "/history?" in url -> series
-                liveError -> """{"success":false,"error":"Provider unavailable"}"""
+                liveError -> error("Latest endpoint unavailable")
                 else -> """{"success":true,"data":[{"source":"pluang","weight":1,"weightUnit":"gram","sellPrice":2400000,"buybackPrice":2300000,"recordedDate":"2026-12-06"}]}"""
             }
         }
@@ -205,7 +205,7 @@ class AssetStoreTest {
             assertEquals(3, requests.size)
             clock.at += 1.hours
             liveError = true
-            assertEquals(GoldRefreshResult.FROM_HISTORY, sync.refresh(GoldSource.PLUANG))
+            assertEquals(GoldRefreshResult.FROM_CACHE, sync.refresh(GoldSource.PLUANG))
             val cached = store.snapshot().assetBook.quotes.getValue(GoldSource.PLUANG)
             assertEquals(2_300_000L, cached.buyback)
             assertEquals(LocalDate(2026, 12, 6), cached.date)
