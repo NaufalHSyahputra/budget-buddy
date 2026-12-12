@@ -1,23 +1,25 @@
-# Feature Spec (v2.0.0): Local AI Tool-Calling Engine (On-Device SLM)
+# Local AI Tool-Calling Engine (On-Device SLM)
 
-**Module:** `LocalSlmEngine` (`expect`/`actual`), `TransactionToolRegistry` & Model Manager  
-**Target Release:** v2.0.0  
-**Depends On:** v1.5.0 (Feature Flags, Savings Pockets & Time Deposits), v1.6.0 (Recurring Transactions), v1.7.3 (Consolidated `wallets`, `is_archived`, `account_number`), v1.8.0 (Soft-Delete Tombstones `deleted_at_epoch`), v1.8.1 (Smart Transaction Rules Engine)  
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain` graceful no-op fallback)  
-**Architecture:** Quantized 4-Bit SLM (`1.5B–1.7B Q4_K_M`) + Grammar-Constrained Decoding (`GBNF` / JSON Schema)
+[Docs index](../../INDEX.md) · [Automation v2.0.0](automation_v2_0_master_index_architecture_overview.md)
+
+- **Module:** `LocalSlmEngine` (shared interface), `AutomationToolCatalog` & Model Manager
+- **Target Release:** v2.0.0
+- **Depends On:** v1.5.0 (Feature Flags, Savings Pockets & Time Deposits), v1.6.0 (Recurring Transactions), v1.7.3 (Consolidated `wallets`, `is_archived`, `account_number`), v1.8.0 (Soft-Delete Tombstones `deleted_at_epoch`), v1.8.1 (Smart Transaction Rules Engine)
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` graceful no-op fallback)
+- **Architecture:** Quantized 4-Bit SLM (`1.5B–1.7B Q4_K_M`) + Grammar-Constrained Decoding (`GBNF` / JSON Schema)
 
 ---
 
 ## 1. Overview & Model Selection
 
-When raw Indonesian banking notifications, v1.7.3 OCR receipt text, or voice transcripts cannot be resolved deterministically by **Tier 1** (v1.8.1 Smart Transaction Rules + merchant memory + `AccountNumberNormalizer` + math pair & v1.6.0 recurring matching), **BudgetBuddy v2.0.0** invokes an optional, 100% offline **Tool-Calling Small Language Model (SLM)** on **Android** and **Desktop**.
+When raw Indonesian banking notifications, v1.7.3 OCR receipt text, or voice transcripts cannot be resolved deterministically by **Tier 1** (v1.8.1 Smart Transaction Rules + merchant memory + `AccountNumberNormalizer` + transfer pairing and v1.6.0 recurring matching), **BudgetBuddy v2.0.0** invokes an optional, 100% offline **Tool-Calling Small Language Model (SLM)** on **Android** and **Desktop**.
 
 Rather than outputting free-form text, the SLM acts as a deterministic **tool orchestrator**—querying recent SQLite transactions, staging drafts, and v1.6.0 recurring schedules first to prevent duplicates, then calling a typed draft-creation tool constrained by dynamic active-wallet, category, and `Savings Pocket` enums (while strictly excluding archived/deleted wallets and `Time Deposits` from spendable wallet choices).
 
-### 1.1 Target Quantized Models (`Q4_K_M`)
-* **Primary Recommended Model:** **Qwen 2.5 (1.5B Instruct)** or **Qwen 3 (1.7B)** (`~1.0–1.1 GB` GGUF `Q4_K_M`) — best-in-class comprehension of Indonesian banking abbreviations (`TRF`, `BI-FAST`, `QRIS`, `Top Up VA`, `Pelunasan`, `Kasbon`, `Nabung`, `Dana Darurat`) and native tool-calling support.
-* **Secondary Alternative:** **Hammer 2.1 (1.5B)** or **Llama 3.2 (1B / 3B)** via `llama.cpp` (Android JNI with Vulkan/CPU + Desktop `jvmMain` JNI with Vulkan/Metal/CPU).
-* **Web (`wasmJsMain` / `jsMain`):** Implements `NoOpLocalSlmEngine` (`isSupported = false`), automatically routing uncategorized text through Tier 1 rules into the Staging Inbox without blocking Web builds.
+### 1.1 Supported model
+
+* Android and Desktop ship support for the downloadable Qwen 2.5 1.5B Instruct `Q4_K_M` pack (about 1.1 GB). Model downloads are optional and verified before installation. [Pack manifest](../../../composeApp/src/syncJvmMain/kotlin/app/financialgps/automation/NativeModels.kt)
+* **Web (`wasmJsMain`):** Implements `NoOpLocalSlmEngine` (`isSupported = false`), automatically routing uncategorized text through Tier 1 rules into the Staging Inbox without blocking Web builds.
 
 ---
 
@@ -29,7 +31,7 @@ To eliminate hallucinated wallet/category/pocket IDs and keep prompt prefill lat
    * Queries `wallets WHERE is_archived = 0 AND deleted_at_epoch IS NULL` and injects only active **spendable/credit `Wallets`** (`Cash`, `Bank`, `E-Wallet`, `Credit Card`, `PayLater`) into `<ACTIVE_WALLET_IDS>`, accompanied by compact prompt hints (`id | name | type | last4_digits_if_present`, e.g., `w_bca | BCA Main | BANK | ••••7890`) so masked account numbers on bank receipts match accurately.
    * **Archived Wallets & Locked `Time Deposits` (`FeatureFlag.INVESTMENTS`) are strictly excluded** from wallet enums so the SLM never proposes spending from an archived account or fixed-term deposit.
    * Injects visible `category_id` + `category_name` pairs (`deleted_at_epoch IS NULL`) into `<EXPENSE_CATEGORY_IDS>` / `<INCOME_CATEGORY_IDS>`.
-   * When `FeatureFlag.SAVINGS == true`, injects active `savings_pocket_id` + `savings_pocket_name` pairs (`deleted_at_epoch IS NULL`, e.g., `"Dana Darurat"`, `"bluSaving"`, `"Liburan"`) into `<ACTIVE_SAVINGS_POCKET_IDS>` and enables Tool 5 (`create_savings_topup_draft`).
+   * When active savings pockets exist, injects `savings_pocket_id` + `savings_pocket_name` pairs (`deleted_at_epoch IS NULL`, e.g., `"Dana Darurat"`, `"bluSaving"`, `"Liburan"`) into `<ACTIVE_SAVINGS_POCKET_IDS>` and enables Tool 5 (`create_savings_topup_draft`).
    * Total system prompt stays compact (`< 450 tokens`).
 2. **Grammar-Constrained Decoding (`GBNF`):** Restricts token sampling so the model can **only** emit valid JSON conforming to the registered tool schemas.
 
@@ -38,6 +40,7 @@ To eliminate hallucinated wallet/category/pocket IDs and keep prompt prefill lat
 ## 3. The 6 Registered Automation Tools
 
 ### Tool 1: `query_recent_candidates`
+
 Called first by the SLM to check whether a matching transaction already exists in `transactions`, `staging_transactions`, or v1.6.0 `recurring_transactions` (`deleted_at_epoch IS NULL`) within a short time window (catching cross-channel duplicates such as an e-commerce receipt + bank VA alert, two-sided transfer alerts, or already-recorded recurring bills).
 ```json
 {
@@ -56,6 +59,7 @@ Called first by the SLM to check whether a matching transaction already exists i
 ```
 
 ### Tool 2: `create_transfer_draft`
+
 Called when `query_recent_candidates` finds an opposite-direction wallet movement or when the text explicitly describes an inter-wallet transfer / e-wallet top-up.
 ```json
 {
@@ -76,6 +80,7 @@ Called when `query_recent_candidates` finds an opposite-direction wallet movemen
 ```
 
 ### Tool 3: `create_expense_draft`
+
 Called for QRIS payments, debit/credit/PayLater purchases, bills, or e-commerce checkouts.
 ```json
 {
@@ -97,6 +102,7 @@ Called for QRIS payments, debit/credit/PayLater purchases, bills, or e-commerce 
 ```
 
 ### Tool 4: `create_debt_draft`
+
 Called when text indicates lending money to or borrowing money from an individual (`"pinjam"`, `"talangin"`, `"kasbon"`, `"bayar hutang"`).
 ```json
 {
@@ -116,7 +122,8 @@ Called when text indicates lending money to or borrowing money from an individua
 }
 ```
 
-### Tool 5: `create_savings_topup_draft` *(Registered when `FeatureFlag.SAVINGS == true` and `>= 1` active Savings Pocket exists)*
+### Tool 5: `create_savings_topup_draft` *(Requires an active savings pocket)*
+
 Called when text indicates allocating funds from a liquid wallet into a v1.5.0 **Savings Pocket** (`"nabung"`, `"isi dana darurat"`, `"transfer ke kantong"`, `"bluSaving"`).
 ```json
 {
@@ -136,6 +143,7 @@ Called when text indicates allocating funds from a liquid wallet into a v1.5.0 *
 ```
 
 ### Tool 6: `ignore_notification`
+
 Mandatory escape hatch so the SLM rejects bank promos, cashback ads, OTP codes, balance inquiries, and confirmed duplicate recurring transactions without fabricating entries.
 ```json
 {

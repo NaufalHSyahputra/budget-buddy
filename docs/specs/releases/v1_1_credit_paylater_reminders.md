@@ -1,9 +1,11 @@
-# Feature Specification: Credit & PayLater Expansion + Bill Reminders (v1.1)
+# Credit & PayLater Expansion + Bill Reminders (v1.1)
 
-**Module:** Wallets & Accounts, Home Dashboard & Notifications  
-**Version:** 1.1  
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`)  
-**Architecture:** Local-First SQLite + Cross-Platform Notification & In-App Alert Engine (`expect`/`actual`)
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
+
+- **Module:** Wallets & Accounts, Home Dashboard & Notifications
+- **Version:** 1.1
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`)
+- **Architecture:** Local-First SQLite + Cross-Platform Notification & In-App Alert Engine (`expect`/`actual`)
 
 ---
 
@@ -18,10 +20,12 @@ This feature expands the existing `Credit Card` account group into **Credit & Pa
 ## 2. Database Schema & Backward Compatibility
 
 ### 2.1 Account Group Enum Compatibility
+
 * Preserves the underlying SQLite string value `'CREDIT_CARD'` in `accounts.account_group` for 100% backward compatibility with v1 databases and `.db` backups.
 * Maps `'CREDIT_CARD'` across all UI surfaces to the display label **`Credit & PayLater`**.
 
 ### 2.2 `accounts` Table Extensions
+
 * `reminder_enabled` (`INTEGER NOT NULL DEFAULT 1`): Enables or disables due-date alerts for this `Credit & PayLater` account.
 * `reminder_days_before` (`INTEGER NOT NULL DEFAULT 3`): Primary lead-time trigger in days before `due_day` (supported options: `1`, `3`, `5`, `7` days).
 
@@ -30,11 +34,13 @@ This feature expands the existing `Credit Card` account group into **Credit & Pa
 ## 3. Due Date Calculation & Notification Rules
 
 ### 3.1 Safe Next Upcoming Due Date Calculation (Short-Month Clamping)
+
 For an account with `account_group = 'CREDIT_CARD'` and `due_day` ($1\text{–}31$):
 1. Clamp `due_day` safely to the target calendar month's actual length (`min(due_day, yearMonth.lengthOfMonth())`) so `due_day = 31` never throws an exception in February (`28`/`29`) or 30-day months.
 2. If the candidate due date is in the past relative to `today`, advance to the clamped `due_day` of the following calendar month.
 
 ### 3.2 Trigger Conditions & Already-Paid Cycle Guard
+
 Notifications/alerts are triggered **only** when all conditions are met:
 1. `account.account_group == 'CREDIT_CARD'`
 2. `account.reminder_enabled == true`
@@ -67,6 +73,7 @@ Notifications/alerts are triggered **only** when all conditions are met:
 ## 5. UI & UX Specifications
 
 ### 5.1 Wallets & Accounts List & Form
+
 * **Account Group Selector (`New / Edit Wallet`):** Displays **`Credit & PayLater`** as the 5th group pill.
 * **Credit & PayLater Settings Card:**
   * `Credit Limit` (IDR)
@@ -75,5 +82,6 @@ Notifications/alerts are triggered **only** when all conditions are met:
   * **`Due Date Reminder`** toggle switch (default ON) + lead-time selector chips (`1d`, `3d`, `5d`, `7d` before due date).
 
 ### 5.2 Home Dashboard Alert Banner & Wallet Detail
+
 * **Home Dashboard Alert Banner:** Displays an amber alert card (`warningContainer`) across Android, Desktop, and Web whenever any `Credit & PayLater` account has unpaid debt (`balance < 0`) due within `7 days`, showing account name, due countdown (`"Due in 3 days"`), unpaid amount, and a 1-tap **`Pay`** button.
 * **Wallet Detail Screen:** Displays credit limit utilization bar ($\frac{|\text{balance}|}{\text{credit\_limit}}$), billing/due day summary, active reminder status badge, and primary **`Pay Bill`** CTA.

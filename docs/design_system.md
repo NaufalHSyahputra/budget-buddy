@@ -3,17 +3,21 @@ name: "BudgetBuddy — Warm Catppuccin Pastel & Tactile Delight"
 description: "Expressive, warm Catppuccin-inspired personal finance design system (Light Latte & Dark Mocha) with 5 user-selectable pastel accent themes, tactile colored wallet cards, reactive mascot delight, and tabular IDR typography."
 ---
 
+# BudgetBuddy design system
+
+[Docs index](INDEX.md) · [Compose theme](../composeApp/src/commonMain/kotlin/app/financialgps/ui/theme/BudgetBuddyTheme.kt)
+
 ## Overview
 
-**BudgetBuddy** is a local-first, privacy-focused personal finance app tailored for Indonesian daily spending, multi-wallet ecosystems, and payday-anchored budgeting. Building on the warm neutrality of **Catppuccin Latte (Light)** and **Catppuccin Mocha (Dark)**, the design system pairs a cozy warm cream canvas (`#FAF8F6` in Light; `#11111B` in Dark) with user-selectable **Pastel Accent Themes**, tactile colored wallet cards, pastel category icon bubbles, and gentle micro-delights (rolling counters, celebratory confetti, and reactive mascot expressions). Every monetary figure uses tabular lining numerals (`tabular-nums`) for effortless vertical scanning of whole Indonesian Rupiah (`Rp`) amounts.
+**BudgetBuddy** is a local-first, privacy-focused personal finance app tailored for Indonesian daily spending, multi-wallet ecosystems, and payday-anchored budgeting. Building on the warm neutrality of **Catppuccin Latte (Light)** and **Catppuccin Mocha (Dark)**, the design system pairs a cozy warm cream canvas (`#FAF8F6` in Light; `#11111B` in Dark) with user-selectable **Pastel Accent Themes**, tactile colored wallet cards, pastel category icon bubbles, and gentle micro-delights (rolling counters, celebratory confetti, and reactive mascot expressions). Use tabular numerals for whole-rupiah amounts, formatted as `Rp 14.850.000`.
 
 - **Brand Personality:** Warm, encouraging, playful yet trustworthy—never clinical or sterile.
 - **Target Audience:** Indonesian mobile-first users (men and women alike) managing cash, digital bank pockets (Blu, Jago, SeaBank), e-wallets (GoPay, OVO, DANA, ShopeePay), PayLater, savings, and gold offline.
-- **Design Style:** Ivy Wallet / Cashew-inspired tactile pastel cards (`18px`–`24px` radius), warm tinted surfaces, high-contrast auto-paired card typography, generous touch targets (minimum `44px × 44px`), and subtle glassmorphism on the 5-slot bottom navigation bar.
+- **Design Style:** Ivy Wallet / Cashew-inspired tactile pastel cards (`18.dp`–`24.dp` radius), warm tinted surfaces, high-contrast auto-paired card typography, generous touch targets (minimum `44.dp × 44.dp`), and subtle glassmorphism on the 5-slot bottom navigation bar.
 
 ## Colors & Multi-Accent Theme System
 
-To prevent the interface from feeling monochromatic or sterile, BudgetBuddy supports **Theme Mode** (`System`, `Light`, `Dark`) combined with **5 Curated Catppuccin Pastel Accent Themes** configurable in `Settings -> Appearance`.
+To prevent the interface from feeling monochromatic or sterile, BudgetBuddy supports **Theme Mode** (`System`, `Light`, `Dark`) combined with **5 Curated Catppuccin Pastel Accent Themes** configurable under **Appearance & Theme** in More or Settings.
 
 ### 1. Base Surfaces & Semantic Tokens (Light vs. Dark)
 
@@ -171,122 +175,130 @@ accent_themes:
 
 ### 3. Tactile Wallet Cards & Pastel Category Bubbles
 
-- **Tactile Wallet Cards:** Wallets render as mini physical cards (`156dp × 96dp` on mobile strips) with curated Catppuccin gradient fills (`Blu Tosca`, `BCA Sapphire`, `Jago Amber/Mauve`, `GoPay Mint`, `Cash Warm Sand`, `ShopeePay Coral`, `OVO Plum`) and automatic luminance-checked text contrast (`#1E1E2E` on bright pastels; `#FFFFFF` on rich tones). Light stops are lifted toward white where needed so a single ink color stays readable across both stops and the two circle overlays.
-- **Category Pastel Bubbles:** Every category uses a soft rounded squircle (`40dp × 40dp`, `12dp` radius) filled with `16%` alpha in Light and `22%` in Dark of its Catppuccin pastel color (`Pink`, `Peach`, `Yellow`, `Green`, `Teal`, `Sapphire`, `Mauve`, `Flamingo`) paired with a crisp `100%` tinted Phosphor icon so transaction lists look vibrant and scannable.
+- **Tactile Wallet Cards:** Wallets render as mini physical cards (`156.dp × 96.dp` on compact wallet strips) with curated Catppuccin gradient fills (`Blu Tosca`, `BCA Sapphire`, `Jago Amber/Mauve`, `GoPay Mint`, `Cash Warm Sand`, `ShopeePay Coral`, `OVO Plum`) and automatic luminance-checked text contrast (`#1E1E2E` on bright pastels; `#FFFFFF` on rich tones). Light stops are lifted toward white where needed so a single ink color stays readable across both stops and the two circle overlays.
+- **Category Pastel Bubbles:** Every category uses a soft rounded squircle (`40.dp × 40.dp`, `12.dp` radius) filled with `16%` alpha in Light and `22%` in Dark of its Catppuccin pastel color (`Pink`, `Peach`, `Yellow`, `Green`, `Teal`, `Sapphire`, `Mauve`, `Flamingo`) paired with a crisp `100%` tinted Phosphor icon so transaction lists look vibrant and scannable.
 
 ## Typography
 
-**Plus Jakarta Sans** drives headings, hero balance figures, and card titles with friendly geometric curves, while **Inter** handles dense transaction rows, dates, and form controls with crisp legibility. **Source Code Pro** is reserved for optional monospace identifiers. All Rupiah (`Rp`) amounts, percentages, and dates apply `font-variant-numeric: tabular-nums` (`tabular-nums`) so digits align cleanly in vertical lists.
+**Plus Jakarta Sans** drives headings, hero balance figures, and card titles with friendly geometric curves, while **Inter** handles dense transaction rows, dates, and form controls with crisp legibility. **Source Code Pro** is reserved for optional monospace identifiers. Use `TextStyle.tabularNumerals()` (`fontFeatureSettings = "tnum"`) for rupiah amounts, percentages, and dates that need aligned digits.
 
-Icons: Phosphor Icons (`ph-*`)
+Use the bundled Phosphor icons (`ph-*`). The typography reference below uses Compose `sp`.
 
 ```yaml
 typography:
   display-lg:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: 36px
+    fontSize: 36sp
     fontWeight: 700
-    lineHeight: 44px
-    letterSpacing: -0.5px
+    lineHeight: 44sp
+    letterSpacing: -0.5sp
   display-lg-mobile:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: 30px
+    fontSize: 30sp
     fontWeight: 700
-    lineHeight: 38px
-    letterSpacing: -0.5px
+    lineHeight: 38sp
+    letterSpacing: -0.5sp
   headline-lg:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: 24px
+    fontSize: 24sp
     fontWeight: 600
-    lineHeight: 32px
-    letterSpacing: -0.25px
+    lineHeight: 32sp
+    letterSpacing: -0.25sp
   headline-md:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: 20px
+    fontSize: 20sp
     fontWeight: 600
-    lineHeight: 28px
-    letterSpacing: -0.15px
+    lineHeight: 28sp
+    letterSpacing: -0.15sp
   title-md:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: 16px
+    fontSize: 16sp
     fontWeight: 600
-    lineHeight: 24px
-    letterSpacing: 0px
+    lineHeight: 24sp
+    letterSpacing: 0sp
   body-lg:
     fontFamily: "Inter"
-    fontSize: 15px
+    fontSize: 15sp
     fontWeight: 400
-    lineHeight: 22px
-    letterSpacing: 0px
+    lineHeight: 22sp
+    letterSpacing: 0sp
   body-md:
     fontFamily: "Inter"
-    fontSize: 14px
+    fontSize: 14sp
     fontWeight: 400
-    lineHeight: 20px
-    letterSpacing: 0px
+    lineHeight: 20sp
+    letterSpacing: 0sp
   body-sm:
     fontFamily: "Inter"
-    fontSize: 12px
+    fontSize: 12sp
     fontWeight: 400
-    lineHeight: 16px
-    letterSpacing: 0.1px
+    lineHeight: 16sp
+    letterSpacing: 0.1sp
   label-lg:
     fontFamily: "Inter"
-    fontSize: 14px
+    fontSize: 14sp
     fontWeight: 500
-    lineHeight: 20px
-    letterSpacing: 0px
+    lineHeight: 20sp
+    letterSpacing: 0sp
   label-md:
     fontFamily: "Inter"
-    fontSize: 12px
+    fontSize: 12sp
     fontWeight: 500
-    lineHeight: 16px
-    letterSpacing: 0.1px
+    lineHeight: 16sp
+    letterSpacing: 0.1sp
   label-sm:
     fontFamily: "Inter"
-    fontSize: 11px
+    fontSize: 11sp
     fontWeight: 500
-    lineHeight: 14px
-    letterSpacing: 0.2px
+    lineHeight: 14sp
+    letterSpacing: 0.2sp
   mono-sm:
     fontFamily: "Source Code Pro"
-    fontSize: 12px
+    fontSize: 12sp
     fontWeight: 500
-    lineHeight: 16px
-    letterSpacing: 0px
+    lineHeight: 16sp
+    letterSpacing: 0sp
 ```
 
 ## Layout & Spacing
 
-Designed primarily for a **360×800px – 390×844px** mobile-native viewport with a fluid single-column vertical flow (`16px` horizontal page margins, `14px`–`18px` vertical section gaps) and generous bottom padding (`96px`) to clear the floating glassmorphic 5-slot bottom navigation bar (`Home | Transaction | + | Reports | More`). On wider desktop/web viewports (`>= 840px`), the layout transitions to a persistent left `NavigationRail` and balanced multi-column Bento grid. A strict `4px` base unit governs all spacing tokens.
+Design compact screens around a 390 dp viewport and check overflow at 360 dp. The single-column layout uses 16 dp page margins and space below the content for the floating navigation bar (**Home**, **Transaction**, **+**, **Reports**, **More**). Use a 4 dp spacing base and 96 dp clearance where content scrolls beneath the bottom navigation.
+
+| Window size | Available width | Navigation |
+| --- | --- | --- |
+| Compact | Below 600 dp | Floating bottom navigation |
+| Medium | 600 dp to below 1024 dp | Navigation rail |
+| Expanded | 1024 dp and above | Left sidebar and multi-pane workspaces |
+
+[Window size resolution](../composeApp/src/commonMain/kotlin/app/financialgps/ui/navigation/AppWindowSizeClass.kt) · [Shared dimensions](../composeApp/src/commonMain/kotlin/app/financialgps/ui/theme/AppDimensions.kt)
 
 ```yaml
 spacing:
-  xs: 4px
-  sm: 8px
-  md: 12px
-  lg: 16px
-  xl: 20px
-  2xl: 24px
-  3xl: 32px
+  xs: 4dp
+  sm: 8dp
+  md: 12dp
+  lg: 16dp
+  xl: 20dp
+  2xl: 24dp
+  3xl: 32dp
 ```
 
-## Elevation & Depth
+## Elevation and borders
 
-Hierarchy is achieved through **warm tonal contrast** (`#FAF8F6` cream canvas vs `#FFFFFF` elevated cards in Light; `#11111B` vs `#1E1E2E` in Dark), soft accent-tinted hero washes, and subtle `1px` borders (`#E6E1DA` Light / `#313244` Dark). Interactive cards apply a gentle press scale (`0.98f`) and ultra-soft ambient shadow (`0 4px 14px rgba(56, 58, 78, 0.05)` in Light). The 5-slot bottom navigation bar uses **subtle glassmorphism** (`rgba(255, 255, 255, 0.88)` in Light; `rgba(30, 30, 46, 0.88)` in Dark) so scrolled ledger items softly diffuse beneath the tab bar.
+Hierarchy is achieved through **warm tonal contrast** (`#FAF8F6` cream canvas vs `#FFFFFF` elevated cards in Light; `#11111B` vs `#1E1E2E` in Dark), soft accent-tinted hero washes, and subtle `1.dp` borders (`#E6E1DA` Light / `#313244` Dark). Interactive cards apply a gentle press scale (`0.98f`) and ultra-soft ambient shadow (`0 4px 14px rgba(56, 58, 78, 0.05)` in Light). The 5-slot bottom navigation bar uses **subtle glassmorphism** (`rgba(255, 255, 255, 0.88)` in Light; `rgba(30, 30, 46, 0.88)` in Dark) so scrolled ledger items softly diffuse beneath the tab bar.
 
 ## Shapes
 
-Hero cards use a plush **24px** corner radius (`rounded-xl`), while standard widget cards use a friendly **18px** corner radius (`rounded-lg`). Inner nested elements step down to `14px` (`rounded-md`) or `12px` (`rounded`), while small status badges, mood tags, and progress bars use `8px` (`rounded-sm`) or pill (`rounded-full`) geometry.
+Use 24 dp for hero cards and 18 dp for standard widget cards. Use 12–14 dp for wide workspace cards and inset elements. Small status badges and progress bars use 8 dp or a pill shape.
 
 ```yaml
 rounded:
-  sm: 8px
-  DEFAULT: 12px
-  md: 14px
-  lg: 18px
-  xl: 24px
-  full: 9999px
+  sm: 8dp
+  DEFAULT: 12dp
+  md: 14dp
+  lg: 18dp
+  xl: 24dp
+  full: 9999dp
 ```
 
 ## Motion, Mascot & Micro-Delight
@@ -295,7 +307,7 @@ rounded:
 - **Reactive Mascot Companion:** The BudgetBuddy mascot appears in the corner of the Home Hero card and empty states, adapting its expression automatically (`Happy / Relaxed` when within daily Safe-to-Spend, `Careful / Saving Mode` when daily allowance is tight, and `Celebrating` on Income logged or Savings Goal reached).
 - **Celebratory Confetti:** Lightweight Compose `Canvas` pastel confetti bursts briefly (`1200ms`, zero external libraries) when logging `INCOME`, paying off a PayLater/Credit bill, or hitting `100%` on a Savings Goal.
 
-## Voice & Content Strategy
+## Voice and content
 
 - **Tone of Voice:** Warm, encouraging, human, and companion-like—never robotic or judgmental. Empty states use friendly Indonesian/English microcopy (e.g., *"No spending yet today—your wallet is taking a breather 🌿"*).
 - **Capitalisation:** Sentence case for descriptions, alerts, and empty states; Title Case for screen headers, navigation tabs, and primary actions.

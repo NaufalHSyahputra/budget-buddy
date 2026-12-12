@@ -1,10 +1,12 @@
-# Feature Specification: Modular Dashboard Widgets (v1.5.1)
+# Modular Dashboard Widgets (v1.5.1)
 
-**Module:** Home Dashboard Widget Architecture, Customization Sheet & Widget Specifications  
-**Version:** 1.5.1  
-**Depends On:** [v1.5.0 Modular Feature Flags](v1_5_0_modular_feature_flags.md), [v1.4.0 Reports & Analytics](v1_4_0_reports_analytics.md), [v1.5.0 Savings & Investments](v1_5_0_savings_investments.md)\
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*  
-**Architecture:** 100% Offline Local-First SQLite Reactive Queries (`commonMain`), Zero Cloud Telemetry  
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
+
+- **Module:** Home Dashboard Widget Architecture, Customization Sheet & Widget Specifications
+- **Version:** 1.5.1
+- **Depends On:** [v1.5.0 Modular Feature Flags](v1_5_0_modular_feature_flags.md), [v1.4.0 Reports & Analytics](v1_4_0_reports_analytics.md), [v1.5.0 Savings & Investments](v1_5_0_savings_investments.md)\
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline Local-First SQLite Reactive Queries (`commonMain`), Zero Cloud Telemetry
 
 ---
 
@@ -13,14 +15,15 @@
 The **v1.5.1 Home Dashboard** combines BudgetBuddy's core payday-cycle liquidity engine with **7 toggleable, modular widgets** adapted from Securo's actionable dashboard philosophy for Indonesian personal finance habits.
 
 ### Key Architectural Principles
+
 1. **Core Anchors vs. Modular Widgets:**
    - **Core Anchors (Always Active):** The **Hero Balance & Daily Safe-to-Spend** card, **Pinned Quick-Add Templates**, and **Recent Transactions** feed remain permanent anchors so every user retains instant visibility into daily spending limits and 1-tap logging.
    - **Modular Widgets (User-Configurable `ON`/`OFF`):** Seven focused widgets can be toggled on or off (and reordered) via a lightweight **`Customize Home`** bottom sheet without deleting any underlying SQLite data.
 2. **Elimination of Securo Redundancies:**
    - Securo widgets that duplicate existing BudgetBuddy screens or overwhelm `360.dp` mobile screens are intentionally omitted:
-     - *Month's Spending* $\rightarrow$ Already served by the Core **Daily Safe-to-Spend** card.
-     - *Period Transactions* $\rightarrow$ Already served by **Recent Transactions** on Home and the primary **`Transaction`** bottom-bar tab (v1.4.0).
-     - *Spending Breakdown*, *Month Result*, & *Balance Evolution* $\rightarrow$ Already served with richer payday-cycle analytics in the **`Reports`** tab (v1.4.0).
+     - *Month's Spending* → Already served by the Core **Daily Safe-to-Spend** card.
+     - *Period Transactions* → Already served by **Recent Transactions** on Home and the primary **`Transaction`** bottom-bar tab (v1.4.0).
+     - *Spending Breakdown*, *Month Result*, & *Balance Evolution* → Already served with richer payday-cycle analytics in the **`Reports`** tab (v1.4.0).
 3. **Smart Conditional Hiding (`Zero-Noise Rule`):**
    - Even when enabled, state-dependent widgets (**`Needs Category Review`**, **`Upcoming Bills & Maturities`**, **`Credit & PayLater`**, **`Borrow & Lend`**) collapse gracefully or hide automatically when their actionable item count is `0`, preventing empty placeholder cards from cluttering the dashboard.
 
@@ -29,6 +32,7 @@ The **v1.5.1 Home Dashboard** combines BudgetBuddy's core payday-cycle liquidity
 ## 2. Dashboard Architecture & Customization Controls
 
 ### 2.1 Home Screen Layout Hierarchy
+
 1. **Top App Bar:**
    - Left: Greeting + active payday cycle label (e.g., `"Cycle: 25 Nov – 24 Dec"`).
    - Right: **`Customize Home`** icon button (`ph-sliders-horizontal`, `44.dp × 44.dp` touch target) opening the Dashboard Widget Manager sheet.
@@ -116,6 +120,7 @@ enum class DashboardWidget(
 ## 3. Core Dashboard Anchors (Always Visible)
 
 ### 3.1 Hero Balance & Daily Safe-to-Spend Card *(Enhanced in v1.5.1)*
+
 - **Purpose:** Answers *"How much spendable cash do I have right now, and how much can I safely spend per day until payday?"*
 - **Metrics Displayed:**
   - **Spendable Wallet Balance:** Sum of active liquid `Wallets` (`Cash`, `Bank`, `E-Wallet`), formatted in `tabular-nums` (auto-scaling down for 15+ digit IDR numbers). Excludes `Savings` and `Investments` so protected funds are never accidentally spent.
@@ -125,10 +130,12 @@ enum class DashboardWidget(
 - **Tap Action:** Tapping the cycle strip navigates to **`Reports -> Overview`**.
 
 ### 3.2 Pinned Quick-Add Templates Strip *(v1.2)*
+
 - **Purpose:** 1-tap logging for frequent daily purchases (e.g., *Kopi*, *Makan Siang*, *GoRide/Grab*, *Parkir*).
 - **Visibility:** Automatically hidden if the user has not pinned any templates.
 
 ### 3.3 Recent Transactions Feed *(v1.0 – v1.3)*
+
 - **Purpose:** Displays the 5 most recent transactions with category icon badges, wallet chips, and `tabular-nums` IDR amounts.
 - **Footer Action:** `"See all transactions"` button navigating to the **`Transaction`** tab.
 
@@ -137,6 +144,7 @@ enum class DashboardWidget(
 ## 4. Detailed Specifications for the 7 Modular Widgets
 
 ### Widget 1: `My Wallets`
+
 - **Default State:** `ON` (Order `0`)
 - **Indonesian Market Fit:** Indonesians routinely split funds across multiple accounts (`Cash`, `BCA`, `Mandiri`, `Blu`, `Jago`, `GoPay`, `OVO`, `DANA`, `ShopeePay`).
 - **Card Layout (`18.dp` white card):**
@@ -147,6 +155,7 @@ enum class DashboardWidget(
 ---
 
 ### Widget 2: `Credit & PayLater` *(Adapted from Securo "Credit Cards")*
+
 - **Default State:** `ON` (Order `1`) — *Auto-hidden when no active `CREDIT_CARD` or `PAYLATER` accounts exist.*
 - **Indonesian Market Fit:** Directly addresses the **PayLater liquidity trap** (SPayLater, GoPayLater, Kredivo, Akulaku, Credit Cards), where users see a healthy bank balance but forget upcoming installment/statement deductions.
 - **Calculation:**
@@ -163,6 +172,7 @@ enum class DashboardWidget(
 ---
 
 ### Widget 3: `Upcoming Bills & Maturities` *(Adapted from Securo "Upcoming")*
+
 - **Default State:** `ON` (Order `2`) — *Auto-hidden when 0 items fall within the next 30 days.*
 - **Indonesian Market Fit:** Consolidates scattered monthly obligations (PayLater due dates, recurring bills/reminders, personal debt due dates, and **maturing Time Deposits** like Blu/Jago Deposito when `FeatureFlag.INVESTMENTS` is `true`) into one chronological list.
 - **Data Aggregation (Next 30 Days Window):**
@@ -176,6 +186,7 @@ enum class DashboardWidget(
 ---
 
 ### Widget 4: `Savings Goals` *(Adapted from Securo "Goals Progress")*
+
 - **Default State:** `ON` (Order `3`) — *Auto-hidden if user has `0` active `Savings Pockets`.*
 - **Indonesian Market Fit:** Keeps medium- and long-term savings targets (*Dana Darurat*, *bluSaving*, *Kantong Nabung Jago*, *Liburan*, *Qurban/Lebaran*) visible and motivating right on the home screen.
 - **Data Source:** Active `SAVINGS_POCKET` rows from `savings_investment_accounts` (v1.5.0). Prioritizes pockets with a defined `target_idr` sorted by highest completion percentage, followed by open-ended pockets.
@@ -189,6 +200,7 @@ enum class DashboardWidget(
 ---
 
 ### Widget 5: `Needs Category Review` *(Adapted from Securo "Uncategorized")*
+
 - **Default State:** `ON` (Order `4`) — *Strictly auto-hidden when uncategorized / `Others` transaction count is `0`.*
 - **Indonesian Market Fit:** Transactions logged rapidly during busy commutes, QRIS payments, or via Android Share Sheet receipt OCR (v1.2) often land in `Others` / `Uncategorized`. Reviewing them keeps `Reports` accurate.
 - **Query Criteria:** Unreviewed expense and income transactions in the current payday cycle assigned to Others, Uncategorized, or a missing category. The app recognizes fallback categories by name because existing SQLite backups use numeric IDs. Keeping a fallback category after review is recorded in `reviewed_transactions`.
@@ -202,6 +214,7 @@ enum class DashboardWidget(
 ---
 
 ### Widget 6: `Category Budgets` *(Adapted from Securo "Spending by Category")*
+
 - **Default State:** `OFF` (Order `5` — Opt-in via `Customize Home`)
 - **Indonesian Market Fit:** Ideal for users who set strict monthly caps on high-leakage daily categories (*Food & Drinks*, *Transport*, *Shopping*, *Entertainment*).
 - **Data Source:** Active Monthly and Payday category budgets use the spending and effective limit for their configured cycle, including rollover.
@@ -215,6 +228,7 @@ enum class DashboardWidget(
 ---
 
 ### Widget 7: `Borrow & Lend` *(Adapted from Securo "Flagged Transactions")*
+
 - **Default State:** `OFF` (Order `6` — Opt-in via `Customize Home`, auto-hidden when both receivables and payables equal `Rp 0`)
 - **Indonesian Market Fit:** Tracks informal split-bills (*talangin makan/nongkrong*) and personal loans with friends or family without polluting expense reports.
 - **Data Source:** Active unpaid balances from `debt_records` (`LEND` = `Owed to You`, `BORROW` = `You Owe`).

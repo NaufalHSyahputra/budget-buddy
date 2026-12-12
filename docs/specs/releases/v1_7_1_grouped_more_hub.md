@@ -1,14 +1,12 @@
-# Feature Specification: Grouped `More` Hub, Unified `Wallets` (with Credit & PayLater), & Unified Settings Sub-Screens (v1.7.1)
+# Grouped `More` Hub, Unified `Wallets` (with Credit & PayLater), & Unified Settings Sub-Screens (v1.7.1)
 
-**Module:** Grouped `More` Navigation Hub (`Compact` `< 600.dp`), Consolidated `Wallets` Screen (`Cash & Accounts` + `Credit & PayLater`), & Unified Settings Sub-Screens (`Compact`, `Medium`, & `Expanded`)
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
 
-**Version:** `1.7.1`
-
-**Depends On:** [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [v1.6.0 Recurring Transactions](v1_6_0_recurring_transactions.md), [design system](../../design_system.md)
-
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
-
-**Architecture:** 100% Offline-First Local SQLite (`commonMain`), Adaptive Compose Multiplatform (`Compact` `< 600.dp` vs. `Medium`/`Expanded` `>= 600.dp`)
+- **Module:** Grouped `More` Navigation Hub (`Compact` `< 600.dp`), Consolidated `Wallets` Screen (`Cash & Accounts` + `Credit & PayLater`), & Unified Settings Sub-Screens (`Compact`, `Medium`, & `Expanded`)
+- **Version:** `1.7.1`
+- **Depends On:** [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [v1.6.0 Recurring Transactions](v1_6_0_recurring_transactions.md), [design system](../../design_system.md)
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline-First Local SQLite (`commonMain`), Adaptive Compose Multiplatform (`Compact` `< 600.dp` vs. `Medium`/`Expanded` `>= 600.dp`)
 
 ---
 
@@ -17,6 +15,7 @@
 In `v1.7.0`, `MoreScreen` renders ~24 stacked inline rows and controls across 7 sections (9 feature navigation items plus 15+ inline settings toggles, theme segmented buttons, 5 accent color swatches + wallet preview, cycle controls, reminder switches, and backup actions). Additionally, having separate `Wallets` and `Credit & PayLater` top-level entries creates redundant navigation because users conceptually treat credit cards and PayLater facilities as payment accounts alongside banks and e-wallets.
 
 ### Goals for `v1.7.1`
+
 1. **Compress `MoreScreen` into 4 Scannable Groups:** Fit comfortably within ~1.2–1.5 mobile screen heights while preserving **100% of existing features, toggles, pickers, and backup/export actions**.
 2. **Consolidate `Credit & PayLater` into `Wallets`:** Remove the redundant `Credit & PayLater` entry from `MoreScreen` and manage credit/PayLater accounts directly inside `WalletsScreen` under a dedicated `Credit & PayLater` section.
 3. **Surface Live Dynamic Status Summaries:** Display real-time trailing state summaries directly on the `More` hub (e.g., `"28th · Exact Date"`, `"System · Warm Peach"`, `"Daily 20:30"`) so users do not have to open sub-screens just to verify current settings.
@@ -38,6 +37,7 @@ Synchronize the version string and build numbers across every module and manifes
 Replace the long single-column inline list on `MoreScreen` with **4 clearly grouped sections**:
 
 ### Group 1: `Finance & Plans`
+
 * **2×2 Quick-Access Grid** (2 equal-width cards per row, `10.dp` horizontal & vertical gap, `14.dp` corner radius, `1.dp` hairline `outlineVariant` border, `PastelIconBubble`, title, and live count badge):
   1. **`Wallets`** — live total active accounts count badge (combining Cash/Bank/E-Wallet + Credit & PayLater accounts).
   2. **`Budgets`** — live active cycle budgets count badge (e.g., `0`).
@@ -47,12 +47,14 @@ Replace the long single-column inline list on `MoreScreen` with **4 clearly grou
   1. **`Borrow & Lend`** — trailing badge `"<N> open"` + chevron `>`. *(Dedicated exclusively to peer-to-peer personal money lent/borrowed; institutional Credit & PayLater facilities now live inside `Wallets`.)*
 
 ### Group 2: `Automation & Master Data`
+
 Single grouped card containing 3 navigation rows (`1.dp` hairline dividers):
 1. **`Categories`** — trailing total categories count badge (e.g., `13`) + chevron `>`.
 2. **`Pinned Templates`** — trailing count badge (e.g., `0`) + chevron `>`.
 3. **`Auto-Categorize Rules`** — trailing active rules count badge (displayed when `> 0`) + chevron `>`.
 
 ### Group 3: `Preferences & System` (4 Navigation Entry Rows)
+
 Replace all 15+ inline settings controls on `MoreScreen` with **4 grouped navigation rows**, each showing a live trailing status summary and navigating to its dedicated sub-screen:
 
 | Row Title | Trailing Live Summary Format | Destination Route & Included Controls |
@@ -63,6 +65,7 @@ Replace all 15+ inline settings controls on `MoreScreen` with **4 grouped naviga
 | **`Backup & Data`** | `"SQLite & CSV"` | **`BackupAndDataSettingsScreen`**:<br>• `Back up data (.db)`<br>• `Restore from backup`<br>• `Export Transactions (CSV)`<br>• Destructive `Reset All Data` (with confirmation dialog). |
 
 ### Group 4: `About`
+
 Keep the compact bottom card featuring the BudgetBuddy mascot illustration, **`BudgetBuddy`**, **`Version 1.7.1`**, and subtitle `"Your offline money companion. Your data stays on this device."`.
 
 ---

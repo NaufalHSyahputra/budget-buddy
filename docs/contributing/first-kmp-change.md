@@ -1,5 +1,7 @@
 # Start here for Kotlin Multiplatform
 
+[Docs index](../INDEX.md) · [Platform matrix](../architecture/platform_matrix.md)
+
 Run BudgetBuddy on Desktop first. It uses the shared Compose screens, finance rules, and SQLite queries, so you can follow an expense from the screen to the database with one debugger. Use JDK 17 and run these commands from the repository root.
 
 ```sh

@@ -1,5 +1,7 @@
 # Onboarding (v1.3.1)
 
+[Docs index](../../INDEX.md) · [Core specs](../../INDEX.md#core-specs)
+
 BudgetBuddy opens Home when `app_settings.onboarding_completed` is true and at least one wallet exists. Otherwise it opens Welcome. Resetting all data returns the user to Welcome. Pending shortcuts and shared receipts wait until both readiness checks pass, then resume after Home opens.
 
 The shared Compose layout is in [`OnboardingFlow.kt`](../../../composeApp/src/commonMain/kotlin/app/financialgps/ui/onboarding/OnboardingFlow.kt).

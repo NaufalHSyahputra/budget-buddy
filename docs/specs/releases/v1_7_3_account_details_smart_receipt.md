@@ -1,14 +1,12 @@
-# Feature Specification: Account Details (`account_number` & `account_holder_name`), Safe Account Deletion, Smart Receipt Note Extraction & Transfer Auto-Match, and Expanded Icon Library (`v1.7.3`)
+# Account Details (`account_number` & `account_holder_name`), Safe Account Deletion, Smart Receipt Note Extraction & Transfer Auto-Match, and Expanded Icon Library (`v1.7.3`)
 
-**Module:** Wallet Account Identity Fields & Privacy Masking, Safe 3-Option Account Deletion/Archival Flow, Waterfall Receipt Note Extractor (Digital Transfers + POS Thermal Receipts), Internal Transfer Destination Auto-Matcher, and Categorized 54-Icon Vector Library (`Accounts`, `Savings`, `Investments`)
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
 
-**Version:** `1.7.3`
-
-**Depends On:** [v1.7.1 Grouped More Hub & Unified Settings](v1_7_1_grouped_more_hub.md), [v1.7.2 Reactive Mascot](v1_7_2_reactive_mascot.md), [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [design system](../../design_system.md)
-
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
-
-**Architecture:** 100% Offline-First Local SQLite (`commonMain`), Additive-Only Schema Evolution (forward-compatible with `v1.8.0` Turso Sync), Pure Compose Vector Icons (`commonMain`)
+- **Module:** Wallet Account Identity Fields & Privacy Masking, Safe 3-Option Account Deletion/Archival Flow, Waterfall Receipt Note Extractor (Digital Transfers + POS Thermal Receipts), Internal Transfer Destination Auto-Matcher, and Categorized 54-Icon Vector Library (`Accounts`, `Savings`, `Investments`)
+- **Version:** `1.7.3`
+- **Depends On:** [v1.7.1 Grouped More Hub & Unified Settings](v1_7_1_grouped_more_hub.md), [v1.7.2 Reactive Mascot](v1_7_2_reactive_mascot.md), [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [design system](../../design_system.md)
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline-First Local SQLite (`commonMain`), Additive-Only Schema Evolution (forward-compatible with `v1.8.0` Turso Sync), Pure Compose Vector Icons (`commonMain`)
 
 ---
 
@@ -50,7 +48,7 @@ ALTER TABLE wallets ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0;
 * **Display Storage:** Preserve user-entered formatting in `wallets.account_number` (e.g., `"1234-5678-90"` or `"0812-3456-7890"`).
 * **Canonical Comparison Key (`normalizeForMatch(raw: String): String`):**
   1. Strip all non-alphanumeric characters (`spaces`, `-`, `.`, `(`, `)`).
-  2. If the resulting digits start with `"62"` and have length `>= 10` (Indonesian mobile number used by E-Wallets or digital banks like Blu/Jago/SeaBank), normalize prefix `"62"` $\rightarrow$ `"0"`.
+  2. If the resulting digits start with `"62"` and have length `>= 10` (Indonesian mobile number used by E-Wallets or digital banks like Blu/Jago/SeaBank), normalize prefix `"62"` → `"0"`.
   3. Return lowercase canonical string for matching.
 
 ### 3.3 UI & Privacy Behavior in `WalletsScreen` & Add/Edit Account Form
@@ -121,9 +119,9 @@ Run the following waterfall in strict priority order to populate `ParsedReceipt.
 
 1. **Store Merchant Normalization (`ParsedReceipt.title`):**
    * Normalize legal entity headers to clean brand names:
-     * `"PT. INDOMARCO PRISMATAMA"` / `"INDOMARET ..."` $\rightarrow$ `"Indomaret"`
-     * `"PT. SUMBER ALFARIA TRIJAYA"` / `"ALFAMART ..."` $\rightarrow$ `"Alfamart"`
-     * `"PT. LION SUPER INDO"` / `"SUPER INDO ..."` $\rightarrow$ `"Super Indo"`
+     * `"PT. INDOMARCO PRISMATAMA"` / `"INDOMARET ..."` → `"Indomaret"`
+     * `"PT. SUMBER ALFARIA TRIJAYA"` / `"ALFAMART ..."` → `"Alfamart"`
+     * `"PT. LION SUPER INDO"` / `"SUPER INDO ..."` → `"Super Indo"`
 2. **POS Line-Item Zone Extraction (`ParsedReceipt.note`):**
    * Isolate lines between the header separator (`====` / `----` / cashier header line) and summary anchors (`TOTAL`, `HARGA JUAL`, `TUNAI`, `QRIS`, `DEBIT`, `KEMBALI`).
    * Strip trailing quantity/price columns (`2  3,500  7,000` or `1 x 6.500`), ignore non-product lines (`DISKON`, `POTONGAN`, `HEMAT`, `VOUCHER`, `PPN`, `DPP`, `KANTONG PLASTIK`, `POINKU`, `PONTA`), and skip garbled thermal OCR lines (lines where non-alphanumeric symbol ratio `> 30%` or containing `< 3` letters).
@@ -136,9 +134,9 @@ Run the following waterfall in strict priority order to populate `ParsedReceipt.
 ### 5.3 Upgraded `AutoCategorizeEngine` Precedence (`title` + `note`)
 
 Evaluate user keyword rules against both `title` and `note` using context-aware priority:
-1. **POS Specific Item Match (`note` Tier 2 on retail stores):** If `title` is a general store (`Indomaret`, `Alfamart`, `Super Indo`, etc.) and `note` matches a specific item rule (e.g., `"PLN"` $\rightarrow$ *Bills*, `"Pulsa"` $\rightarrow$ *Phone*, `"Whiskas"` $\rightarrow$ *Pet Care*), the specific item rule wins.
-2. **Merchant / Recipient Match (`title`):** Evaluate rules against `title` (e.g., `"Pertamina"` $\rightarrow$ *Transport*, `"Indomaret"` $\rightarrow$ *Groceries*).
-3. **Explicit Note Match (`note` Tier 1):** Evaluate rules against user transfer remarks (e.g., `"Patungan makan siang"` $\rightarrow$ *Food & Dining*).
+1. **POS Specific Item Match (`note` Tier 2 on retail stores):** If `title` is a general store (`Indomaret`, `Alfamart`, `Super Indo`, etc.) and `note` matches a specific item rule (e.g., `"PLN"` → *Bills*, `"Pulsa"` → *Phone*, `"Whiskas"` → *Pet Care*), the specific item rule wins.
+2. **Merchant / Recipient Match (`title`):** Evaluate rules against `title` (e.g., `"Pertamina"` → *Transport*, `"Indomaret"` → *Groceries*).
+3. **Explicit Note Match (`note` Tier 1):** Evaluate rules against user transfer remarks (e.g., `"Patungan makan siang"` → *Food & Dining*).
 4. **Generic Channel Fallback (`note` Tier 3–4):** Evaluate generic channel rules (e.g., `"Pembayaran QRIS"`) last so generic channel rules never override specific merchants.
 
 ---
@@ -160,7 +158,7 @@ When a user shares a transfer receipt between two of their own accounts, BudgetB
 ### 6.2 Auto-Configuring the Review & Confirm Screen
 
 * **When `destinationAccountCandidate` matches an active user `Wallet` (`destWallet`):**
-  1. Automatically switch transaction type from `EXPENSE` $\rightarrow$ **`TRANSFER`**.
+  1. Automatically switch transaction type from `EXPENSE` → **`TRANSFER`**.
   2. Pre-select **`To Account` = `destWallet`**.
   3. If `sourceAccountCandidate` (or receipt bank header) also matches a distinct user `Wallet` (`srcWallet`, where `srcWallet.id != destWallet.id`), pre-select **`From Account` = `srcWallet`**.
   4. **Transfer Admin Fee Split (`BI-FAST Rp 2.500` / `RTOL Rp 6.500`):** If the receipt contains a non-zero transfer admin fee (`adminFeeIdr > 0`) alongside an internal transfer, show a pre-checked toggle on the confirmation sheet:
@@ -183,6 +181,7 @@ Expand the pure Compose vector icon registry (`BudgetBuddyIcons` in `commonMain`
    * `trending_up_stocks`, `gold_bars`, `pie_chart_mutual_fund`, `building_real_estate`, `certificate_bonds`, `percent_dividend`, `bar_chart`, `gem_precious`, `cpu_crypto`, `layers_etf`, `scale_balanced`, `compass_strategy`, `trophy_milestone`, `rocket_growth`, `anchor_fixed_income`, `briefcase_portfolio`.
 
 ### `IconPickerSheet` UX Enhancements
+
 * **Context-Aware Default Tab:** Opening `IconPickerSheet` from `Accounts`, `Savings`, or `Investments` automatically selects the matching category filter chip first, while allowing users to switch tabs or select **`All (54)`**.
 * **Instant Keyword Filter:** Include a compact search input at the top of `IconPickerSheet` matching icon tags (e.g., typing `"rumah"` or `"house"` highlights `home_house`; typing `"emas"` or `"gold"` highlights `gold_bars`).
 

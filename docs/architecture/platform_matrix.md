@@ -1,5 +1,7 @@
 # Platform matrix
 
+[Docs index](../INDEX.md)
+
 BudgetBuddy v2.0.0 shares its Compose UI, finance rules, and SQLDelight schema across Android, Desktop (JVM), Web (WasmJS), and iOS. The platform entry points supply the SQLite connection and any integrations available on that target.
 
 | Capability | Android | Desktop (JVM) | Web (WasmJS) | iOS |
@@ -18,9 +20,15 @@ BudgetBuddy v2.0.0 shares its Compose UI, finance rules, and SQLDelight schema a
 
 Android can also display a pairing QR code. On Desktop and Web, use a connection key to join from that device. If optional field encryption is enabled, enter the passphrase separately on the receiving device. See [database schema and sync](database_schema_and_sync.md#how-turso-sync-works).
 
-Backups can contain account details and captured notification text. A restore issues a new device automation key. The initial platform validation covered Linux JNI inference and URI forwarding, plus Chromium file import, shared text and offline reload. Android notification and microphone behavior and Windows/macOS URL registration still need device testing.
+## Data portability
+
+SQLite backups can contain account details and captured notification text. Restoring a backup issues a new device automation key.
 
 The browser database belongs to its origin. To move records to a different host or browser profile, export a `.db` backup and restore it in the new location.
+
+## Release verification
+
+The v2.0.0 validation covered Linux JNI inference and URI forwarding, plus Chromium file import, shared text, and offline reload. Android notification and microphone behavior and Windows/macOS URL registration still need device testing.
 
 ## Source entry points
 

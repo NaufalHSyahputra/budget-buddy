@@ -1,4 +1,8 @@
-# Feature Specification: Categories (v1)
+# Categories (v1)
+
+[Docs index](../../INDEX.md) · [Core specs](../../INDEX.md#core-specs)
+
+> This baseline covers category management. Transaction classification also uses [smart rules and learned rules](../releases/v1_8_1_smart_rules_and_fixes.md).
 
 ## 1. Overview & Design Principles
 
@@ -14,10 +18,12 @@ The **Categories** module provides structured classification for **Expense** and
 ## 2. Category Types & Visibility Rules
 
 ### 2.1 User-Selectable Types
+
 1. **Expense:** Used for outgoing spending transactions (e.g., *Food & Drinks*, *Transport*, *Bills & Utilities*). Eligible for 1-to-1 binding with **Budgets**.
 2. **Income:** Used for incoming cashflow transactions (e.g., *Salary*, *Freelance & Bonus*, *Other Income*).
 
 ### 2.2 Built-In System Categories
+
 Seeded automatically during **Onboarding** (and **Reset All Data**):
 * **Hidden System Categories (`is_hidden = true`, `is_system = true`):**
   * **Initial Balance:** Automatically assigned when an account is created with a non-zero opening balance. Excluded from Dashboard Income/Expense summaries and hidden from standard category pickers.
@@ -87,16 +93,19 @@ The protected ledger categories are also installed. Initial Balance and Balance 
 ## 4. Screen & Component Specifications
 
 ### 4.1 Categories List Screen (Accessed via `More → Categories`)
+
 * **Type Segmented Switcher:** Toggles between **Expense** and **Income** category lists, showing active category counts per tab.
 * **Custom Reordering:** Supports drag-and-drop reordering (`display_order`), which directly determines the display order inside the transaction **Category Picker** popup.
 * **Row Metadata:** Displays the color-tinted rounded icon badge, category name, transaction count, and a subtle **Budgeted** badge if linked to an active budget. Hidden system categories are omitted from this list.
 
 ### 4.2 Category Detail Screen
+
 * **Color-Tinted Hero Card:** Uses the category's selected `color_key` soft tint for the header card accent, displaying the category icon, name, type pill (**Expense** or **Income**), current payday cycle total, transaction count, and active budget progress bar (if budgeted).
 * **Filtered Transaction Ledger:** Displays chronological, date-grouped transactions belonging strictly to the selected category.
 * **Header Edit Action:** Provides direct navigation to edit the category's name, icon, or color preset.
 
 ### 4.3 Create / Edit Category Form
+
 * **Category Name:** Required text field (unique per type, case-insensitive).
 * **Category Type:** Segmented selector (**Expense** / **Income**). Locked when editing an existing category that already has transactions or an active budget.
 * **12-Color Preset Picker:** 2-row × 6-column grid of circular swatches representing the **12-Color Preset Palette** (`indigo` through `mauve`), updating the live category icon preview immediately upon selection.

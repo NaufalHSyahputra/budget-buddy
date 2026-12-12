@@ -1,16 +1,15 @@
-# Feature Specification: Offline-First Turso BYOD Sync, HLC Conflict Resolution, Client-Side E2EE & QR/Key Pairing (`v1.8.0`)
+# Offline-First Turso BYOD Sync, HLC Conflict Resolution, Client-Side E2EE & QR/Key Pairing (`v1.8.0`)
 
-**Module:** Turso (libSQL) Hrana HTTP Pipeline Client, Hybrid Logical Clock (HLC) & Tombstone Engine, Additive-Only Schema Evolution Guard, Optional Client-Side AES-256-GCM E2EE, & One-Step QR/Connection Key Device Pairing
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
 
-**Version:** `1.8.0`
-
-**Depends On:** [v1.7.1 Grouped More Hub & Unified Settings](v1_7_1_grouped_more_hub.md), [v1.7.2 Reactive Mascot](v1_7_2_reactive_mascot.md), [v1.7.3 Account Details & Smart Receipts](v1_7_3_account_details_smart_receipt.md), [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [design system](../../design_system.md)
+- **Module:** Turso (libSQL) Hrana HTTP Pipeline Client, Hybrid Logical Clock (HLC) & Tombstone Engine, Additive-Only Schema Evolution Guard, Optional Client-Side AES-256-GCM E2EE, & One-Step QR/Connection Key Device Pairing
+- **Version:** `1.8.0`
+- **Depends On:** [v1.7.1 Grouped More Hub & Unified Settings](v1_7_1_grouped_more_hub.md), [v1.7.2 Reactive Mascot](v1_7_2_reactive_mascot.md), [v1.7.3 Account Details & Smart Receipts](v1_7_3_account_details_smart_receipt.md), [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [design system](../../design_system.md)
 
 For the shipped local schema, sync table mappings, and platform limits, see [Database schema and sync](../../architecture/database_schema_and_sync.md) and the [platform matrix](../../architecture/platform_matrix.md).
 
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
-
-**Architecture:** 100% Offline-First Local SQLite (`commonMain`), Pure Ktor Hrana HTTP API (`/v2/pipeline`) — Zero Native JNI Sync Drivers, Single Write Gate & Ledger Balance Reconciliation
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline-First Local SQLite (`commonMain`), Pure Ktor Hrana HTTP API (`/v2/pipeline`) — Zero Native JNI Sync Drivers, Single Write Gate & Ledger Balance Reconciliation
 
 ---
 
@@ -125,7 +124,7 @@ Execute sync cycles inside a `Mutex` single-flight lock so overlapping triggers 
 
 ### 5.2 Pull Phase (`Turso -> Local`)
 
-1. Query remote rows where `updated_hlc > lastPulledHlc` ordered by `updated_hlc ASC` across Waves 1 $\rightarrow$ 2 $\rightarrow$ 3.
+1. Query remote rows where `updated_hlc > lastPulledHlc` ordered by `updated_hlc ASC` across Waves 1 → 2 → 3.
 2. Decrypt `enc:v1:...` fields if `e2eeEnabled == true`.
 3. Inside **one atomic local SQLite transaction**:
    * For each remote row, inspect local `updated_hlc`. Apply `INSERT OR REPLACE` only if the row does not exist locally or `remote.updated_hlc > local.updated_hlc`.

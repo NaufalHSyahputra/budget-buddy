@@ -1,12 +1,11 @@
-# Feature Specification: Reports & Analysis + 5-Slot Navigation (v1.4.0)
+# Reports & Analysis + 5-Slot Navigation (v1.4.0)
 
-**Module:** Analytics Engine, Reports UI & Primary App Navigation
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
 
-**Version:** 1.4.0
-
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`)
-
-**Architecture:** 100% Offline Local-First SQLite Analytics Engine in `commonMain` (Zero Cloud Telemetry, Existing Schema Only)
+- **Module:** Analytics Engine, Reports UI & Primary App Navigation
+- **Version:** 1.4.0
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`)
+- **Architecture:** 100% Offline Local-First SQLite Analytics Engine in `commonMain` (Zero Cloud Telemetry, Existing Schema Only)
 
 ---
 
@@ -33,6 +32,7 @@ To elevate transaction history and reporting to first-class destinations while k
 | **5** | `More` | `ph-squares-four` | Wallets, Borrow & Lend, Credit & PayLater, Pinned Templates, Auto-Categorize Rules, Settings |
 
 ### Mobile (`360.dp`) & Desktop Layout Constraints
+
 * **Mobile Bottom Bar:** The 4 labeled destinations receive equal width (`Modifier.weight(1f)`), `11.sp` `Inter` Medium labels, `maxLines = 1`, `softWrap = false`, and `overflow = TextOverflow.Ellipsis` so `"Transaction"` and `"Reports"` never wrap or clip on `360.dp` screens.
 * **Desktop / Wide Web (`jvmMain` / `wasmJsMain`):** Uses a left `NavigationRail` with the 4 destinations plus a top `+ New Transaction` primary button.
 
@@ -43,6 +43,7 @@ To elevate transaction history and reporting to first-class destinations while k
 Rendered at the top of `ReportsScreen` and shared across tabs (persisted in `ReportsViewModel` state during the session):
 
 ### 3.1 Payday Cycle Preset Chips (`Row` / Horizontal Scroll)
+
 * **`This Cycle`** *(Default)*: Active payday window derived from `pay_cycle_start_day` (e.g., `25 Nov – 24 Dec`).
 * **`Last Cycle`**: Immediately preceding payday cycle.
 * **`3 Cycles`**: Rolling window of the last 3 completed/active payday cycles.
@@ -50,9 +51,11 @@ Rendered at the top of `ReportsScreen` and shared across tabs (persisted in `Rep
 * **`Custom`**: Opens a clean start-date & end-date picker dialog.
 
 ### 3.2 Cycle Stepper Bar
+
 * Displays the exact formatted range (`< 25 Nov – 24 Dec >`, `tabular-nums`) flanked by `<` and `>` `44.dp × 44.dp` icon buttons (`ph-caret-left`, `ph-caret-right`) to step backward or forward one cycle (or equal custom day span). The forward `>` button disables when viewing the current active cycle.
 
 ### 3.3 Wallet Scope Pill
+
 * Compact filter pill (`All Wallets` default, or specific wallet name with icon) that scopes **`Overview`** and **`Trends`** calculations to a single wallet. *(Disabled/hidden on the **`Net Balance`** tab, which always aggregates across all accounts and debts.)*
 
 ---
@@ -62,16 +65,18 @@ Rendered at the top of `ReportsScreen` and shared across tabs (persisted in `Rep
 Answers: *"How much came in, where did it go, and what spending habits stood out this cycle?"*
 
 ### 4.1 Accounting Rules for `Overview`
+
 * **Included in `Income`:** All transactions with `type = EXPENSE/INCOME` where `type == INCOME` (excluding initial wallet starting balances unless logged as income).
 * **Included in `Spending`:** All `EXPENSE` transactions **plus** auto-generated `Transfer Fee` expenses (`is_fee = true` or `Transfer & Bank Fees` category).
 * **Excluded from Both:** Internal `Transfer` principal movements between user wallets, `I Lent` principal outflows, and `I Borrowed` / repayment principal transfers (unless forgiven/written off as an expense).
 
 ### 4.2 Visual Sections
+
 1. **3-Column Summary Strip (Borderless `surfaceContainerLow` `#F6F7FA`, `14.dp` radius):**
    * **Column 1 — `Income`:** `#40A02B` emerald, `tabular-nums`.
    * **Column 2 — `Spending`:** `#D20F39` crimson, `tabular-nums`.
    * **Column 3 — `Net Saved`:** `Income - Spending`, formatted `+Rp ...` (`#40A02B`) if $\ge 0$ or `-Rp ...` (`#D20F39`) if $< 0$.
-   * Each column uses `Modifier.weight(1f)`, `maxLines = 1`, `softWrap = false`, and automatic step-down font scaling (`15.sp` $\rightarrow$ `12.sp`) for 14+ digit IDR figures.
+   * Each column uses `Modifier.weight(1f)`, `maxLines = 1`, `softWrap = false`, and automatic step-down font scaling (`15.sp` → `12.sp`) for 14+ digit IDR figures.
 2. **Income vs. Spending Grouped Bar Chart (`18.dp` `#FFFFFF` card, `1.dp` `#DCE0E8` border):**
    * **Bucketing Logic:**
      * For **`3 Cycles`** or **`6 Cycles`**: 1 bar pair (`Income` `#40A02B` + `Spending` `#D20F39`) per payday cycle (`Cycle 1`, `Cycle 2`, ...).
@@ -102,6 +107,7 @@ Answers: *"How much came in, where did it go, and what spending habits stood out
 Answers: *"If I settled every PayLater bill and personal debt today, how much money is truly mine?"*
 
 ### 5.1 Deterministic Calculation (`NetBalanceCalculator`)
+
 Computed strictly from existing SQLite tables (no external investment/asset modules in v1.4.0):
 
 $$\text{Net Balance} = (\text{Wallets Total} + \text{Owed to You}) - (\text{Credit \& PayLater Owed} + \text{You Owe})$$
@@ -112,6 +118,7 @@ $$\text{Net Balance} = (\text{Wallets Total} + \text{Owed to You}) - (\text{Cred
 * **`You Owe`:** Sum of `(principal_amount - repaid_amount)` across all active `PAYABLE` (`I Borrowed`) records.
 
 ### 5.2 Visual Sections
+
 1. **Hero Net Balance Card (`18.dp` `#FFFFFF` card):**
    * Label `"Net Balance"` (`#6C6F85`), large hero IDR figure (`Plus Jakarta Sans` Bold, `tabular-nums`, dynamically scaling from `30.sp` down to `20.sp` for 15+ digit amounts).
    * **Period Change Badge:** Compares current `Net Balance` against reconstructed `Net Balance` at the start timestamp of the selected filter window:
@@ -139,6 +146,7 @@ $$\text{Net Balance} = (\text{Wallets Total} + \text{Owed to You}) - (\text{Cred
 Answers: *"Am I spending faster than my safe daily pace, and which categories grew compared to last cycle?"*
 
 ### 6.1 Visual Sections
+
 1. **Cumulative Spending Pace Chart (`18.dp` `#FFFFFF` card):**
    * **X-Axis:** Day `1` through Day `N` of the selected payday cycle (or custom range).
    * **Series 1 — Actual Cumulative Spending (`#4F63D8` solid line):** Running sum of `Spending` from Day 1 up to `today` (or cycle end for past cycles).
@@ -166,6 +174,7 @@ Answers: *"Am I spending faster than my safe daily pace, and which categories gr
 2. **Overview Analytics Test:** Verify payday cycle date boundaries (including 31st-of-month clamping on shorter months), exclusion of internal `Transfer` principal while counting `Transfer Fee`, Top 5 + `Others` grouping, and all 4 Indonesian Smart Insight rules.
 3. **Net Balance & Historical Walk-Back Test:** Verify `(Wallets + Owed to You) - (Credit & PayLater + You Owe)` accuracy and verify that walking backward across expenses, income, transfers, and debt repayments reconstructs prior daily snapshots accurately.
 4. **Trends Pace & Delta Test:** Verify cumulative spending curve points, linear pace projection math, and cycle-over-cycle percentage deltas (including division-by-zero `"New"` handling).
+
 ## 8. Existing Ledger Mappings
 
 - Reports use the existing `app_settings.payday_day` and weekend rule. Existing Savings wallets count with other non-credit wallets. Credit and PayLater both use `CREDIT_CARD`. Debt directions map to `LEND` and `BORROW`.

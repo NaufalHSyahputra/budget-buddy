@@ -1,5 +1,7 @@
 # Database schema and sync
 
+[Docs index](../INDEX.md)
+
 BudgetBuddy v2.0.0 (`VERSION_CODE = 18`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `14.sqm`](../INDEX.md#database-migrations) to older files. `14.sqm` migrates version 14 to 15. Fresh and migrated databases report `PRAGMA user_version = 15`.
 
 [`FinanceSchema`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceSchema.kt) opens databases with foreign keys enabled and validates SQLite integrity and foreign keys during restore. [`SQLitePortabilityService`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/SQLitePortabilityService.kt) stages and migrates an older supported backup before replacing the active file. Keep all related financial writes in one SQLite transaction. IDR amounts use SQLite integers and Kotlin `Long`. System categories for initial balances and balance corrections stay out of category pickers and income and expense totals. An expense category can have at most one active budget.
@@ -44,12 +46,11 @@ Migration 11 preserves the legacy rule columns. Rules with no condition JSON sti
 | Table | Purpose |
 | --- | --- |
 | `staging_transactions` | Device-local drafts, replay hashes, and the result of posting or dismissal. |
+| `statement_import_rows` | Device-local fingerprints used to skip repeat statement imports. |
 | `automation_monitored_apps` | Device-local Android notification allowlist and default wallet mappings. |
 | `merchant_category_memory` | Confirmed merchant, category, and default wallet mappings. Turso syncs these in Wave 2 and encrypts merchant names when end-to-end encryption is enabled. |
 
-Automation preferences live in `app_settings`. Android, Desktop, and Web store the URI key separately in their platform credential vault. The key is bound to the local database identity and rotates when a backup replaces that database. The device-local `statement_import_rows` table records statement fingerprints by wallet, statement date, signed amount, normalized description, and occurrence index. Imports report staged, skipped, and ambiguous rows. Confirming or auto-posting a draft writes its result and the corresponding ledger changes in one SQLite transaction. Ledger entries use the existing wallet balance and sync paths.
-
-Sync merges recompute active asset principal from ledger movements and debt repayment totals from active repayments. A separately stored opening principal preserves legacy savings pockets that lack an opening event. The reconciliation runs with change capture disabled and leaves the parent HLC intact. Regular recurring payments share one deterministic transaction identity per schedule occurrence.
+Automation preferences live in `app_settings`. Android, Desktop, and Web store the URI key separately in their platform credential vault. The key is bound to the local database identity and rotates when a backup replaces that database. Statement fingerprints use the wallet, statement date, signed amount, normalized description, and daily occurrence index. Imports report staged, skipped, and ambiguous rows. Confirming or auto-posting a draft writes its result and the corresponding ledger changes in one SQLite transaction. Ledger entries use the existing wallet balance and sync paths.
 
 ## Optional modules and dashboard
 
@@ -77,6 +78,8 @@ An installment purchase debits the credit wallet once. Payments transfer princip
 
 ## Sync ledger and metadata
 
+Sync merges recompute active asset principal from ledger movements and debt repayment totals from active repayments. A separately stored opening principal preserves legacy savings pockets that lack an opening event. Reconciliation runs with change capture disabled and leaves the parent HLC intact. Regular recurring payments share one deterministic transaction identity per schedule occurrence.
+
 [`10.sqm`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/10.sqm) adds the four local sync tables. Synced domain tables carry a stable `sync_id`, a hybrid logical clock (HLC) in `updated_hlc`, a nullable `deleted_at_epoch`, and the last writer's `origin_device_id`. Migration 10 reuses the soft-delete column where migration 9 already added it.
 
 | Table | Purpose |
@@ -86,7 +89,7 @@ An installment purchase debits the credit wallet once. Payments transfer princip
 | `sync_deleted` | Captures the sync ID and row ID when a tracked local row is physically deleted. |
 | `sync_tombstones` | Retains deletion markers with their sync IDs, clock values, timestamps, and origins. |
 
-[`SyncTables`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/SyncTables.kt) defines which columns and rows replicate. Local IDs stay in SQLite, and remote references use sync IDs. Accounts map to `wallets`, and the savings and investment account table maps to `savings_pockets` and `investments`. Categories, ledger transactions, budgets and revisions, pinned templates, debt records and repayments, user rules, recurring series and occurrences, and asset ledger entries also sync. App settings, dashboard preferences and review state, learned rules and receipt recipient memory, feature flags, and gold fetch data stay local.
+[`SyncTables`](../../composeApp/src/commonMain/kotlin/app/financialgps/sync/SyncTables.kt) defines which columns and rows replicate. Local IDs stay in SQLite, and remote references use sync IDs. Accounts map to `wallets`, and the savings and investment account table maps to `savings_pockets` and `investments`. Categories, ledger transactions, budgets and revisions, pinned templates, debt records and repayments, user rules, recurring series and occurrences, and asset ledger entries also sync. App settings, dashboard preferences and review state, learned rules, receipt recipient memory, feature flags, staging drafts, statement fingerprints, the notification allowlist, and gold fetch data stay local. Merchant category memory syncs separately from learned rules.
 
 ## How Turso sync works
 

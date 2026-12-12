@@ -1,10 +1,12 @@
-# Feature Specification: Savings (Core) & Investments (Optional Feature Flag) — v1.5.0
+# Savings (Core) & Investments (Optional Feature Flag) — v1.5.0
 
-**Module:** Savings Pockets, Optional Investments (Time Deposits & Unit/Gold Assets), Gold Price Sync Cache & Net Balance Integration  
-**Version:** 1.5.0  
-**Depends On:** [v1.5.0 Modular Feature Flags](v1_5_0_modular_feature_flags.md) (`FeatureFlag.INVESTMENTS`)\
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*  
-**Architecture:** 100% Offline Local-First SQLite Storage (`commonMain`), Opt-In 1×/Day Public JSON Gold Price Sync (`logam-mulia-api`), Zero Cloud Telemetry  
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
+
+- **Module:** Savings Pockets, Optional Investments (Time Deposits & Unit/Gold Assets), Gold Price Sync Cache & Net Balance Integration
+- **Version:** 1.5.0
+- **Depends On:** [v1.5.0 Modular Feature Flags](v1_5_0_modular_feature_flags.md) (`FeatureFlag.INVESTMENTS`)\
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline Local-First SQLite Storage (`commonMain`), Opt-In 1×/Day Public JSON Gold Price Sync (`logam-mulia-api`), Zero Cloud Telemetry
 
 ---
 
@@ -21,6 +23,7 @@ To keep **BudgetBuddy** approachable for everyday salary budgeting while fully s
 | **Wallet Integration (Option 1)** | Funding a pocket deducts the source `Wallet` as a non-expense `ASSET_TRANSFER` (with an *"Existing balance / Don't deduct wallet"* switch) | Opening a deposit or buying gold/units deducts the source `Wallet` as a non-expense `ASSET_TRANSFER` (with an *"Existing holding / Don't deduct wallet"* switch) |
 
 ### 1.1 `FeatureDisableGuard` Implementation for `FeatureFlag.INVESTMENTS`
+
 - Registers a `FeatureDisableGuard` with `FeatureFlagManager`:
   - `hasActiveData()` returns `true` when the investment group contains an active holding with a positive current value.
   - `disableWarningMessage()` returns: *"Your saved deposits and gold records stay safely stored offline, but they will be hidden from More and excluded from your Net Balance until you turn Investments back on."*
@@ -36,6 +39,7 @@ An asset transfer links an asset event to a protected wallet ledger entry. CSV e
 Add clean, migration-safe tables without breaking existing v1.1–v1.4.0 tables:
 
 ### 2.1 `savings_pockets` Table (Always Active)
+
 | Column | Type | Description |
 | :--- | :--- | :--- |
 | `id` | `TEXT PRIMARY KEY` | UUID |
@@ -49,6 +53,7 @@ Add clean, migration-safe tables without breaking existing v1.1–v1.4.0 tables:
 | `created_at` | `INTEGER NOT NULL` | Epoch millis |
 
 ### 2.2 `investment_holdings` Table (Active when `FeatureFlag.INVESTMENTS` is `true`)
+
 | Column | Type | Description |
 | :--- | :--- | :--- |
 | `id` | `TEXT PRIMARY KEY` | UUID |
@@ -69,6 +74,7 @@ Add clean, migration-safe tables without breaking existing v1.1–v1.4.0 tables:
 | `created_at` | `INTEGER NOT NULL` | Epoch millis |
 
 ### 2.3 `gold_price_cache` Table
+
 | Column | Type | Description |
 | :--- | :--- | :--- |
 | `source_key` | `TEXT PRIMARY KEY` | e.g., `"pegadaian"`, `"logammulia"`, `"galeri24"`, `"pluang"`, `"treasury"` |
@@ -78,6 +84,7 @@ Add clean, migration-safe tables without breaking existing v1.1–v1.4.0 tables:
 | `fetched_at` | `INTEGER NOT NULL` | Epoch millis of last successful sync |
 
 ### 2.4 Module-Specific `app_settings` Keys Added in v1.5.0
+
 - `gold_price_auto_sync`: `Boolean` (default `false` — strictly opt-in to preserve offline-by-default privacy)
 - `gold_price_base_url`: `String` (default `"https://logam-mulia-api.iamutaki.workers.dev"`)
 - `deposit_maturity_reminder_enabled`: `Boolean` (default `true`)
@@ -106,6 +113,7 @@ Moving money between daily **Wallets** and **Savings / Investments** is treated 
 ## 4. Savings Module Specification (`More -> Savings` — Always Active)
 
 ### 4.1 `SavingsScreen` Layout
+
 - **Top Summary Card (`18.dp` white card):**
   - Label `"Total Savings"`, large `tabular-nums` IDR sum across all active pockets, and count badge (`"<N> pockets"`).
   - Primary CTA button `+ New Pocket`.
@@ -121,12 +129,14 @@ Moving money between daily **Wallets** and **Savings / Investments** is treated 
 ## 5. Investments Module Specification (`More -> Investments` — Controlled by `FeatureFlag.INVESTMENTS`)
 
 ### 5.1 Activation & Entry Points
+
 - Controlled via `More -> Settings -> Optional Features -> Investments` (`FeatureFlag.INVESTMENTS`).
 - When `FeatureFlagManager.observe(FeatureFlag.INVESTMENTS)` is `true`:
   - Display **`Investments`** row in `MoreScreen` right below **`Savings`** showing total active investment value (`tabular-nums`).
   - Deep link `budgetbuddy://investments` navigates directly to `InvestmentsScreen` (if `false`, routes to `Settings -> Optional Features`).
 
 ### 5.2 Time Deposit (Deposito) Calculation & Maturity Flow
+
 Designed around Indonesian digital bank deposits (**Blu Deposito, Jago Deposito, SeaBank, Superbank, SBN**):
 - **Interest & Tax Formula:**
   $$\text{Gross Interest} = \operatorname{round}(\text{principal} \times \frac{\text{ratePA}}{100} \times \frac{\text{days}}{365})$$
@@ -144,6 +154,7 @@ Designed around Indonesian digital bank deposits (**Blu Deposito, Jago Deposito,
   - Uses existing local notification scheduler (`WorkManager` / Desktop scheduler) to trigger a reminder 3 days before `maturity_date` when `featureFlagManager.isEnabled(FeatureFlag.INVESTMENTS) && deposit_maturity_reminder_enabled`.
 
 ### 5.3 Unit-Based Assets & Opt-In Gold Price Sync (`logam-mulia-api`)
+
 **Valuation sources**
 
 **Manual** works offline for gram, unit, and foreign-currency holdings. For gram holdings, the picker also lists all 19 gold-price sources from the [Logam Mulia API catalog](https://github.com/iamutaki/logam-mulia-api#endpoint-yang-tersedia).

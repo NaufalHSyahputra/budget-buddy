@@ -1,14 +1,12 @@
-# Feature Specification: Coin-Free Reactive Mascot Companion & Expressive Empty States (v1.7.2)
+# Coin-Free Reactive Mascot Companion & Expressive Empty States (v1.7.2)
 
-**Module:** Pure Compose `Canvas` Coin-Free Mascot Renderer, 5-Mood Expression System (`CURIOUS_SEARCHING` added), Context-Aware Casual Empty States (`MascotEmptyState`), & Interactive Micro-Tap Speech Bubbles
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
 
-**Version:** `1.7.2`
-
-**Depends On:** [v1.7.1 Grouped More Hub & Unified Settings](v1_7_1_grouped_more_hub.md), [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [design system](../../design_system.md)
-
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
-
-**Architecture:** 100% Pure Compose `Canvas` Vector Drawing (`commonMain`), Zero External Animation/Lottie Dependencies, Adaptive Layout Parity
+- **Module:** Pure Compose `Canvas` Coin-Free Mascot Renderer, 5-Mood Expression System (`CURIOUS_SEARCHING` added), Context-Aware Casual Empty States (`MascotEmptyState`), & Interactive Micro-Tap Speech Bubbles
+- **Version:** `1.7.2`
+- **Depends On:** [v1.7.1 Grouped More Hub & Unified Settings](v1_7_1_grouped_more_hub.md), [v1.7.0 Desktop & Web Workspace](v1_7_0_desktop_web_keyboard.md), [design system](../../design_system.md)
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Pure Compose `Canvas` Vector Drawing (`commonMain`), Zero External Animation/Lottie Dependencies, Adaptive Layout Parity
 
 ## 1. Release Goals & Design Direction (`v1.7.2`)
 
@@ -60,18 +58,18 @@ Synchronize the version string and build numbers across every module and manifes
 
 Create a reusable `MascotEmptyState` composable in `commonMain` (`76.dp` mascot illustration, bold headline, 2-line casual subtitle, and optional primary CTA button) and wire it across all empty screen states using warm, casual, jargon-free English:
 
-| Screen / Empty Condition | `MascotMood` | Casual Headline | Casual Subtitle | Primary CTA Button | 
-| ----- | ----- | ----- | ----- | ----- | 
-| **`Transactions`** *(No transactions logged in cycle)* | `COZY_RESTING` | **Your wallet is taking a breather** | Nothing logged in this cycle yet. Add your first expense or income whenever you're ready. | `+ Add Transaction` | 
-| **`Transactions`** *(Search / filter returns 0 matches)* | `CURIOUS_SEARCHING` | **Nothing turned up here** | No transactions match your current search or filters. Try tweaking them a bit. | `Reset Filters` | 
-| **`Wallets`** *(No wallets created)* | `HAPPY_RELAXED` | **Where do you keep your money?** | Add your bank account, e-wallet, or cash stash to start keeping track of your balance. | `+ Add Wallet` | 
-| **`Budgets`** *(No budgets configured)* | `CAREFUL_SAVING` | **Give your spending a comfy limit** | Set simple monthly limits for food, bills, or shopping so payday never feels too far away. | `+ Create Budget` | 
-| **`Borrow & Lend`** *(`0 open` entries)* | `CELEBRATING` | **All squared up!** | Nobody owes you money, and you don't owe anyone either. Enjoy the peace of mind. | `+ Record Entry` | 
-| **`Credit & PayLater`** *(`0` active cards/facilities)* | `CELEBRATING` | **Zero bills hanging over you** | No active credit card balances or installments right now. Nice and clean! | `+ Add Card / PayLater` | 
-| **`Recurring`** *(No recurring schedules)* | `COZY_RESTING` | **Never get surprised by a bill again** | Add your subscriptions or monthly bills here so you always know what's coming up. | `+ Add Recurring` | 
-| **`Auto-Categorize Rules`** *(No rules defined)* | `COZY_RESTING` | **Let the app do the busywork** | Set up a few keyword rules once, and future transactions will sort themselves automatically. | `+ Add Rule` | 
-| **`Savings & Investments`** *(No pockets or assets)* | `HAPPY_RELAXED` | **A little saved goes a long way** | Create a savings pocket or log an investment to watch your stash grow over time. | `+ Add Savings` | 
-| **`Pinned Templates`** *(No pinned templates)* | `HAPPY_RELAXED` | **One-tap shortcuts live here** | Pin your daily coffee, commute, or lunch so logging takes just a second. | `+ Add Template` | 
+| Screen / Empty Condition | `MascotMood` | Casual Headline | Casual Subtitle | Primary CTA Button |
+| ----- | ----- | ----- | ----- | ----- |
+| **`Transactions`** *(No transactions logged in cycle)* | `COZY_RESTING` | **Your wallet is taking a breather** | Nothing logged in this cycle yet. Add your first expense or income whenever you're ready. | `+ Add Transaction` |
+| **`Transactions`** *(Search / filter returns 0 matches)* | `CURIOUS_SEARCHING` | **Nothing turned up here** | No transactions match your current search or filters. Try tweaking them a bit. | `Reset Filters` |
+| **`Wallets`** *(No wallets created)* | `HAPPY_RELAXED` | **Where do you keep your money?** | Add your bank account, e-wallet, or cash stash to start keeping track of your balance. | `+ Add Wallet` |
+| **`Budgets`** *(No budgets configured)* | `CAREFUL_SAVING` | **Give your spending a comfy limit** | Set simple monthly limits for food, bills, or shopping so payday never feels too far away. | `+ Create Budget` |
+| **`Borrow & Lend`** *(`0 open` entries)* | `CELEBRATING` | **All squared up!** | Nobody owes you money, and you don't owe anyone either. Enjoy the peace of mind. | `+ Record Entry` |
+| **`Credit & PayLater`** *(`0` active cards/facilities)* | `CELEBRATING` | **Zero bills hanging over you** | No active credit card balances or installments right now. Nice and clean! | `+ Add Card / PayLater` |
+| **`Recurring`** *(No recurring schedules)* | `COZY_RESTING` | **Never get surprised by a bill again** | Add your subscriptions or monthly bills here so you always know what's coming up. | `+ Add Recurring` |
+| **`Auto-Categorize Rules`** *(No rules defined)* | `COZY_RESTING` | **Let the app do the busywork** | Set up a few keyword rules once, and future transactions will sort themselves automatically. | `+ Add Rule` |
+| **`Savings & Investments`** *(No pockets or assets)* | `HAPPY_RELAXED` | **A little saved goes a long way** | Create a savings pocket or log an investment to watch your stash grow over time. | `+ Add Savings` |
+| **`Pinned Templates`** *(No pinned templates)* | `HAPPY_RELAXED` | **One-tap shortcuts live here** | Pin your daily coffee, commute, or lunch so logging takes just a second. | `+ Add Template` |
 
 ## 5. Interactive Micro-Tap Speech Bubbles & Widescreen Discipline
 

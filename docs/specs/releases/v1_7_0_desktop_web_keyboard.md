@@ -1,10 +1,12 @@
-# Feature Specification: Desktop & Web Keyboard-First Finance Manager (v1.7.0)
+# Desktop & Web Keyboard-First Finance Manager (v1.7.0)
 
-**Module:** Adaptive App Shell (`WindowSizeClass`), Left-Hand Keyboard Shortcut System, Command Palette (`Ctrl/Cmd + K`), Bento Dashboard, Keyboard-First Transactions Workspace, Live Rule Builder & Structured Multi-Column Finance Views  
-**Version:** 1.7.0 (Phased Execution: Phase 1 through Phase 4)  
-**Depends On:** [design system](../../design_system.md) (v1.5.2/v1.5.3), [v1.5.1 Modular Dashboard Widgets](v1_5_1_modular_dashboard_widgets.md), [v1.6.0 Recurring Transactions](v1_6_0_recurring_transactions.md)\
-**Target Platforms:** Desktop (`jvmMain`) & Web (`wasmJsMain` / `jsMain`) for Expanded/Medium layouts, while preserving Mobile (`androidMain`) Compact thumb-zone ergonomics — *Do not modify or add `iosMain`*  
-**Architecture:** 100% Offline Local-First SQLite (`commonMain`), Deterministic Adaptive UI, Sync-Ready UUID + `updated_at` Schema Integrity
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
+
+- **Module:** Adaptive App Shell (`WindowSizeClass`), Left-Hand Keyboard Shortcut System, Command Palette (`Ctrl/Cmd + K`), Bento Dashboard, Keyboard-First Transactions Workspace, Live Rule Builder & Structured Multi-Column Finance Views
+- **Version:** 1.7.0 (Phased Execution: Phase 1 through Phase 4)
+- **Depends On:** [design system](../../design_system.md) (v1.5.2/v1.5.3), [v1.5.1 Modular Dashboard Widgets](v1_5_1_modular_dashboard_widgets.md), [v1.6.0 Recurring Transactions](v1_6_0_recurring_transactions.md)\
+- **Target Platforms:** Desktop (`jvmMain`) & Web (`wasmJsMain` / `jsMain`) for Expanded/Medium layouts, while preserving Mobile (`androidMain`) Compact thumb-zone ergonomics — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline Local-First SQLite (`commonMain`), Deterministic Adaptive UI, Sync-Ready UUID + `updated_at` Schema Integrity
 
 ---
 
@@ -13,6 +15,7 @@
 **BudgetBuddy v1.7.0** transforms the Desktop (`jvmMain`) and Web (`wasmJsMain`/`jsMain`) experience from a stretched mobile layout into a **Structured, Keyboard-First Personal Finance Manager** without sacrificing the thumb-zone comfort of Android (`< 600.dp`).
 
 ### Core Design Principles
+
 1. **Device-Appropriate Ergonomics:**
    - **Mobile (`Compact < 600.dp`):** Retains the 5-slot Floating Bottom Bar, single-column thumb-zone cards, tactile on-screen numeric keypad, and bottom sheets for on-the-go checks and quick entry.
    - **Tablet / Narrow Window (`Medium 600.dp–1023.dp`):** Collapses navigation into a compact `76.dp` Navigation Rail with 2-column content grids.
@@ -31,6 +34,7 @@
 ## 2. Adaptive Breakpoints & Left-Hand Keyboard Shortcut System
 
 ### 2.1 `WindowSizeClass` Breakpoints (`commonMain`)
+
 | Class | Viewport Width | Navigation Chrome | Modal Presentation | Layout Density |
 | :--- | :--- | :--- | :--- | :--- |
 | **`Compact`** | `< 600.dp` | 5-slot Floating Bottom Bar (`More` drawer retained) | Bottom Sheet (`ModalBottomSheet`) | Playful Mobile (`18.dp`–`24.dp` card radius, touch keypad enabled) |
@@ -38,6 +42,7 @@
 | **`Expanded`** | `>= 1024.dp` | `240.dp` Persistent Left Sidebar (all modules 1-click accessible) | Centered Modal Dialog (`520.dp`–`680.dp`) | Structured Finance Manager (`12.dp`–`14.dp` radius, dense tables, split master-detail) |
 
 ### 2.2 Global & Contextual Keyboard Shortcuts (`Medium` & `Expanded`)
+
 *Guardrail: Single-letter shortcuts (`N`, `F`, `R`, `E`) and arrow keys (`↑`, `↓`) are automatically suppressed whenever a text input field (`OutlinedTextField` / `BasicTextField`) holds focus.*
 
 | Key / Combo | Scope | Action | Visible UI Keycap Hint |
@@ -57,6 +62,7 @@
 ## 3. Phased Implementation Plan (v1.7.0)
 
 ### Phase 1: Adaptive App Shell, Persistent Left Sidebar, Command Palette & Centered Modal Infrastructure
+
 *Goal: Establish the v1.7.0 version bump, responsive shell, left-hand shortcut dispatcher, and desktop/web modal wrapper across the entire app.*
 
 1. **Version Bump (`1.7.0`):**
@@ -80,6 +86,7 @@
 ---
 
 ### Phase 2: Widescreen Bento Dashboard & Master-Detail Wallets / Recurring Views
+
 *Goal: Utilize horizontal screen real estate on `Dashboard`, `Wallets`, and `Recurring` so users see broad financial health at a glance.*
 
 1. **`HomeScreen` — Structured Bento Dashboard (`Expanded`):**
@@ -104,6 +111,7 @@
 ---
 
 ### Phase 3: Keyboard-First Transactions Workspace & Live Rule Builder
+
 *Goal: Deliver ultra-fast keyboard transaction entry, batch reconciliation, and instant auto-categorization rule creation.*
 
 1. **`TransactionScreen` — 3-Zone Keyboard Ledger (`Expanded`):**
@@ -126,11 +134,11 @@
 2. **Zero-Keypad Keyboard Transaction Form (`NewTransactionDialog` on `Medium`/`Expanded`):**
    - **Hide Touch Keypad:** Automatically hides the mobile on-screen numeric keypad on `Medium` and `Expanded` viewports so the dialog stays compact (`540.dp` width) and ergonomic for physical keyboards.
    - **Deterministic `Tab` Order & Auto-Focus:**
-     1. Auto-focuses the **Amount (IDR)** physical text field immediately upon opening (`N`), formatting digits live with thousand separators (`45000` $\rightarrow$ `45.000`).
-     2. `Tab` $\rightarrow$ **Title / Merchant** (triggers real-time `AutoCategorizeRules` matching as the user types).
-     3. `Tab` $\rightarrow$ **Category** (keyboard-searchable dropdown).
-     4. `Tab` $\rightarrow$ **Wallet** (keyboard-searchable dropdown; plus Destination Wallet for `Transfer`).
-     5. `Tab` $\rightarrow$ **Date & Notes**.
+     1. Auto-focuses the **Amount (IDR)** physical text field immediately upon opening (`N`), formatting digits live with thousand separators (`45000` → `45.000`).
+     2. `Tab` → **Title / Merchant** (triggers real-time `AutoCategorizeRules` matching as the user types).
+     3. `Tab` → **Category** (keyboard-searchable dropdown).
+     4. `Tab` → **Wallet** (keyboard-searchable dropdown; plus Destination Wallet for `Transfer`).
+     5. `Tab` → **Date & Notes**.
      6. **`Enter`** saves and closes; **`Ctrl/Cmd + Enter`** (**Save & Add Another**) posts the transaction, displays a brief confirmation banner (`"Saved Rp 45.000 · Ready for next"`), resets Amount/Title/Notes, and keeps focus in the Amount field for rapid receipt batch entry.
 3. **Live Auto-Categorize Rule Builder (`AutoCategorizeRulesScreen` & `[R]` Shortcut):**
    - **1-Key Launch from Transactions (`[R]`):** Pressing `R` on a highlighted transaction opens the Rule Builder pre-populated with the normalized merchant keyword (`Contains`), transaction type, and target category.
@@ -142,6 +150,7 @@
 ---
 
 ### Phase 4: Structured Finance Manager Views (`Budgets`, `Reports`, `Assets`, `Debts` & `Master Data`)
+
 *Goal: Upgrade all remaining analytical and master-data screens into clean, multi-column desktop/web finance manager workspaces.*
 
 1. **`BudgetsScreen` — Structured Allocation Table + Summary Side Panel (`Expanded`):**
