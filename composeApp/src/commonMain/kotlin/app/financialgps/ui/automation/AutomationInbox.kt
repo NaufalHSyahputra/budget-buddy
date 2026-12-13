@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.dp
 import app.financialgps.automation.*
 import app.financialgps.data.AutomationInboxState
 import app.financialgps.domain.DebtDirection
-import app.financialgps.domain.formatIdr
 import app.financialgps.resources.*
 import app.financialgps.ui.components.*
 import app.financialgps.ui.navigation.KeyboardAction
@@ -38,6 +37,7 @@ internal fun AutomationBanner(count: Int, open: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StagingInboxScreen(
     state: AutomationInboxState, busy: Boolean, masked: Boolean,
@@ -80,14 +80,15 @@ internal fun StagingInboxScreen(
                             SingleLineText((if (masked) null else draft.merchant) ?: draft.type.label(), style = LocalAppTypography.current.titleMd)
                             SingleLineText(draft.source.label(), style = LocalAppTypography.current.bodySm, color = colors.onSurfaceVariant)
                         }
-                        Text(if (masked) "••••" else draft.amount.takeIf { it > 0 }?.formatIdr() ?: "Set amount",
-                            style = LocalAppTypography.current.labelLg.tabularNumerals())
+                        if (masked || draft.amount > 0) PrivacyAmountText(draft.amount, masked)
+                        else Text("Set amount", style = LocalAppTypography.current.labelLg.tabularNumerals())
                     }
                     draft.reviewReason?.let { reason ->
-                        Text(reason, style = LocalAppTypography.current.bodySm, color = colors.onSurfaceVariant)
+                        Text(if (masked) "Needs review" else reason, style = LocalAppTypography.current.bodySm,
+                            color = colors.onSurfaceVariant)
                     }
-                    DraftChoices(draft, directory, !busy, onUpdate)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    if (!masked) DraftChoices(draft, directory, !busy, onUpdate)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         TextButton({ onDismiss(draft) }, enabled = !busy) { Text("Dismiss") }
                         TextButton({ onEdit(draft) }, enabled = !busy) { Text("Edit") }
                         Button({ onConfirm(draft) }, enabled = !busy && draft.isComplete(directory)) { Text("Confirm") }

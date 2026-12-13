@@ -1,0 +1,46 @@
+name: Verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+      - name: Check runner prerequisites
+        shell: bash
+        run: |
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          command -v google-chrome
+      - name: Run regression suites and package local artifacts
+        run: |
+          ./gradlew :composeApp:jvmTest :composeApp:testDebugUnitTest :composeApp:testReleaseUnitTest \
+            :composeApp:verifySqlDelightMigration :composeApp:lintDebug :composeApp:lintRelease \
+            :composeApp:assembleDebug :composeApp:assembleRelease :composeApp:bundleRelease \
+            :composeApp:createDistributable :composeApp:wasmJsBrowserTest :composeApp:wasmJsBrowserDistribution \
+            --max-workers=1 --continue --console=plain
+      - name: Verify packaged versions, Android SDK levels, alignment, and files
+        run: bash scripts/verify-build-artifacts.sh
+      - name: Record optional gates
+        if: always()
+        run: |
+          echo 'Native model inference and the ledger benchmark need opt-in local inputs. Hosted Turso, physical devices, production signing and publishing run separately.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Android runtime verification runs separately on API 36 (primary) and APIs 34–35 (compatibility).' >> "$GITHUB_STEP_SUMMARY"

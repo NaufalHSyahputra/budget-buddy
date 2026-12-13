@@ -175,6 +175,88 @@ class IntelligenceStoreTest {
     }
 
     @Test
+    fun subscriptionConfirmationRejectsEditedAmountsEvenWhenEvidenceIdsMatch() = fixture { store ->
+        val ids = (10..12).map { month -> expense(store, LocalDate(2026, month, 8), 100_000, "Streaming") }
+        val original = store.intelligence.overview(period).subscriptions.single()
+        store.listTransactions().filter { it.id in ids }.forEach { entry ->
+            store.editTransaction(entry.id, entry.details.copy(amount = 150_000), zone = TimeZone.UTC)
+        }
+        val revised = store.intelligence.overview(period).subscriptions.single()
+        assertEquals(original.evidence, revised.evidence)
+        assertEquals(original.fingerprint, revised.fingerprint)
+        assertEquals(150_000L, revised.amount.idr)
+        assertFails { store.intelligenceLocal.confirmSubscription(original, today, TimeZone.UTC) }
+        assertTrue(store.snapshot().recurringSeries.isEmpty())
+        store.intelligenceLocal.confirmSubscription(revised, today, TimeZone.UTC)
+        assertEquals(150_000L, store.snapshot().recurringSeries.single().amount)
+    }
+
+    @Test
+    fun concurrentConfirmationThroughAnAliasCreatesOneSchedule() = fixture { store ->
+        store.intelligenceLocal.split("Family streaming plan", "Screen Media")
+        val id = store.intelligenceLocal.state(0).merchants.merchants.single().id
+        store.intelligenceLocal.addAlias(id, "Screen Media Digital")
+        for (month in 10..12) {
+            val name = if (month == 11) "Screen Media Digital" else "Screen Media"
+            expense(store, LocalDate(2026, month, 8), 100_000, name)
+        }
+        val candidate = store.intelligence.overview(period).subscriptions.single()
+        val workers = Executors.newFixedThreadPool(4)
+        try {
+            val results = workers.invokeAll(List(8) {
+                Callable { runCatching { store.intelligenceLocal.confirmSubscription(candidate, today, TimeZone.UTC) }.isSuccess }
+            })
+            assertEquals(1, results.count { it.get() })
+        } finally {
+            workers.shutdown()
+        }
+        assertEquals("Family streaming plan", store.snapshot().recurringSeries.single().title)
+        assertTrue(store.intelligence.overview(period).subscriptions.isEmpty())
+    }
+
+    @Test
+    fun archivingWalletRetainsPostedSpendingAndRemovesItsSubscriptionSuggestion() = fixture { store ->
+        for (month in 10..12) expense(store, LocalDate(2026, month, 8), 100_000, "Streaming")
+        val before = store.intelligence.overview(period)
+        val candidate = before.subscriptions.single()
+        store.removeAccount(candidate.wallet, AccountRemoval.ARCHIVE)
+        val after = store.intelligence.overview(period)
+        assertEquals(before.summary.spending, after.summary.spending)
+        assertTrue(after.subscriptions.isEmpty())
+        assertFails { store.intelligenceLocal.confirmSubscription(candidate, today, TimeZone.UTC) }
+    }
+
+    @Test
+    fun monthEndSubscriptionKeepsItsCalendarAnchorAfterApril() = fixture { store ->
+        val dates = listOf(LocalDate(2024, 2, 29), LocalDate(2024, 3, 31), LocalDate(2024, 4, 30))
+        dates.forEach { expense(store, it, 100_000, "Hosting") }
+        val date = LocalDate(2024, 5, 2)
+        val may = IntelligencePeriod(DateRange(date, date), date, TimeZone.UTC)
+        val candidate = store.intelligence.overview(may).subscriptions.single()
+        assertEquals(31, candidate.billingDay)
+        store.intelligenceLocal.confirmSubscription(candidate, date, TimeZone.UTC)
+        assertEquals(31, store.snapshot().recurringSeries.single().schedule.dayOfMonth)
+    }
+
+    @Test
+    fun anomalyRecomputesAfterHistoricalEditsBackdatingAndDeletes() = fixture { store ->
+        store.intelligenceLocal.save(IntelligencePreferences(anomaliesEnabled = true, historyWeeks = 3))
+        val historical = (1..3).map { expense(store, today.plusDays(-7 * it), 100_000) }
+        val current = expense(store, today, 275_000)
+        assertEquals(listOf(current), store.intelligence.overview(period).anomalies.single().evidence)
+        store.listTransactions().filter { it.id in historical.take(2) }.forEach {
+            store.editTransaction(it.id, it.details.copy(amount = 250_000), zone = TimeZone.UTC)
+        }
+        assertTrue(store.intelligence.overview(period).anomalies.isEmpty())
+        val row = store.listTransactions().single { it.id == current }
+        store.editTransaction(current, row.details.copy(transactionAt = today.plusDays(-40).atStartOfDayIn(TimeZone.UTC)),
+            zone = TimeZone.UTC)
+        assertNull(store.intelligence.overview(period).summary.spending)
+        store.deleteTransaction(current)
+        assertFalse(current in store.intelligence.overview(period).evidence)
+    }
+
+    @Test
     fun paidTimelineEventAndBriefingDeliveryDoNotDuplicate() = fixture { store ->
         val wallet = store.listAccounts().first().id
         val category = store.listCategories().single { it.name == "Food & Drinks" }.id

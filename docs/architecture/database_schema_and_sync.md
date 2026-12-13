@@ -2,7 +2,7 @@
 
 [Docs index](../INDEX.md)
 
-BudgetBuddy v2.1.0 (`VERSION_CODE = 19`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `16.sqm`](../INDEX.md#database-migrations) to older files. `16.sqm` migrates version 16 to 17. Fresh and migrated databases report `PRAGMA user_version = 17`.
+The BudgetBuddy v2.1.1 release candidate (`VERSION_CODE = 20`) stores its ledger in SQLite. SQLDelight defines the current schema and queries in [`Finance.sq`](../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/Finance.sq) and applies [`1.sqm` through `16.sqm`](../INDEX.md#database-migrations) to older files. `16.sqm` migrates version 16 to 17. Fresh and migrated databases report `PRAGMA user_version = 17`.
 
 [`FinanceSchema`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/FinanceSchema.kt) opens databases with foreign keys enabled and validates SQLite integrity and foreign keys during restore. [`SQLitePortabilityService`](../../composeApp/src/commonMain/kotlin/app/financialgps/data/SQLitePortabilityService.kt) stages and migrates an older supported backup before replacing the active file. Keep all related financial writes in one SQLite transaction. IDR amounts use SQLite integers and Kotlin `Long`. System categories for initial balances and balance corrections stay out of category pickers and income and expense totals. An expense category can have at most one active budget.
 
@@ -103,8 +103,10 @@ Optional encryption uses PBKDF2 with SHA-256 to derive a 256-bit key from a pass
 
 ## Financial intelligence
 
-`IntelligenceService` reads a consistent local ledger snapshot. A single-entry cache is keyed by the store revision, as-of date, selected period, and time zone. Ledger writes, sync merges, and restore invalidate the previous projections through the store revision. Spending follows the Reports inclusion rules. Budgets use their own period and rollover rules. Net worth uses the current recorded balances and asset values.
+`IntelligenceService` reads a consistent local ledger snapshot. The summary cache holds one revision, as-of date, selected period, and time zone. Ledger writes, sync merges, and restore invalidate that summary through the store revision. The overview recomputes from a bounded query. Spending follows the Reports inclusion rules. Budgets use their own period and rollover rules. Current net worth uses active wallets, recorded liabilities, and visible asset values. Reports retains its all-wallet historical reconstruction.
 
 `16.sqm` adds six device-local tables. Preferences, dismissed insight evidence IDs, confirmed aliases, action counts, and the last successful briefing claim travel in SQLite backups. Each restore uses the existing schema validator. Raw capture text, model prompts, and secrets are outside the new data. Existing synchronized merchant memory and remote schema are untouched. An older application cannot open a schema 17 backup.
 
-Aliases resolve from explicit user links. A shared alias routes captured transactions to review. The local alias category can prefill a draft after confirmation history and grants no authority to post automatically. Subscription candidates use three posted observations and become manual-confirm recurring plans only after user approval.
+Aliases resolve from explicit user links. A shared alias routes captured transactions to review. The local alias category can prefill a draft after confirmation history and grants no authority to post automatically. Subscription candidates use three posted observations for an active wallet. Confirmation checks the current amount, cadence, evidence and billing day, then creates a manual-confirm plan linked to the observed merchant name. Consecutive monthly dates within a four-day band can qualify after a billing shift. Three month-end payments keep a month-end schedule. Rejected suggestions remain suppressed until the typical amount changes by more than 10% for that merchant, cadence, wallet and category.
+
+Dismissals suppress an anomaly group for its local comparison week. Anomalies recompute from current posted evidence and equivalent weekdays. The evidence dialog closes when the ledger revision, reporting period, or timezone changes.

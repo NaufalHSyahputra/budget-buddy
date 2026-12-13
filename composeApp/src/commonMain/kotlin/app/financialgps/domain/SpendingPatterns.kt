@@ -30,8 +30,10 @@ internal sealed interface MerchantMatch {
 internal class MerchantDirectory(val merchants: List<MerchantIdentity>) {
     private val aliases = merchants.flatMap { merchant -> merchant.aliases.map { it to merchant } }.groupBy({ it.first }, { it.second })
 
-    fun resolve(name: String?): MerchantMatch {
-        val matches = aliases[merchantKey(name)].orEmpty()
+    fun resolve(name: String?): MerchantMatch = resolveKey(merchantKey(name))
+
+    internal fun resolveKey(key: String?): MerchantMatch {
+        val matches = aliases[key].orEmpty()
         return when (matches.size) {
             0 -> MerchantMatch.Unknown
             1 -> MerchantMatch.Confirmed(matches.single())
@@ -39,12 +41,12 @@ internal class MerchantDirectory(val merchants: List<MerchantIdentity>) {
         }
     }
 
-    fun matchesRecurring(name: String?, recurringKeys: Set<String>, recurringMerchants: Set<String>): Boolean =
-        merchantKey(name) in recurringKeys ||
-            (resolve(name) as? MerchantMatch.Confirmed)?.merchant?.id in recurringMerchants
+    fun matchesRecurring(key: String?, recurringKeys: Set<String>, recurringMerchants: Set<String>): Boolean =
+        key in recurringKeys ||
+            (recurringMerchants.isNotEmpty() && (resolveKey(key) as? MerchantMatch.Confirmed)?.merchant?.id in recurringMerchants)
 
     fun recurringMerchants(recurringKeys: Set<String>): Set<String> = recurringKeys.mapNotNullTo(mutableSetOf()) {
-        (resolve(it) as? MerchantMatch.Confirmed)?.merchant?.id
+        (resolveKey(it) as? MerchantMatch.Confirmed)?.merchant?.id
     }
 
     // Shared words can surface a suggestion, but never change an exact match.
@@ -70,16 +72,21 @@ internal data class SpendingAnomaly(
 internal data class SubscriptionCandidate(
     val fingerprint: String, val merchant: String, val cadence: RecurringCadence, val amount: Money,
     val lastDate: LocalDate, val wallet: Long, val category: Long, val evidence: List<Long>,
+    val billingDay: Int,
 )
 
 private data class MerchantExpense(val entry: LedgerEntry, val date: LocalDate, val key: String, val label: String)
 
-private fun merchantExpenses(ledger: List<LedgerEntry>, merchants: MerchantDirectory, zone: TimeZone) =
+private fun merchantExpenses(
+    ledger: List<LedgerEntry>, merchants: MerchantDirectory, zone: TimeZone,
+    normalizedKeys: MutableMap<String, String>,
+) =
     ledger.mapNotNull { entry ->
         val name = entry.details.rawMerchant?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
-        val key = merchantKey(name)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val key = normalizedKeys.getOrPut(name) { SmartCategorizationEngine.normalizeKeyword(name) }
+            .takeIf(String::isNotBlank) ?: return@mapNotNull null
         val date = entry.details.transactionAt.toLocalDateTime(zone).date
-        when (val match = merchants.resolve(name)) {
+        when (val match = merchants.resolveKey(key)) {
             is MerchantMatch.Confirmed -> MerchantExpense(entry, date, "confirmed:${match.merchant.id}", match.merchant.name)
             is MerchantMatch.Ambiguous -> null
             MerchantMatch.Unknown -> MerchantExpense(entry, date, "raw:$key", name)
@@ -95,6 +102,11 @@ private fun eligibleSpending(ledger: List<LedgerEntry>, categories: List<Categor
     }
 }
 
+private fun LedgerEntry.recurringKey(normalizedKeys: MutableMap<String, String>): String? =
+    (details.rawMerchant ?: details.title)?.trim()?.let { name ->
+        normalizedKeys.getOrPut(name) { SmartCategorizationEngine.normalizeKeyword(name) }
+    }
+
 internal fun spendingAnomalies(
     ledger: List<LedgerEntry>, categories: List<Category>, merchants: MerchantDirectory,
     today: LocalDate, zone: TimeZone, preferences: IntelligencePreferences,
@@ -103,14 +115,15 @@ internal fun spendingAnomalies(
     if (!preferences.anomaliesEnabled) return emptyList()
     val start = today.plusDays(-today.dayOfWeek.ordinal)
     val range = DateRange(start, today)
-    val oldest = start.plusDays(-7 * preferences.historyWeeks)
+    val history = DateRange(start.plusDays(-7 * preferences.historyWeeks), today).inTimeZone(zone)
     val recurringMerchants = merchants.recurringMerchants(knownRecurring)
+    val normalizedKeys = mutableMapOf<String, String>()
     val expenses = eligibleSpending(ledger, categories).filter {
-        !merchants.matchesRecurring(it.details.rawMerchant ?: it.details.title, knownRecurring, recurringMerchants) &&
-            it.details.transactionAt.toLocalDateTime(zone).date in DateRange(oldest, today)
+        it.details.transactionAt in history &&
+            !merchants.matchesRecurring(it.recurringKey(normalizedKeys), knownRecurring, recurringMerchants)
     }
     val groups = buildList {
-        for ((key, rows) in merchantExpenses(expenses, merchants, zone).groupBy { it.key }) {
+        for ((key, rows) in merchantExpenses(expenses, merchants, zone, normalizedKeys).groupBy { it.key }) {
             add(Triple("merchant:$key", rows.first().label, rows.map { it.entry }))
         }
         val names = categories.associate { it.id to it.name }
@@ -145,22 +158,27 @@ internal fun spendingAnomalies(
 internal fun subscriptions(
     ledger: List<LedgerEntry>, categories: List<Category>, merchants: MerchantDirectory,
     today: LocalDate, zone: TimeZone, knownRecurring: Set<String>,
+    activeWallets: Set<Long>,
 ): List<SubscriptionCandidate> {
     val range = DateRange(today.plusDays(-365), today).inTimeZone(zone)
     val recurringMerchants = merchants.recurringMerchants(knownRecurring)
+    val normalizedKeys = mutableMapOf<String, String>()
     val expenses = eligibleSpending(ledger, categories).filter {
-        it.details.transactionAt in range &&
-            !merchants.matchesRecurring(it.details.rawMerchant ?: it.details.title, knownRecurring, recurringMerchants)
+        it.details.accountId in activeWallets && it.details.transactionAt in range &&
+            !merchants.matchesRecurring(it.recurringKey(normalizedKeys), knownRecurring, recurringMerchants)
     }
-    return merchantExpenses(expenses, merchants, zone).groupBy { it.key }.values.mapNotNull { group ->
+    return merchantExpenses(expenses, merchants, zone, normalizedKeys).groupBy { it.key }.values.mapNotNull { group ->
         val recent = group.sortedWith(compareBy<MerchantExpense> { it.date }.thenBy { it.entry.id }).takeLast(3)
         if (recent.size != 3) return@mapNotNull null
         val latest = recent.last()
         val intervals = recent.zipWithNext { a, b -> a.date.daysUntil(b.date) }
+        val dates = recent.map(MerchantExpense::date)
+        val monthInterval = dates.zipWithNext { a, b -> (b.year - a.year) * 12 + b.month.ordinal - a.month.ordinal }
+        val shiftedMonthly = monthInterval.all { it == 1 } && dates.maxOf(LocalDate::day) - dates.minOf(LocalDate::day) <= 4
         val cadence = when {
             intervals.all { it in 6..8 } -> RecurringCadence.WEEKLY
             intervals.all { it in 12..16 } -> RecurringCadence.BIWEEKLY
-            intervals.all { it in 26..33 } -> RecurringCadence.MONTHLY
+            intervals.all { it in 26..33 } || shiftedMonthly -> RecurringCadence.MONTHLY
             intervals.all { it in 84..98 } -> RecurringCadence.QUARTERLY
             else -> return@mapNotNull null
         }
@@ -171,8 +189,9 @@ internal fun subscriptions(
         val amounts = recent.map { it.entry.details.amount }
         val typical = median(amounts)
         if (compareReportProducts(amounts.max() - amounts.min(), 100, typical, 10) > 0) return@mapNotNull null
+        val day = if (cadence.weeks == 0 && dates.all { it.plusDays(1).day == 1 }) 31 else latest.date.day
         SubscriptionCandidate(fingerprint("subscription:${latest.key}:$cadence:${details.accountId}:$category"),
-            latest.label, cadence, Money(typical), latest.date, details.accountId, category, recent.map { it.entry.id })
+            latest.label, cadence, Money(typical), latest.date, details.accountId, category, recent.map { it.entry.id }, day)
     }.sortedWith(compareByDescending<SubscriptionCandidate> { it.lastDate }.thenBy { it.fingerprint }).take(20)
 }
 

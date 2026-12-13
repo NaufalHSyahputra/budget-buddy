@@ -36,7 +36,8 @@ internal class IntelligenceService(private val store: FinanceStore) {
             spendingAnomalies(snapshot.ledger, snapshot.categories, local.merchants,
                 period.asOf, period.zone, local.preferences, recurring).filterNot { it.fingerprint in local.dismissed },
             subscriptions(snapshot.ledger, snapshot.categories, local.merchants,
-                period.asOf, period.zone, recurring).filterNot { it.isSuppressedBy(local.dismissed[it.fingerprint]) },
+                period.asOf, period.zone, recurring, snapshot.activeIntelligenceWallets())
+                .filterNot { it.isSuppressedBy(local.dismissed[it.fingerprint]) },
             snapshot.ledger.associateBy(LedgerEntry::id))
     }
 
@@ -49,6 +50,9 @@ internal class IntelligenceService(private val store: FinanceStore) {
         return result
     }
 }
+
+internal fun FinanceSnapshot.activeIntelligenceWallets() =
+    accounts.filterNot(Account::isArchived).mapTo(mutableSetOf(), Account::id)
 
 internal fun FinanceStore.intelligenceSnapshot(period: IntelligencePeriod): FinanceSnapshot = read {
     val (dates, asOf, zone) = period
@@ -64,7 +68,8 @@ internal fun FinanceStore.intelligenceSnapshot(period: IntelligencePeriod): Fina
     val ledgerRange = DateRange(start, asOf).inTimeZone(zone)
     val history = dates.inTimeZone(zone)
     val assetBook = readAssetBook()
-    val ledger = filteredTransactions(TransactionFilter(period = ledgerRange), assetBook.events)
+    val ledger = ledgerEntries(intelligenceTransactions(ledgerRange.start.databaseBoundary(),
+        ledgerRange.endExclusive.databaseBoundary()).executeAsList(), assetBook.events)
     val olderBudgetIds = added.filter { it.draft.start == null }.map { it.id }
     val older = if (olderBudgetIds.isEmpty()) emptyList() else
         intelligenceOlderAddedExpenses(olderBudgetIds, ledgerRange.start.databaseBoundary()).executeAsList().map { it.toDomain() }

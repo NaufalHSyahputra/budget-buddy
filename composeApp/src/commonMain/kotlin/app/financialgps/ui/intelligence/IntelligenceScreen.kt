@@ -46,28 +46,30 @@ internal fun IntelligenceScreen(
     var range by remember { mutableStateOf(BriefingPeriod.WEEK) }
     var section by remember { mutableStateOf(IntelligenceSection.OVERVIEW) }
     var settings by remember { mutableStateOf(false) }
-    var showingEvidence by remember { mutableStateOf<List<Long>?>(null) }
+    val revision by store.revision.collectAsState()
+    var showingEvidence by remember(store, revision, today, zone, range) { mutableStateOf<List<Long>?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val revision by store.revision.collectAsState()
-    val result by produceState<Result<IntelligenceOverview>?>(null, store, revision, today, zone, range, retry) {
-        try {
-            value = Result.success(withContext(storageDispatcher) {
-                val start = when (range) {
-                    BriefingPeriod.DAY -> today
-                    BriefingPeriod.WEEK -> today.plusDays(-today.dayOfWeek.ordinal)
-                    BriefingPeriod.MONTH -> LocalDate(today.year, today.month, 1)
-                }
-                store.intelligence.overview(IntelligencePeriod(DateRange(start, today), today, zone))
-            })
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            value = Result.failure(failure)
+    val result = key(store, revision, today, zone, range, retry) {
+        produceState<Result<IntelligenceOverview>?>(null) {
+            try {
+                value = Result.success(withContext(storageDispatcher) {
+                    val start = when (range) {
+                        BriefingPeriod.DAY -> today
+                        BriefingPeriod.WEEK -> today.plusDays(-today.dayOfWeek.ordinal)
+                        BriefingPeriod.MONTH -> LocalDate(today.year, today.month, 1)
+                    }
+                    store.intelligence.overview(IntelligencePeriod(DateRange(start, today), today, zone))
+                })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                value = Result.failure(failure)
+            }
         }
-    }
+    }.value
 
     fun change(operation: () -> Unit, done: () -> Unit = {}) {
         if (busy) return
@@ -132,7 +134,8 @@ internal fun IntelligenceScreen(
             summary.position?.let { net ->
                 var showBreakdown by remember { mutableStateOf(false) }
                 FinanceCard(Modifier.fillMaxWidth()) {
-                    Text("Net worth · as of $today", style = typography.titleMd)
+                    Text("Current net worth", style = typography.titleMd)
+                    Text("As of ${summary.period.asOf}", style = typography.bodySm)
                     Metric("Assets minus liabilities", Money(net.netBalance), masked)
                     Metric("Assets", Money(net.have), masked)
                     Metric("Liabilities", Money(net.owe), masked)
@@ -186,7 +189,8 @@ internal fun IntelligenceScreen(
         IntelligenceSection.TIMELINE -> {
             FinanceCard(Modifier.fillMaxWidth()) {
                 Text("Briefing · as of $today", style = typography.titleMd)
-                Text("${content.briefing.pendingDrafts} drafts to review")
+                val drafts = content.briefing.pendingDrafts
+                Text(if (drafts == 1) "1 draft to review" else "$drafts drafts to review")
                 if (content.briefing.pendingDrafts > 0)
                     TextButton({ onAction(IntelligenceAction.DRAFTS) }) { Text("Open Draft Inbox") }
             }

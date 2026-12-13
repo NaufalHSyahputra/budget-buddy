@@ -92,15 +92,16 @@ internal class IntelligenceRepository(private val store: FinanceStore) {
         val snapshot = store.intelligenceSnapshot(IntelligencePeriod(DateRange(today, today), today, zone))
         val state = state(snapshot.pendingStagingCount)
         val current = subscriptions(snapshot.ledger, snapshot.categories, state.merchants, today, zone,
-            snapshot.recurringSeries.activeMerchantKeys()).singleOrNull {
-                it.fingerprint == candidate.fingerprint && it.evidence == candidate.evidence && !it.isSuppressedBy(state.dismissed[it.fingerprint])
+            snapshot.recurringSeries.activeMerchantKeys(), snapshot.activeIntelligenceWallets()).singleOrNull {
+                it == candidate && !it.isSuppressedBy(state.dismissed[it.fingerprint])
             } ?: error("This subscription changed. Review the current suggestion.")
         val schedule = if (current.cadence.weeks > 0)
             RecurringSchedule(current.cadence, dayOfWeek = current.lastDate.dayOfWeek.ordinal + 1)
-        else RecurringSchedule(current.cadence, dayOfMonth = current.lastDate.day)
+        else RecurringSchedule(current.cadence, dayOfMonth = current.billingDay)
         var next = schedule.next(current.lastDate)
         while (next < today) next = schedule.next(next)
-        store.recurring.save(RecurringSeries("", current.merchant, current.merchant, TransactionType.EXPENSE,
+        val rawMerchant = snapshot.ledger.first { it.id == current.evidence.last() }.details.rawMerchant
+        store.recurring.save(RecurringSeries("", current.merchant, rawMerchant, TransactionType.EXPENSE,
             current.amount.idr, current.wallet, current.category, schedule, next), zone)
     }
 

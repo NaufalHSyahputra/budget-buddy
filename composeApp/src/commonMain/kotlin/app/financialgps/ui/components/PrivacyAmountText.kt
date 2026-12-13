@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -53,7 +54,8 @@ fun PrivacyAmountText(
     hero: Boolean = false,
 ) {
     val value = if (masked) MaskedIdr else amount.formatIdr(showPlus)
-    FittedNumberText(value, modifier, style, color, textAlign, hero)
+    val accessibleModifier = if (masked) modifier.clearAndSetSemantics { contentDescription = "Amount hidden" } else modifier
+    FittedNumberText(value, accessibleModifier, style, color, textAlign, hero)
 }
 
 @Composable

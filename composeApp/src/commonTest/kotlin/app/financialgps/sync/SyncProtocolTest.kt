@@ -8,8 +8,8 @@ import kotlin.test.*
 class SyncProtocolTest {
     @Test
     fun releaseAndClockWidth() {
-        assertEquals("2.1.0", AppInfo.VERSION_NAME)
-        assertEquals(19, AppInfo.VERSION_CODE)
+        assertEquals("2.1.1", AppInfo.VERSION_NAME)
+        assertEquals(20, AppInfo.VERSION_CODE)
         val clock = HybridLogicalClock("device-a")
         assertEquals("0000000000001000:000000:device-a", clock.tick(1000))
         val later = clock.tick(900)

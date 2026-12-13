@@ -135,7 +135,7 @@ android {
 
     defaultConfig {
         applicationId = "app.financialgps"
-        minSdk = 24
+        minSdk = 34
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName

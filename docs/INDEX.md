@@ -1,6 +1,6 @@
 # BudgetBuddy documentation
 
-BudgetBuddy [v2.1.0 (build 19)](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt) uses SQLite schema version 17. See [database migrations](#database-migrations) for the upgrade history.
+The BudgetBuddy [v2.1.1 release candidate (build 20)](../composeApp/src/commonMain/kotlin/app/financialgps/AppInfo.kt) uses SQLite schema version 17. See [database migrations](#database-migrations) for the upgrade history.
 
 ## Start here
 
@@ -57,6 +57,8 @@ For v2.0.0, start with the [automation overview](specs/releases/automation_v2_0_
 | v1.1 | [Transfer admin fee](specs/releases/v1_1_transfer_admin_fee.md) | `1.sqm` |
 
 For v2.1.0, see the [changelog](releases/v2.1.0-changelog.md) and [verification report](releases/v2.1.0-verification.md).
+
+For the v2.1.1 candidate, see the [verification report](releases/post-v2.1-hardening-verification.md) and [release materials](releases/v2.1.1-release-materials.md). The [hardening audit](reviews/post-v2.1-hardening-audit.md) records the original findings, synthetic fixtures, and performance measurements.
 
 ## Database migrations
 

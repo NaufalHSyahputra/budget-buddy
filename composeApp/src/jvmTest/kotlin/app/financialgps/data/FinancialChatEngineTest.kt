@@ -2,10 +2,16 @@ package app.financialgps.data
 
 import app.financialgps.automation.*
 import app.financialgps.domain.*
+import app.financialgps.ui.automation.AssistantLine
+import app.financialgps.ui.automation.AssistantSession
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -166,6 +172,37 @@ class FinancialChatEngineTest {
         override val isSupported = true
         private var index = 0
         override suspend fun complete(prompt: String, grammar: String, timeoutMillis: Long): String? = outputs.getOrNull(index++)
+    }
+
+    @Test
+    fun assistantFinishesRememberingACommitWhenItsUiIsCancelled() = withStore { store ->
+        runBlocking {
+            val cash = store.listAccounts().first().id
+            val food = store.listCategories().single { it.name == "Food & Drinks" }.id
+            val proposal = FinancialProposal.Transaction(TransactionAction.EXPENSE, 20_000, cash, categoryId = food)
+            val engine = FinancialChatEngine(store, NoOpLocalSlmEngine, TimeZone.UTC, clock)
+            val session = AssistantSession().apply { lines.add(AssistantLine(proposal = proposal)) }
+            val committed = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            val first = launch {
+                session.confirm(0, proposal) {
+                    engine.confirm(it)
+                    committed.complete(Unit)
+                    check(release.await(10, TimeUnit.SECONDS))
+                }
+            }
+            try {
+                committed.await()
+                assertFalse(session.confirm(0, proposal, engine::confirm))
+                first.cancel()
+            } finally {
+                release.countDown()
+            }
+            first.join()
+            assertTrue(session.lines.single().saved)
+            assertFalse(session.confirm(0, proposal, engine::confirm))
+            assertEquals(1, store.listTransactions().count { it.details.amount == 20_000L })
+        }
     }
 
     private fun withStore(test: (FinanceStore) -> Unit) {

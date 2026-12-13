@@ -3,6 +3,7 @@ package app.financialgps.sync
 import app.financialgps.data.FinanceSchema
 import app.financialgps.data.FinanceStore
 import app.financialgps.data.FileDatabasePortabilityService
+import app.financialgps.data.IntelligenceAction
 import app.financialgps.data.OpeningWallet
 import app.financialgps.data.SQLiteConnection
 import app.financialgps.data.longValue
@@ -11,6 +12,7 @@ import app.financialgps.data.removeSyncSchema
 import app.financialgps.domain.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.*
@@ -305,6 +307,63 @@ class SQLiteSyncTest {
             } finally {
                 folder.deleteRecursively()
             }
+        }
+    }
+
+    @Test
+    fun intelligenceStaysLocalAndConfirmedSchedulesSyncWithLedgerEvidence() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-intelligence-sync").toFile()
+        try {
+            val today = LocalDate(2026, 12, 11)
+            val zone = TimeZone.UTC
+            val clock = TestClock(today.atStartOfDayIn(zone).toEpochMilliseconds())
+            val left = FinanceStore(folder.resolve("left.db").path, clock)
+            val right = FinanceStore(folder.resolve("right.db").path, clock)
+            val remote = MockHrana()
+            val a = engine(left, remote, clock)
+            val b = engine(right, remote, clock)
+            val cash = left.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 5_000_000))
+            val category = left.listCategories().single { it.name == "Food & Drinks" }.id
+            fun post(amount: Long, at: LocalDate, name: String) = left.recordTransaction(
+                TransactionDetails(TransactionType.EXPENSE, amount, cash, categoryId = category,
+                    transactionAt = at.atStartOfDayIn(zone), rawMerchant = name), zone, allowRuleCategory = false).single()
+
+            for (week in 1..3) post(50_000, today.plusDays(-7 * week), "Grocer")
+            val outlier = post(200_000, today, "Grocer")
+            for (month in 10..12) post(100_000, LocalDate(2026, month, 8), "Streaming")
+            left.intelligenceLocal.split("Media plan", "Streaming")
+            val identity = left.intelligenceLocal.state(0).merchants.merchants.single()
+            left.intelligenceLocal.addAlias(identity.id, "Local alias only")
+            left.intelligenceLocal.save(IntelligencePreferences(personalization = true))
+            left.intelligenceLocal.recordAction(IntelligenceAction.BUDGETS)
+            val period = IntelligencePeriod(DateRange(today.plusDays(-6), today), today, zone)
+            left.intelligenceLocal.confirmSubscription(left.intelligence.overview(period).subscriptions.single(), today, zone)
+
+            val inputs = SyncSettingsInput("libsql://example.turso.io", "demo-token", true, "test passphrase")
+            assertTrue(a.connect(inputs))
+            assertSynced(a)
+            assertTrue(b.connect(inputs))
+            assertSynced(b)
+            assertEquals(IntelligencePreferences(), right.intelligenceLocal.preferences())
+            assertTrue(right.intelligenceLocal.state(0).merchants.merchants.isEmpty())
+            assertEquals(IntelligenceAction.NEW_TRANSACTION, right.intelligenceLocal.state(0).actions.first())
+            assertEquals("Media plan", right.snapshot().recurringSeries.single().title)
+            assertTrue(remote.all("recurring_transactions").single().text("title")!!.startsWith(SyncFieldCipher.prefix))
+            assertTrue(right.intelligence.overview(period).subscriptions.isEmpty())
+
+            right.intelligenceLocal.save(IntelligencePreferences(anomaliesEnabled = true, historyWeeks = 3))
+            val reported = right.intelligence.overview(period).anomalies.single()
+            assertEquals(200_000L, reported.current.idr)
+            left.deleteTransaction(outlier)
+            assertSynced(a)
+            assertSynced(b)
+            val updated = right.intelligence.overview(period)
+            assertTrue(updated.anomalies.isEmpty())
+            assertTrue(reported.evidence.none { it in updated.evidence })
+            assertEquals(balances(left), balances(right))
+            FinanceSchema.open(right.path.toString()).use(FinanceSchema::validateBackup)
+        } finally {
+            folder.deleteRecursively()
         }
     }
 

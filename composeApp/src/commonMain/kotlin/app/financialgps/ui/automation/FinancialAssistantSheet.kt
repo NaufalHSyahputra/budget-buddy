@@ -24,11 +24,36 @@ import app.financialgps.ui.navigation.LocalAppWindowSizeClass
 import app.financialgps.ui.theme.LocalAppTypography
 import app.financialgps.ui.theme.tabularNumerals
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class AssistantSession {
     val lines = mutableStateListOf<AssistantLine>()
+    var savingIndex by mutableStateOf<Int?>(null)
+        private set
+
+    // Call from the UI context. Finish recording the outcome even if the sheet closes during the write.
+    suspend fun confirm(index: Int, proposal: FinancialProposal, save: (FinancialProposal) -> Unit): Boolean {
+        val line = lines.getOrNull(index) ?: return false
+        if (savingIndex != null || line.saved || line.proposal != proposal) return false
+        savingIndex = index
+        lines[index] = line.copy(saveFailed = false)
+        return withContext(NonCancellable) {
+            try {
+                withContext(storageDispatcher) { save(proposal) }
+                lines[index] = line.copy(saved = true, saveFailed = false)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                lines[index] = line.copy(saveFailed = true)
+                false
+            } finally {
+                savingIndex = null
+            }
+        }
+    }
 }
 
 internal data class AssistantLine(
@@ -59,7 +84,6 @@ internal fun FinancialAssistantSheet(
     val typography = LocalAppTypography.current
     var input by remember { mutableStateOf("") }
     var thinking by remember { mutableStateOf(false) }
-    var savingIndex by remember { mutableStateOf<Int?>(null) }
     var recording by remember { mutableStateOf(false) }
     var speechSession by remember { mutableStateOf<SpeechSession?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -68,7 +92,7 @@ internal fun FinancialAssistantSheet(
     val speech = remember(platform, inbox.settings.voiceEngine, packStatuses) { platform.speech(inbox.settings.voiceEngine) }
     val localModelReady = platform.localSlm.isSupported
 
-    fun isBusy() = thinking || savingIndex != null
+    fun isBusy() = thinking || session.savingIndex != null
     val busy = isBusy()
 
     fun send(text: String) {
@@ -178,29 +202,17 @@ internal fun FinancialAssistantSheet(
                     }
                 } else ProposalCard(
                     proposal, inbox.directory, line.saved, editing = index == editIndex, busy = busy,
-                    saving = index == savingIndex, saveFailed = line.saveFailed,
+                    saving = index == session.savingIndex, saveFailed = line.saveFailed,
                     onChange = { session.lines[index] = line.copy(proposal = it, saveFailed = false) },
                     onEdit = {
                         if (index == editIndex) editIndex = null
                         else if (!onEdit(proposal) { session.lines[index] = AssistantLine("Saved in editor") }) editIndex = index
                     },
                     onSave = {
-                        if (!isBusy() && !line.saved) {
-                            savingIndex = index
+                        if (!isBusy()) {
                             problem = null
-                            session.lines[index] = line.copy(saveFailed = false)
                             scope.launch {
-                                try {
-                                    withContext(storageDispatcher) { engine.confirm(proposal) }
-                                    session.lines[index] = line.copy(saved = true, saveFailed = false)
-                                    editIndex = null
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    session.lines[index] = line.copy(saveFailed = true)
-                                } finally {
-                                    savingIndex = null
-                                }
+                                if (session.confirm(index, proposal, engine::confirm)) editIndex = null
                             }
                         }
                     },

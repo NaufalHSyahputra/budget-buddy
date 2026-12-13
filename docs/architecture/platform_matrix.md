@@ -4,6 +4,8 @@
 
 BudgetBuddy shares its Compose UI, finance rules, and SQLDelight schema across Android, Desktop (JVM), Web (WasmJS), and iOS. The platform entry points supply the SQLite connection and any integrations available on that target.
 
+BudgetBuddy v2.1.1 requires Android 14 (API 34). Android 16 (API 36) is the primary target, with Android 14 and 15 (API 35) in the compatibility matrix. The Android build uses compile and target SDK 36. Android 13 and older cannot install or upgrade to this release. See the [release verification report](../releases/post-v2.1-hardening-verification.md) for runtime results.
+
 | Capability | Android | Desktop (JVM) | Web (WasmJS) | iOS |
 | --- | --- | --- | --- | --- |
 | SQLite | `BundledSqlDelightDriver` wraps AndroidX `BundledSQLiteDriver`. The app stores its database in its private database directory. | Same bundled driver. The database is in the user's application data directory. | `BundledSqlDelightDriver` adapts a sql.js connection. The browser persists a SQLite snapshot in origin-specific local storage. HTTPS or localhost and Web Locks are required. Storage quotas apply. | Same bundled native driver. The database lives in Application Support. |
@@ -24,6 +26,8 @@ Android can also display a pairing QR code. On Desktop and Web, use a connection
 ## Data portability
 
 SQLite backups can contain account details and captured notification text. Restoring a backup issues a new device automation key.
+
+The Android system backup and device-transfer rules exclude the ledger and widget caches. BudgetBuddy rebuilds its widget snapshots from local data. Use the app’s `.db` export and restore for explicit backups.
 
 The browser database belongs to its origin. To move records to a different host or browser profile, export a `.db` backup and restore it in the new location.
 

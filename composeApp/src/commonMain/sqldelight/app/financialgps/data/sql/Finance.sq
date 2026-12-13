@@ -556,6 +556,11 @@ ORDER BY transaction_at DESC, created_at DESC, id DESC;
 transactionIdentities:
 SELECT i.* FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id WHERE t.deleted_at_epoch IS NULL;
 
+intelligenceTransactions:
+SELECT * FROM transactions
+WHERE deleted_at_epoch IS NULL AND transaction_at >= :from_time AND transaction_at < :until_time
+ORDER BY transaction_at DESC, created_at DESC, id DESC;
+
 intelligenceIdentities:
 SELECT i.* FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id
 WHERE t.deleted_at_epoch IS NULL AND t.transaction_at >= :from_time AND t.transaction_at < :until_time;

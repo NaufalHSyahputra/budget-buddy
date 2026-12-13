@@ -1178,7 +1178,11 @@ private fun MainShellContent(
                                         }
                                     }, onTransaction = ::openEntry)
                                 Page.AutomationInbox -> {
-                                    ScreenHeader("Draft Inbox", ::back)
+                                    ScreenHeader("Draft Inbox", ::back) {
+                                        TextButton({ masked = !masked }) {
+                                            Text(if (masked) "Show amounts" else "Hide amounts")
+                                        }
+                                    }
                                     error?.let { SetupError(it) }
                                     automationState?.let { state ->
                                         StagingInboxScreen(state, saving, masked,

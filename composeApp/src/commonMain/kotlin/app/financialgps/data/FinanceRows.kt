@@ -177,15 +177,11 @@ internal fun FinanceQueries.filteredTransactions(
     filter: TransactionFilter, events: List<AssetEvent>? = null,
 ): List<LedgerEntry> {
     val query = filter.keyword?.trim()?.takeIf { it.isNotEmpty() }
-    val excludedBudgetIds = addedBudgets().executeAsList().filter { it.exclude_from_category_budgets != 0L }
-        .mapTo(mutableSetOf()) { it.id.toString() }
-    val rows = transactions(
+    val saved = transactions(
         filter.period?.start?.databaseBoundary(), filter.period?.endExclusive?.databaseBoundary(),
         filter.accountId, filter.categoryId, null, null,
-    ).executeAsList().map { row ->
-        row.toDomain().copy(excludedFromCategoryBudgets = row.added_budget_id in excludedBudgetIds)
-    }
-        .attachAssetLinks(events ?: assetEvents().executeAsList().map(AssetEvents::toEvent))
+    ).executeAsList()
+    val rows = ledgerEntries(saved, events ?: assetEvents().executeAsList().map(AssetEvents::toEvent))
         .filter { filter.type == null || it.ledgerType == filter.type }
     if (query == null && filter.categoryIds == null && filter.debtId == null && !filter.reportCashflowOnly && !filter.categoryReviewOnly && filter.spendingTag == null) return rows
     val categories = categories().executeAsList().map(Categories::toDomain).associateBy(Category::id)
@@ -196,6 +192,14 @@ internal fun FinanceQueries.filteredTransactions(
         it.matchesReportScope(filter, categories[it.details.categoryId], debtSource, reviewed) &&
             it.matchesKeyword(query, accountNames::get) { id -> categories[id]?.name }
     }
+}
+
+internal fun FinanceQueries.ledgerEntries(rows: List<Transactions>, events: List<AssetEvent>): List<LedgerEntry> {
+    val excludedBudgetIds = addedBudgets().executeAsList().filter { it.exclude_from_category_budgets != 0L }
+        .mapTo(mutableSetOf()) { it.id.toString() }
+    return rows.map { row ->
+        row.toDomain().copy(excludedFromCategoryBudgets = row.added_budget_id in excludedBudgetIds)
+    }.attachAssetLinks(events)
 }
 
 internal fun FinanceQueries.readSettings(): AppSettings = settings().executeAsOne().toDomain()

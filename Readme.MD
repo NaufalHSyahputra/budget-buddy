@@ -2,7 +2,7 @@
 
 BudgetBuddy is a local-first personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Every device keeps its ledger in a local SQLite database. The app works without an account or an internet connection.
 
-The v2.1.0 branch uses `VERSION_CODE = 19`. Migration [`16.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/16.sqm) upgrades a v2.0.0 database to SQLite schema 17. See the [verification report](docs/releases/v2.1.0-verification.md) for the release status.
+The v2.1.1 release candidate uses `VERSION_CODE = 20`. Migration [`16.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/16.sqm) upgrades a v2.0.0 database to SQLite schema 17. See the [verification report](docs/releases/post-v2.1-hardening-verification.md) for the release status.
 
 New to Kotlin Multiplatform? [Start with a walkthrough of saving an expense, the source sets, and the tests](docs/contributing/first-kmp-change.md).
 
@@ -33,7 +33,9 @@ New to Kotlin Multiplatform? [Start with a walkthrough of saving an expense, the
 
 ### Android
 
-Use JDK 17, Android SDK Platform 36, and an emulator or device running Android 7.0 (API 24) or later. Open the project root in Android Studio, let Gradle sync, and run the `composeApp` configuration. If Gradle cannot find the SDK, set `sdk.dir` to your Android SDK path in `local.properties`.
+BudgetBuddy v2.1.1 requires Android 14 or later. Android 16 is the primary target, with Android 14 and 15 in the compatibility matrix. Android 13 and older cannot install or upgrade to v2.1.1.
+
+Build with JDK 17 and Android SDK Platform 36. Open the project in Android Studio, sync Gradle, and run the `composeApp` configuration on a supported device or emulator. If Gradle cannot find the SDK, set `sdk.dir` in `local.properties`.
 
 From the project root, you can also build or install the debug app with the Gradle wrapper. Connect a device or start an emulator before installing.
 
