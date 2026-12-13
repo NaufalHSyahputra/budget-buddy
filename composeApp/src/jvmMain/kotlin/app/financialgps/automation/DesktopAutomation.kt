@@ -3,6 +3,7 @@ package app.financialgps.automation
 import app.financialgps.data.FinanceStore
 import app.financialgps.quickactions.DesktopLaunchers
 import java.io.File
+import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.sound.sampled.AudioFormat
@@ -13,10 +14,7 @@ import org.apache.pdfbox.text.PDFTextStripper
 
 internal fun desktopAutomation(store: FinanceStore, launchers: DesktopLaunchers): AutomationPlatform {
     val models = NativeModels(File(store.path.parent.toString(), "automation-models"), canDownload = { true },
-        usableMemory = { minimum ->
-            val bean = ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean
-            (bean?.freeMemorySize ?: Runtime.getRuntime().freeMemory()) >= minimum
-        })
+        usableMemory = { minimum -> desktopAvailableMemory() >= minimum })
     return AutomationPlatform(
         whisper = models.whisper?.let { offlineSpeech(it, ::openDesktopPcm) },
         localSlm = models.slm,
@@ -29,6 +27,20 @@ internal fun desktopAutomation(store: FinanceStore, launchers: DesktopLaunchers)
         },
         models = models.controls,
     )
+}
+
+internal fun desktopAvailableMemory(): Long {
+    val available = try {
+        File("/proc/meminfo").useLines { lines ->
+            lines.firstOrNull { it.startsWith("MemAvailable:") }?.substringAfter(':')?.trim()
+                ?.substringBefore(' ')?.toLongOrNull()?.times(1024)
+        }
+    } catch (_: IOException) {
+        null
+    }
+    if (available != null) return available
+    val bean = ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean
+    return bean?.freeMemorySize ?: Runtime.getRuntime().freeMemory()
 }
 
 private fun openDesktopPcm(): MicrophonePcm {

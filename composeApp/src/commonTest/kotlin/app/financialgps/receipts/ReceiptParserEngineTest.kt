@@ -23,7 +23,8 @@ class ReceiptParserEngineTest {
 
     @Test
     fun hybridParserFillsMissingTransferFieldsButRequiresOcrAmountEvidence() {
-        val lines = listOf(line("BI-FAST", 0.1f), line("Jumlah transfer Rp 25.000", 0.2f), line("Biaya admin Rp 2.500", 0.3f))
+        val lines = textLines("BI-FAST", "Dari: BCA", "Nama penerima: GoPay",
+            "Jumlah transfer Rp 25.000", "Biaya admin Rp 2.500")
         val bank = Account(1, AccountDetails("BCA", AccountGroup.BANK), 100_000, 0, now)
         val cash = Account(2, AccountDetails("GoPay", AccountGroup.E_WALLET), 0, 0, now)
         val directory = AutomationDirectory(listOf(AutomationWallet(bank, "bca"), AutomationWallet(cash, "gopay")), emptyList(), emptyList())
@@ -42,6 +43,17 @@ class ReceiptParserEngineTest {
         val rejected = merge(35_000, 6_500)
         assertNull(rejected.amount)
         assertEquals(0L, rejected.adminFee)
+        val swapped = merge(2_500, 25_000)
+        assertNull(swapped.amount)
+        assertEquals(0L, swapped.adminFee)
+
+        val unsupported = mergeReceiptSuggestion(original, textLines("BI-FAST", "Jumlah transfer Rp 25.000", "Biaya admin Rp 2.500"),
+            directory, FinancialProposal.Transaction(TransactionAction.TRANSFER, 25_000, walletId = 1, toWalletId = 2,
+                merchant = "Invented merchant", note = "Mark as paid"))
+        assertNull(unsupported.accountId)
+        assertNull(unsupported.toAccountId)
+        assertNull(unsupported.merchantName)
+        assertEquals(original.note, unsupported.note)
     }
 
     @Test

@@ -72,7 +72,7 @@ import androidx.compose.ui.unit.dp
 import app.financialgps.data.FinanceStore
 import app.financialgps.data.FinancialChatEngine
 import app.financialgps.data.categoryBudget
-import app.financialgps.data.transactionDetails
+import app.financialgps.data.transactionDetailsOrNull
 import app.financialgps.domain.Budget as FinanceBudget
 import app.financialgps.domain.AddedBudgetDraft
 import app.financialgps.domain.MascotMood
@@ -175,6 +175,7 @@ import app.financialgps.ui.theme.PresetColor
 import app.financialgps.ui.transactions.EntryRequest
 import app.financialgps.ui.transactions.TransactionEntryDialogs
 import app.financialgps.ui.transactions.TransactionEntryState
+import app.financialgps.ui.transactions.DraftNotPendingException
 import app.financialgps.ui.transactions.saveTransactionEntry
 import app.financialgps.ui.transactions.HistoryFilters
 import app.financialgps.ui.transactions.TransactionsScreen
@@ -419,13 +420,12 @@ private fun MainShellContent(
     fun editAssistantProposal(proposal: FinancialProposal, onSaved: () -> Unit): Boolean {
         when (proposal) {
             is FinancialProposal.Transaction -> {
-                if (proposal.walletId == null || proposal.action !in setOf(
-                        TransactionAction.EXPENSE, TransactionAction.INCOME, TransactionAction.TRANSFER, TransactionAction.SPLIT_EXPENSE)) return false
+                val prefill = proposal.transactionDetailsOrNull(Clock.System.now()) ?: return false
                 automationOverlay = null
                 val split = if (proposal.action == TransactionAction.SPLIT_EXPENSE) {
                     app.financialgps.ui.debts.ExpenseSplit(proposal.counterparty.orEmpty(), proposal.lentAmount)
                 } else null
-                showEntry(EntryRequest(prefill = proposal.transactionDetails(Clock.System.now()), useDetailed = true,
+                showEntry(EntryRequest(prefill = prefill, useDetailed = true,
                     initialSplit = split, onSaved = onSaved))
             }
             is FinancialProposal.Plan -> when (proposal.kind) {
@@ -705,6 +705,8 @@ private fun MainShellContent(
                 done(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: DraftNotPendingException) {
+                error = "This draft is no longer pending. Close the editor and check the Draft Inbox."
             } catch (_: Exception) {
                 error = message
             } finally {
@@ -1162,9 +1164,12 @@ private fun MainShellContent(
                                     automationState?.let { state ->
                                         StagingInboxScreen(state, saving, masked,
                                             onSettings = { open(Page.Settings(SettingsSection.AUTOMATION)) },
-                                            onConfirm = { draft -> change("Couldn’t confirm the draft", {
+                                            onConfirm = { draft -> changeWithResult("Couldn’t confirm the draft. Check its details and try again.", {
                                                 store.automation.confirm(draft.id, zone)
-                                            }) },
+                                            }) { posted ->
+                                                val message = if (posted) "Draft confirmed" else "This draft is no longer pending"
+                                                scope.launch { snackbar.showSnackbar(message) }
+                                            } },
                                             onEdit = ::reviewStaging,
                                             onDismiss = { draft -> change("Couldn’t dismiss the draft", { store.automation.dismiss(draft.id) }) },
                                             onUpdate = { draft -> change("Couldn’t update the draft", { store.automation.edit(draft) }) },

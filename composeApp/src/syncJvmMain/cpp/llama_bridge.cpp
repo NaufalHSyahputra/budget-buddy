@@ -1,7 +1,26 @@
 #include "automation_jni.h"
 #include "llama.h"
+#include <cmath>
 #include <memory>
 #include <vector>
+
+static llama_token sample_constrained(llama_context *context, const llama_vocab *vocab,
+                                      llama_sampler *grammar, llama_sampler *constrained) {
+    const auto *logits = llama_get_logits_ith(context, -1);
+    if (!logits) return LLAMA_TOKEN_NULL;
+    const auto *best = std::max_element(logits, logits + llama_vocab_n_tokens(vocab));
+    llama_token_data candidate{static_cast<llama_token>(best - logits), *best, 0.0f};
+    if (std::isfinite(candidate.logit)) {
+        // A valid highest-scoring token wins the constrained greedy choice as well.
+        llama_token_data_array single{&candidate, 1, -1, true};
+        llama_sampler_apply(grammar, &single);
+        if (std::isfinite(candidate.logit)) {
+            llama_sampler_accept(constrained, candidate.id);
+            return candidate.id;
+        }
+    }
+    return llama_sampler_sample(constrained, context, -1);
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_app_financialgps_automation_BudgetBuddyLlama_load(JNIEnv *env, jobject, jbyteArray path, jlong timeout) {
@@ -49,7 +68,7 @@ Java_app_financialgps_automation_BudgetBuddyLlama_complete(JNIEnv *env, jobject,
 
     std::string response;
     for (int index = 0; index < 384 && !timed_out(&deadline); ++index) {
-        auto token = llama_sampler_sample(sampler.get(), context.get(), -1);
+        auto token = sample_constrained(context.get(), vocab, constraint, sampler.get());
         if (token < 0) return nullptr;
         if (llama_vocab_is_eog(vocab, token)) return utf8(env, response);
         char piece[512];

@@ -37,7 +37,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
     var advanced by remember { mutableStateOf(false) }
     var workingPack by remember { mutableStateOf<ModelPack?>(null) }
     var packProgress by remember { mutableStateOf<Float?>(null) }
-    val packs = remember(platform.models, workingPack) { platform.models?.status().orEmpty() }
+    val packs = platform.models?.status?.collectAsState()?.value.orEmpty()
     var amount by remember(settings.maxAmount) { mutableStateOf(settings.maxAmount.toString()) }
     var days by remember(settings.retentionDays) { mutableStateOf(settings.retentionDays.toString()) }
     var silence by remember(settings.silenceMillis) { mutableStateOf(settings.silenceMillis.toString()) }
@@ -85,10 +85,10 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
             if (models != null && ModelPack.QWEN in models.supported) {
                 PackRow(
                     "On-device AI", "Download AI pack (1.1 GB)", ModelPack.QWEN,
-                    packs, workingPack, packProgress,
+                    packs[ModelPack.QWEN], workingPack, packProgress,
+                    onRemove = { packOperation(ModelPack.QWEN) { models.delete(ModelPack.QWEN) } },
                 ) { packOperation(ModelPack.QWEN) {
-                    if (packs[ModelPack.QWEN] == true) models.delete(ModelPack.QWEN)
-                    else models.download(ModelPack.QWEN) { packProgress = it }
+                    models.download(ModelPack.QWEN) { packProgress = it }
                 } }
             }
             if (models != null && ModelPack.WHISPER in models.supported) {
@@ -96,10 +96,10 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                     listOf(0L to "Automatic (system)", 1L to "Offline Whisper"),
                     { choice -> change { engine.updateSettings { it.copy(voiceEngine = if (choice == 1L) "WHISPER_LOCAL" else "SYSTEM") } } },
                     !busy)
-                PackRow("Offline speech", "Download speech pack", ModelPack.WHISPER, packs, workingPack, packProgress) {
+                PackRow("Offline speech", "Download speech pack", ModelPack.WHISPER, packs[ModelPack.WHISPER], workingPack, packProgress,
+                    onRemove = { packOperation(ModelPack.WHISPER) { models.delete(ModelPack.WHISPER) } }) {
                     packOperation(ModelPack.WHISPER) {
-                        if (packs[ModelPack.WHISPER] == true) models.delete(ModelPack.WHISPER)
-                        else models.download(ModelPack.WHISPER) { packProgress = it }
+                        models.download(ModelPack.WHISPER) { packProgress = it }
                     }
                 }
             }
@@ -218,15 +218,23 @@ private fun PackRow(
     label: String,
     downloadLabel: String,
     pack: ModelPack,
-    installed: Map<ModelPack, Boolean>,
+    status: ModelPackStatus?,
     working: ModelPack?,
     progress: Float?,
-    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    onDownload: () -> Unit,
 ) {
-    val ready = installed[pack] == true
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (ready) SingleLineText("$label active", Modifier.weight(1f), style = LocalAppTypography.current.bodyMd)
-        TextButton(onClick, enabled = working == null) { Text(if (ready) "Remove" else downloadLabel) }
+        when (status) {
+            ModelPackStatus.CHECKING -> Text("Checking $label", style = LocalAppTypography.current.bodyMd)
+            ModelPackStatus.INSTALLED, ModelPackStatus.INVALID -> {
+                val summary = if (status == ModelPackStatus.INSTALLED) "$label installed" else "$label needs repair"
+                Text(summary, Modifier.weight(1f), style = LocalAppTypography.current.bodyMd)
+                TextButton(onRemove, enabled = working == null) { Text("Remove") }
+                if (status == ModelPackStatus.INVALID) TextButton(onDownload, enabled = working == null) { Text("Repair") }
+            }
+            else -> TextButton(onDownload, enabled = working == null) { Text(downloadLabel) }
+        }
     }
     if (working == pack) {
         if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())

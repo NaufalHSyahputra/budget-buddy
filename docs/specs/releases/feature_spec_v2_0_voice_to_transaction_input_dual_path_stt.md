@@ -45,11 +45,14 @@ Before passing the final transcript to **Tier 1 Deterministic Rules** ([`feature
 1. **Standard Spoken Multipliers:**
    * `"dua puluh lima ribu"` / `"25 rebu"` → `25000`
    * `"satu setengah juta"` / `"1,5 juta"` → `1500000`
+   * `"satu juta dua ratus ribu"` → `1200000`, `"dua koma lima juta"` → `2500000`
    * `"dua setengah"` (in admin-fee context, e.g., `"admin dua setengah"`) → `2500`
 2. **Colloquial Indonesian Slang:**
    * `"ceban"` → `10000`, `"noceng"` → `2000`, `"goceng"` → `5000`, `"seceng"` → `1000`, `"gocap"` → `50000`, `"cepek"` → `100000`.
 3. **Multi-Transaction Utterances:**
    * If a user speaks multiple expenses in one sentence (e.g., *"Beli kopi 25 ribu pakai GoPay sama bayar parkir 2 ribu tunai"*), the shared normalizer splits the utterance and ingests each part for review in the **Automation Inbox**.
+
+Alternative, approximate, and unresolved spoken amounts require review. A speech session submits only its first terminal transcript after releasing the recorder. System speech can use the device provider online, and the voice controls show that before recording.
 
 ---
 

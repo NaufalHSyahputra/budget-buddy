@@ -46,7 +46,7 @@ Migration 11 preserves the legacy rule columns. Rules with no condition JSON sti
 | Table | Purpose |
 | --- | --- |
 | `staging_transactions` | Device-local drafts, replay hashes, and the result of posting or dismissal. |
-| `statement_import_rows` | Device-local fingerprints used to skip repeat statement imports. |
+| `statement_import_rows` | Device-local fingerprints used to skip repeat statement imports, notification deliveries, and authenticated automation requests, including after draft retention. |
 | `automation_monitored_apps` | Device-local Android notification allowlist, app names, and default wallet mappings. |
 | `merchant_category_memory` | Confirmed merchant, category, and default wallet mappings. Turso syncs these in Wave 2 and encrypts merchant names when end-to-end encryption is enabled. |
 

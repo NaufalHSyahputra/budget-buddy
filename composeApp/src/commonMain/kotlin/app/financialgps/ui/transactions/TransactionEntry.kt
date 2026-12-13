@@ -101,6 +101,8 @@ internal data class TransactionEntrySubmission(
     val preserveLegacyMetadata: Boolean = false,
 )
 
+internal class DraftNotPendingException : IllegalStateException("Draft is no longer pending")
+
 internal fun FinanceStore.saveTransactionEntry(
     request: EntryRequest,
     submission: TransactionEntrySubmission,
@@ -109,7 +111,11 @@ internal fun FinanceStore.saveTransactionEntry(
     val (details, allowRuleCategory, installment, split) = submission
     val externalAccount = request.receipt?.parsed?.externalAccountKey
     when {
-        request.stagingId != null -> automation.confirmEdited(request.stagingId, details, split?.person, split?.amount ?: 0L, zone)
+        request.stagingId != null -> {
+            if (!automation.confirmEdited(request.stagingId, details, split?.person, split?.amount ?: 0L, zone)) {
+                throw DraftNotPendingException()
+            }
+        }
         request.entry != null -> editTransaction(
             request.entry.id, details, preserveLegacyMetadata = submission.preserveLegacyMetadata,
             changeAddedBudget = true, zone = zone,

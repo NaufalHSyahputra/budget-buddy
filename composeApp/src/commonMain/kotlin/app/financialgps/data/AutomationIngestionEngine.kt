@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -44,6 +45,8 @@ internal data class AutomationInboxState(
 )
 
 internal data class MonitoredApp(val walletId: Long?, val name: String)
+
+internal enum class IngestionIssue { MODEL_NO_RESULT, MODEL_FAILED, AUTO_POST_FAILED }
 
 internal class InMemoryAutomationKeys : SyncSecretStorage {
     private var value: String? = null
@@ -139,11 +142,12 @@ internal class AutomationIngestionEngine(
     suspend fun ingestWithAi(
         source: AutomationSource, payload: ProgrammableTransactionPayload, model: LocalSlmEngine, zone: TimeZone,
         voiceAutoPost: Boolean = false,
+        onIssue: (IngestionIssue) -> Unit = {},
     ): StagingDraft? {
         if (payload.autoPost && (source.isStructured || source == AutomationSource.URI_INGEST)) loadKey()
-        val text = payload.rawText?.trim()?.take(1000)
+        val text = payload.rawText?.redactAutomationKeys()?.trim()?.take(1000)
         if (source.isStructured || payload.validationError != null || !model.isSupported || text.isNullOrEmpty()) {
-            return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone)
+            return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, onIssue = onIssue)
         }
         val directory = store.read {
             val settings = automationSettings()
@@ -154,25 +158,34 @@ internal class AutomationIngestionEngine(
         val now = clock.now()
         val blank = StagingDraft("", source, payload.source, text, "", DraftType.EXPENSE, 0, now, now)
         val deterministic = rawAutomationDraft(blank, directory, null, zone) ?: return null
-        if (deterministic.isComplete(directory)) return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone)
+        if (deterministic.isComplete(directory)) {
+            return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, onIssue = onIssue)
+        }
         val catalog = AutomationToolCatalog(directory)
         val prompt = catalog.prompt(text)
-        val output = kotlinx.coroutines.withTimeoutOrNull(10_000) {
-            val start = TimeSource.Monotonic.markNow()
-            val first = model.complete(prompt, catalog.grammar(queryFirst = true), 10_000)?.let(catalog::parse)
-            when (first) {
-                AutomationTool.Ignore -> first
-                is AutomationTool.Query -> {
-                    val matches = recentCandidateSummary(first, now)
-                    val remaining = 10_000 - start.elapsedNow().inWholeMilliseconds
-                    if (remaining <= 0) null else model.complete("$prompt\nRecent matching records: $matches\nChoose a draft or ignore.",
-                        catalog.grammar(queryFirst = false), remaining)?.let(catalog::parse)
+        val output = try {
+            withTimeoutOrNull(10_000) {
+                val start = TimeSource.Monotonic.markNow()
+                val first = model.complete(prompt, catalog.grammar(queryFirst = true), 10_000)?.let(catalog::parse)
+                when (first) {
+                    AutomationTool.Ignore -> first
+                    is AutomationTool.Query -> {
+                        val matches = recentCandidateSummary(first, now)
+                        val remaining = 10_000 - start.elapsedNow().inWholeMilliseconds
+                        if (remaining <= 0) null else model.complete("$prompt\nRecent matching records: $matches\nChoose a draft or ignore.",
+                            catalog.grammar(queryFirst = false), remaining)?.let(catalog::parse)
+                    }
+                    else -> null
                 }
-                else -> null
-            }
+            }.also { if (it == null) onIssue(IngestionIssue.MODEL_NO_RESULT) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            onIssue(IngestionIssue.MODEL_FAILED)
+            null
         }
-        return if (output == AutomationTool.Ignore) null else ingest(
-            source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, suggested = (output as? AutomationTool.Draft)?.value,
+        return if (output == AutomationTool.Ignore && deterministic.amount <= 0) null else ingest(
+            source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, suggested = (output as? AutomationTool.Draft)?.value, onIssue = onIssue,
         )
     }
 
@@ -193,13 +206,17 @@ internal class AutomationIngestionEngine(
         zone: TimeZone = TimeZone.currentSystemDefault(),
         suggested: ToolDraft? = null,
         receipt: ParsedReceipt? = null,
+        onIssue: (IngestionIssue) -> Unit = {},
     ): StagingDraft? {
         val request = CaptureRequest(source, payload, zone, allowVoiceAutoPost, suggested, receipt)
         var autoPostAttempted = false
         return try {
             store.write { capture(request, allowAutomatic = true) { autoPostAttempted = true } }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             if (!autoPostAttempted) throw failure
+            onIssue(IngestionIssue.AUTO_POST_FAILED)
             store.write { capture(request, allowAutomatic = false) }
         }
     }
@@ -218,6 +235,8 @@ internal class AutomationIngestionEngine(
         val draft: StagingDraft,
         val decision: AutomationPostingDecision,
         val mergedDraftId: String?,
+        val fingerprint: String?,
+        val draftsRequiringReview: List<String>,
     )
 
     private fun FinanceQueries.capture(
@@ -237,7 +256,8 @@ internal class AutomationIngestionEngine(
         val plan = planCapture(request, settings, monitored?.wallet_id, now, allowAutomatic) ?: return null
         val draft = plan.draft
         insert(draft)
-        request.statement?.let { rememberStatementRow(it.key) }
+        plan.fingerprint?.let { rememberCaptureFingerprint(it) }
+        draft.reviewReason?.let { reason -> plan.draftsRequiringReview.forEach { markStagingForReview(reason, it) } }
         plan.mergedDraftId?.let { dismiss(it, "Merged into transfer") }
         return when (val decision = plan.decision) {
             is AutomationPostingDecision.Duplicate -> {
@@ -264,18 +284,28 @@ internal class AutomationIngestionEngine(
         val (source, payload, zone, allowVoiceAutoPost, suggested, receipt, statement) = request
         val nowMs = now.toEpochMilliseconds()
         val directory = directory()
-        val raw = payload.rawText?.trim()?.take(1000)
-            ?: Json.encodeToString(ProgrammableTransactionPayload.serializer(), payload.withoutKey())
+        val raw = payload.rawText?.redactAutomationKeys()?.trim()?.take(1000)
+            ?: Json.encodeToString(ProgrammableTransactionPayload.serializer(), payload.withoutCredentials()).redactAutomationKeys()
         if (raw.isBlank()) return null
-        if (statement != null && statementSeen(statement.key).executeAsOne()) return null
         val structured = source.isStructured
         val uri = structured || source == AutomationSource.URI_INGEST
         val parsedDate = parseTransactionDate(payload.transactionDate, zone)
         val validation = payload.validationError ?: if (uri) {
             validateStructuredLink(payload, parsedDate, directory)
         } else null
-        val initial = StagingDraft(Uuid.random().toString(), source, payload.source?.take(128), raw, "", DraftType.EXPENSE, 0,
-            parsedDate ?: now, now)
+        val requestFingerprint = payload.requestId?.takeIf { uri && validAutomationRequestId(it) }
+            ?.let { "uri-request\u0000$it".encodeUtf8().sha256().hex() }
+        if (requestFingerprint != null && captureFingerprintSeen(requestFingerprint).executeAsOne()) return null
+        val fingerprint = statement?.key ?: if (uri && payload.autoPost && validation == null && settings.accepts(payload.token)) {
+            requestFingerprint
+        } else if (source == AutomationSource.NOTIFICATION && parsedDate != null) {
+            val key = payload.notificationKey
+            Json.encodeToString(listOf(source.name, payload.source.orEmpty(), parsedDate.toEpochMilliseconds().toString(),
+                if (key == null) "text" else "key", key ?: raw)).encodeUtf8().sha256().hex()
+        } else null
+        if (fingerprint != null && fingerprint != requestFingerprint && captureFingerprintSeen(fingerprint).executeAsOne()) return null
+        val initial = StagingDraft(Uuid.random().toString(), source, payload.source?.redactAutomationKeys()?.take(128),
+            raw, "", DraftType.EXPENSE, 0, parsedDate ?: now, now)
         val resolved = if (receipt != null) initial.copy(
             type = DraftType.valueOf(receipt.type.name), amount = receipt.amount ?: 0,
             adminFee = receipt.adminFee.takeIf { receipt.type == TransactionType.TRANSFER } ?: 0,
@@ -295,20 +325,35 @@ internal class AutomationIngestionEngine(
                 ?.let { if (suggested != null && !it.isComplete(directory)) suggested.applyTo(it) else it }
         resolved ?: return null
 
-        val seed = listOf(source.name, initial.sourceApp.orEmpty(), raw.lowercase().replace(Regex("\\s+"), " ")).joinToString("\u001f")
+        val seed = if (fingerprint == null) listOf(source.name, initial.sourceApp.orEmpty(),
+            raw.lowercase().replace(Regex("\\s+"), " ")).joinToString("\u001f") else null
         val bucket = nowMs / TRANSFER_WINDOW_MS
-        if (statement == null && (bucket - 1..bucket).any {
-                replayedStagingTransaction(automationHash(seed, resolved.amount, it), nowMs - REPLAY_WINDOW_MS).executeAsOne()
-            }) return null
+        val repeated = seed != null && (bucket - 1..bucket).any {
+            replayedStagingTransaction(automationHash(seed, resolved.amount, it), nowMs - REPLAY_WINDOW_MS).executeAsOne()
+        }
+        if (repeated && (uri || source == AutomationSource.NOTIFICATION)) return null
+        val hash = fingerprint ?: automationHash(checkNotNull(seed), resolved.amount, bucket)
+        val uncertainVoice = if (source == AutomationSource.VOICE) {
+            val numbers = financialNumbers(raw)
+            val amounts = numbers.filter { it > 0 }.toSet()
+            val hasTransferFee = resolved.type == DraftType.TRANSFER && resolved.adminFee > 0 &&
+                amounts == setOf(resolved.amount, resolved.adminFee)
+            SpokenIndonesianNormalizer.hasUnresolvedAmount(raw) || numbers.any { it < 0 } ||
+                (amounts.size > 1 && !hasTransferFee)
+        } else false
 
         val (ruleDraft, trustedMerchant) = categorize(
-            resolved.copy(hash = statement?.key ?: automationHash(seed, resolved.amount, bucket)), directory, zone,
+            if (uncertainVoice) resolved.copy(hash = hash, amount = 0, adminFee = 0)
+            else resolved.copy(hash = hash), directory, zone,
         )
         val recurring = recurringMatch(ruleDraft, zone)
         val reason = validation ?: when {
+            uncertainVoice -> "Check the spoken amount"
+            repeated -> "Similar capture needs review"
             statement != null || !payload.autoPost || !uri -> null
             !ruleDraft.isComplete(directory) -> "Review the wallet, category, and amount"
             !settings.accepts(payload.token) -> "This link needs a valid automation key"
+            requestFingerprint == null -> "This link needs a request ID to post automatically"
             !settings.permits(ruleDraft.amount) -> "This transaction exceeds your automatic posting settings"
             !structured && !trustedMerchant -> "Review this transaction before posting"
             else -> null
@@ -318,16 +363,31 @@ internal class AutomationIngestionEngine(
         val at = candidate.eventAt.toEpochMilliseconds()
         val nearby = stagingTransactionsAround(at - TRANSFER_WINDOW_MS, at + TRANSFER_WINDOW_MS)
             .executeAsList().map(Staging_transactions::toDraft)
-        val duplicate = duplicateCapture(candidate, nearby)
-        val pair = if (!structured && statement == null && reason == null && recurring == null && duplicate == null) nearby.asSequence()
-            .filter { it.status == StagingStatus.PENDING && it.occurrence == null && !it.source.isStructured }
+        val similarCaptures = similarCrossSourceCaptures(candidate, nearby)
+        val candidateReferences = if (similarCaptures.isEmpty()) emptySet() else candidate.transactionReferences()
+        val possibleDuplicates = similarCaptures.mapNotNull { previous ->
+            val previousReferences = previous.transactionReferences()
+            val sharedReference = candidateReferences.any { it in previousReferences }
+            if (candidateReferences.isNotEmpty() && previousReferences.isNotEmpty() && !sharedReference) null
+            else previous to sharedReference
+        }
+        val hasDuplicate = possibleDuplicates.count { it.second } == 1
+        val pairs = if (!structured && statement == null && reason == null && recurring == null && possibleDuplicates.isEmpty()) nearby.asSequence()
+            .filter { it.status == StagingStatus.PENDING && it.reviewReason == null && it.occurrence == null && !it.source.isStructured }
             .mapNotNull { previous -> transferPair(candidate, previous, directory)?.let { previous to it } }
-            .toList().singleOrNull() else null
+            .toList() else emptyList()
+        val pair = pairs.singleOrNull()
+        val (reviewReason, draftsRequiringReview) = when {
+            !hasDuplicate && possibleDuplicates.isNotEmpty() -> "Possible duplicate from another source" to possibleDuplicates.map { it.first }
+            pairs.size > 1 -> "Multiple possible transfer matches" to pairs.map { it.first }
+            else -> null to emptyList()
+        }
 
-        val final = pair?.second ?: candidate
+        val final = if (reviewReason == null) pair?.second ?: candidate
+            else candidate.copy(reviewReason = reason ?: reviewReason, confidence = 0.0)
         val duplicateReason = when {
             recurring?.occurrence?.status == OccurrenceStatus.PAID -> "Already recorded by recurring schedule"
-            duplicate != null -> "Already captured from another source"
+            hasDuplicate -> "Already captured from another source"
             else -> null
         }
         val decision = decideAutomationPosting(
@@ -340,14 +400,15 @@ internal class AutomationIngestionEngine(
             voiceConfirmed = allowVoiceAutoPost,
             allowAutomatic = allowAutomatic && receipt == null && statement == null,
             duplicateReason = duplicateReason,
+            requestId = payload.requestId,
         )
-        return CapturePlan(final, decision, pair?.first?.id)
+        return CapturePlan(final, decision, pair?.first?.id, fingerprint, draftsRequiringReview.map { it.id })
     }
 
     fun importStatement(wallet: Long, rows: List<StatementRow>, zone: TimeZone): StatementImportSummary = store.write {
         val account = automationWallets().executeAsList().singleOrNull { it.id == wallet }
         require(account != null && !account.sync_id.isNullOrBlank()) { "Choose an active wallet" }
-        require(automationSettings().let { it.enabled && it.captureNotifications } && readSettings().onboardingCompleted) { "Enable automation to import statements" }
+        require(automationSettings().enabled && readSettings().onboardingCompleted) { "Enable automation to import statements" }
         val occurrences = mutableMapOf<List<String>, Int>()
         var imported = 0
         var skipped = 0
@@ -469,6 +530,7 @@ internal class AutomationIngestionEngine(
         }
         if (payload.amount?.let { it <= 0L } == true || payload.adminFee?.let { it < 0L } == true ||
             payload.lentAmount?.let { it < 0L } == true) return "Check the amount in this link"
+        if (payload.requestId != null && !validAutomationRequestId(payload.requestId)) return "Check the request ID in this link"
         if (payload.transactionDate != null && parsedDate == null) return "Check the date in this link"
         fun matchesWallet(id: String?, name: String?, number: String?): Boolean {
             val byId = id?.let { directory.resolveWallet(it, null, null) }
@@ -514,11 +576,12 @@ internal class AutomationIngestionEngine(
             ?: directory.pockets.singleOrNull { payload.savingsPocket != null && it.details.name.equals(payload.savingsPocket.trim(), true) }?.id
         val incoming = type == DraftType.INCOME || direction == DebtDirection.BORROW
         val amount = if (initial.source == AutomationSource.URI_TEMPLATE && template == null) 0L else payload.amount ?: template?.amount ?: 0L
-        return initial.copy(type = type, amount = amount,
-            adminFee = if (type == DraftType.TRANSFER) payload.adminFee ?: template?.admin_fee ?: 0 else 0,
+        return initial.copy(type = type, amount = amount.coerceAtLeast(0),
+            adminFee = if (type == DraftType.TRANSFER) (payload.adminFee ?: template?.admin_fee ?: 0).coerceAtLeast(0) else 0,
             from = from.takeUnless { incoming }, to = if (incoming) to ?: from else to.takeIf { type == DraftType.TRANSFER },
-            pocket = pocket, category = category, direction = direction, person = payload.counterparty?.trim()?.take(160),
-            lent = payload.lentAmount?.takeIf { type == DraftType.EXPENSE } ?: 0, note = payload.note ?: template?.note,
+            pocket = pocket, category = category, direction = direction, person = payload.counterparty?.redactAutomationKeys()?.trim()?.take(160),
+            lent = payload.lentAmount?.takeIf { type == DraftType.EXPENSE && it > 0 } ?: 0,
+            note = payload.note?.redactAutomationKeys() ?: template?.note,
             merchant = template?.name, due = payload.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             confidence = if (initial.source == AutomationSource.URI_TEMPLATE && template == null) 0.0 else 1.0,
             tier = ClassifierTier.URI_STRUCTURED)
@@ -611,12 +674,12 @@ internal class AutomationIngestionEngine(
 
 private val AutomationSource.isStructured get() = this == AutomationSource.URI_TX || this == AutomationSource.URI_TEMPLATE
 
-private fun duplicateCapture(candidate: StagingDraft, others: List<StagingDraft>): StagingDraft? {
-    val key = merchantKey(candidate.merchant) ?: return null
-    if (candidate.source !in setOf(AutomationSource.NOTIFICATION, AutomationSource.OCR_SHARE)) return null
-    return others.firstOrNull {
+private fun similarCrossSourceCaptures(candidate: StagingDraft, others: List<StagingDraft>): List<StagingDraft> {
+    val key = merchantKey(candidate.merchant) ?: return emptyList()
+    if (candidate.source !in setOf(AutomationSource.NOTIFICATION, AutomationSource.OCR_SHARE)) return emptyList()
+    return others.filter {
         it.source != candidate.source && it.source in setOf(AutomationSource.NOTIFICATION, AutomationSource.OCR_SHARE) &&
-            candidate.amount > 0 && candidate.amount == it.amount && candidate.type == it.type &&
+            candidate.amount > 0 && candidate.amount == it.amount && candidate.adminFee == it.adminFee && candidate.type == it.type &&
             candidate.wallet != null && candidate.wallet == it.wallet && candidate.to == it.to && key == merchantKey(it.merchant)
     }
 }

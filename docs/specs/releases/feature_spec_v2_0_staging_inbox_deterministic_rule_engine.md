@@ -69,13 +69,15 @@ Caches user-confirmed merchant mappings alongside `user_category_rules` and `lea
 * `automation_auto_post_max_amount_idr` (`INTEGER NOT NULL DEFAULT 250000`): Maximum IDR transaction amount eligible for silent auto-posting (`0` = unlimited when trusted; defaults to `Rp 250.000`).
 * `automation_staging_retention_days` (`INTEGER NOT NULL DEFAULT 30`)
 
+Retention removes old resolved drafts. Pending drafts remain until confirmed or dismissed. Device-local replay fingerprints survive draft cleanup.
+
 ---
 
 ## 3. Tier 1 Deterministic Fast-Path & Deduplication Rules
 
 The deterministic checks run before a capture can post.
 
-1. **Replay Guard (`dedup_hash`):** If an identical `dedup_hash` exists within the last `2 minutes`, drop the duplicate OS broadcast immediately.
+1. **Replay Guard:** Android notification capture remembers a local hash of the source app, notification key, and posting instant. The same delivery is skipped even after its draft expires. The short replay window still applies to links and older notification captures that lack a stable identifier. Repeated voice or receipt text within that window stays in review.
 2. **Active Wallet & Account Number Resolution (`v1.7.3`):**
    * All wallet lookups filter strictly `WHERE is_archived = 0 AND deleted_at_epoch IS NULL`.
    * Resolves source/destination wallets using `AccountNumberNormalizer` (matching full normalized digits or trailing 4–6 masked digits `••••7890` with `account_holder_name` tie-breaking).
@@ -90,6 +92,7 @@ The deterministic checks run before a capture can post.
    * Pair an outgoing expense and incoming income on different wallets within five minutes when they share a transaction reference or one identifies the other wallet by account number. If both records contain references, they must agree.
    * The difference between the outgoing and incoming amounts must be Rp 0, Rp 1.000, Rp 2.500, or Rp 6.500. Use the incoming amount as principal and the difference as the admin fee.
    * The secondary staging row becomes `DISMISSED` with the reason “Merged into transfer.”
+   * Multiple possible pairs stay in review. For same-direction cross-source captures, a unique matching transaction reference is required for automatic dismissal. Similar amount, merchant, and wallet details flag a possible duplicate for review.
 
 ---
 

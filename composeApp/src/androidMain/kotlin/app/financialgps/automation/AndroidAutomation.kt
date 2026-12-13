@@ -14,6 +14,7 @@ import android.service.notification.StatusBarNotification
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import app.financialgps.data.FinanceStore
 import app.financialgps.data.monitoredFinancialApps
 import app.financialgps.sync.AndroidSyncSecrets
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 
@@ -59,12 +61,14 @@ class FinancialNotificationListener : NotificationListenerService() {
                 if (text.isBlank()) return@launch
                 automation.ingestWithAi(AutomationSource.NOTIFICATION,
                     ProgrammableTransactionPayload(rawText = text, source = pkg,
-                        transactionDate = kotlin.time.Instant.fromEpochMilliseconds(notification.postTime).toString()),
-                    androidNativeModels(applicationContext).slm, kotlinx.datetime.TimeZone.currentSystemDefault())
+                        transactionDate = kotlin.time.Instant.fromEpochMilliseconds(notification.postTime).toString(),
+                        notificationKey = notification.key),
+                    androidNativeModels(applicationContext).slm, kotlinx.datetime.TimeZone.currentSystemDefault(),
+                    onIssue = { Log.w("BudgetBuddyCapture", it.name) })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // An inaccessible database must not interrupt the system notification listener.
+                Log.w("BudgetBuddyCapture", "INGESTION_FAILED")
             }
         }
     }
@@ -86,10 +90,16 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
         AndroidSystemSpeech(context) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) true
             else {
-                val wait = CompletableDeferred<Boolean>()
-                request = wait
-                permission.launch(Manifest.permission.RECORD_AUDIO)
-                try { wait.await() } finally { if (request === wait) request = null }
+                val wait = request ?: CompletableDeferred<Boolean>().also {
+                    request = it
+                    try {
+                        permission.launch(Manifest.permission.RECORD_AUDIO)
+                    } catch (error: Exception) {
+                        request = null
+                        throw error
+                    }
+                }
+                wait.await()
             }
         }
     }
@@ -101,7 +111,7 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
     }
     val capture = remember(context, refresh) {
         val power = context.getSystemService(PowerManager::class.java)
-        NotificationCaptureControls(
+        val controls = NotificationCaptureControls(
             hasAccess = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context),
             batteryRestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == false || power?.isPowerSaveMode == true,
             installedLaunchableApps = context.packageManager
@@ -122,6 +132,7 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
                 }.onFailure { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             },
         )
+        controls
     }
     val models = remember(context) { androidNativeModels(context.applicationContext) }
     return AutomationPlatform(systemSpeech = speech, localSlm = models.slm, notificationCapture = capture,
@@ -132,18 +143,29 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
 private class AndroidSystemSpeech(val context: Context, val requestPermission: suspend () -> Boolean) : SpeechToTextEngine {
     override val label = "System speech"
     override val usesSystemService = true
+    override val available get() = onDeviceAvailable() || SpeechRecognizer.isRecognitionAvailable(context)
+
+    private fun onDeviceAvailable() = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
     override suspend fun listen(silenceMillis: Long, vocabulary: String): SpeechSession {
-        check(requestPermission()) { "Microphone permission is required" }
-        val events = Channel<SpeechEvent>(Channel.BUFFERED)
+        check(available) { "Speech recognition is unavailable" }
+        if (!requestPermission()) throw MicrophonePermissionDenied()
+        val events = Channel<SpeechEvent>(Channel.BUFFERED, BufferOverflow.DROP_OLDEST)
         var current: SpeechRecognizer? = null
         var receivedSpeech = false
+        var finished = false
         val fallbackErrors = setOf(
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_CLIENT,
         )
+        fun finish(event: SpeechEvent) {
+            if (finished) return
+            finished = true
+            events.trySend(event)
+            events.close()
+        }
         fun fail(error: Int) {
-            events.trySend(SpeechEvent.Failed(when (error) {
+            finish(SpeechEvent.Failed(when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Try again."
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow microphone access to use voice entry."
                 else -> "Speech recognition is unavailable. Try again or type the transaction."
@@ -156,17 +178,17 @@ private class AndroidSystemSpeech(val context: Context, val requestPermission: s
             } else SpeechRecognizer.createSpeechRecognizer(context)
             current = recognizer
             fun deliver(results: Bundle?, partial: Boolean) {
-                if (current !== recognizer) return
+                if (current !== recognizer || finished) return
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 if (text.isNotBlank()) receivedSpeech = true
-                events.trySend(if (partial) SpeechEvent.Partial(text) else SpeechEvent.Final(text))
+                if (partial) events.trySend(SpeechEvent.Partial(text)) else finish(SpeechEvent.Final(text))
             }
             try {
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) = Unit
                     override fun onBeginningOfSpeech() = Unit
                     override fun onRmsChanged(rmsdB: Float) {
-                        if (current === recognizer) events.trySend(SpeechEvent.Level((rmsdB + 2) / 15))
+                        if (current === recognizer && !finished) events.trySend(SpeechEvent.Level((rmsdB + 2) / 15))
                     }
                     override fun onBufferReceived(buffer: ByteArray?) = Unit
                     override fun onEndOfSpeech() = Unit
@@ -174,7 +196,7 @@ private class AndroidSystemSpeech(val context: Context, val requestPermission: s
                     override fun onResults(results: Bundle?) = deliver(results, false)
                     override fun onPartialResults(partialResults: Bundle?) = deliver(partialResults, true)
                     override fun onError(error: Int) {
-                        if (current !== recognizer) return
+                        if (current !== recognizer || finished) return
                         if (onDevice && !receivedSpeech && error in fallbackErrors) {
                             current = null
                             recognizer.destroy()
@@ -196,9 +218,8 @@ private class AndroidSystemSpeech(val context: Context, val requestPermission: s
             }
         }
 
-        val availableOnDevice = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         try {
-            if (availableOnDevice) runCatching { start(true) }.getOrElse { start(false) }
+            if (onDeviceAvailable()) runCatching { start(true) }.getOrElse { start(false) }
             else start(false)
         } catch (error: Exception) {
             events.cancel()
@@ -208,6 +229,7 @@ private class AndroidSystemSpeech(val context: Context, val requestPermission: s
             override val events = events.receiveAsFlow()
             override fun stop() { current?.stopListening() }
             override fun close() {
+                finished = true
                 val recognizer = current
                 current = null
                 recognizer?.destroy()

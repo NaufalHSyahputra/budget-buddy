@@ -3,6 +3,7 @@ package app.financialgps.automation
 import app.financialgps.quickactions.AppDeepLinkRouter
 import app.financialgps.quickactions.AppLaunchInbox
 import app.financialgps.quickactions.AppRoute
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -34,11 +35,11 @@ private object BrowserSpeech : SpeechToTextEngine {
     override val usesSystemService = true
 
     override suspend fun listen(silenceMillis: Long, vocabulary: String): SpeechSession {
-        val events = Channel<SpeechEvent>(Channel.BUFFERED)
+        val events = Channel<SpeechEvent>(Channel.BUFFERED, BufferOverflow.DROP_OLDEST)
         val session = beginBrowserSpeech(silenceMillis.toInt(),
             { text -> events.trySend(SpeechEvent.Partial(text)); events.trySend(SpeechEvent.Level(0.65f)) },
-            { text -> events.trySend(SpeechEvent.Final(text)) },
-            { message -> events.trySend(SpeechEvent.Failed(message)) },
+            { text -> events.trySend(SpeechEvent.Final(text)); events.close() },
+            { message -> events.trySend(SpeechEvent.Failed(message)); events.close() },
         )
         return object : SpeechSession {
             override val events = events.receiveAsFlow()
@@ -110,14 +111,16 @@ private external fun finishBrowserSpeech(session: JsAny, close: Boolean)
 
 @JsFun("""
 (dispatch) => {
+    const automation = new Set(["tx/new", "template/run", "ingest"]);
+    const cleanRoute = value => value.replace(/^\/+|\/+$/g, "");
     const route = () => {
         const hash = window.location.hash;
         const query = window.location.search;
-        if (hash.startsWith("#/") && dispatch(hash)) {
+        if (hash.startsWith("#/") && (dispatch(hash) || automation.has(cleanRoute(hash.slice(2).split("?")[0])))) {
             const url = new URL(location.href);
             url.hash = "";
             history.replaceState(history.state, "", url);
-        } else if (query && dispatch(query)) {
+        } else if (query && (dispatch(query) || new URLSearchParams(query).getAll("route").some(value => automation.has(cleanRoute(value))))) {
             const url = new URL(location.href);
             url.search = "";
             history.replaceState(history.state, "", url);

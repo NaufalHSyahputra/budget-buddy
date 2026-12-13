@@ -1186,6 +1186,7 @@ CREATE TABLE merchant_category_memory (
     origin_device_id TEXT NOT NULL DEFAULT ''
 );
 
+-- Also stores notification fingerprints. Keep the original table name for existing backups.
 CREATE TABLE statement_import_rows (
     fingerprint TEXT NOT NULL PRIMARY KEY
 );
@@ -1226,7 +1227,7 @@ stagingTransactionsAround:
 SELECT * FROM staging_transactions WHERE event_at BETWEEN ? AND ? AND status != 'DISMISSED';
 
 pruneStagingTransactions:
-DELETE FROM staging_transactions WHERE created_at < ?;
+DELETE FROM staging_transactions WHERE created_at < ? AND status != 'PENDING';
 
 resolveStagingTransaction:
 UPDATE staging_transactions SET status = ?, posted_tx_id = ?, dismiss_reason = ? WHERE id = ? AND status = 'PENDING';
@@ -1236,6 +1237,11 @@ UPDATE staging_transactions SET proposed_type = ?, amount = ?, admin_fee = ?, fr
     category_id = ?, merchant_name = ?, note = ?, debt_direction = ?, counterparty_name = ?, lent_amount = ?, due_date = ?,
     event_at = ?, exclude_from_budget = ?, added_budget_id = ?
 WHERE id = ? AND status = 'PENDING';
+
+markStagingForReview:
+UPDATE staging_transactions
+SET confidence = 0.0, dismiss_reason = coalesce(dismiss_reason, :reason)
+WHERE id = :id AND status = 'PENDING';
 
 merchantMemory:
 SELECT * FROM merchant_category_memory WHERE normalized_merchant = ? AND deleted_at_epoch IS NULL;
@@ -1286,13 +1292,13 @@ pendingStagingCount:
 SELECT count(*) FROM staging_transactions WHERE status = 'PENDING';
 
 
-rememberStatementRow:
+rememberCaptureFingerprint:
 INSERT OR IGNORE INTO statement_import_rows(fingerprint) VALUES (?);
 
 automationDatabaseIdentity:
 SELECT database_id FROM sync_local_state WHERE id = 1;
 
-statementSeen:
+captureFingerprintSeen:
 SELECT EXISTS(SELECT 1 FROM statement_import_rows WHERE fingerprint = ?);
 
 automationCategoryIdentity:

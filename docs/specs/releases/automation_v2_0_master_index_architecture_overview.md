@@ -25,9 +25,9 @@ Android, Desktop, and Web route transaction captures through a shared local-firs
 
 ## Financial assistant
 
-Open the assistant from Home, More, or Automation & AI. It accepts typed or spoken Indonesian. Read tools calculate allowances, budget progress, spending, wallet balances, and net worth from SQLite. The optional local model can phrase the results. Amounts that do not match the calculated facts trigger a deterministic reply.
+Open the assistant from Home, More, or Automation & AI. It accepts typed or spoken Indonesian. Read tools calculate allowances, budget progress, spending, wallet balances, and net worth from SQLite. The optional local model helps route requests. Deterministic replies preserve the relationship between each amount and its label.
 
-Transaction, budget, and rule proposals stay in the session until a user saves them. Clear chat removes the session timeline. Shared receipt OCR can use the local model to fill gaps before review. Model-suggested amounts and fees require matching OCR evidence.
+Transaction, budget, and rule proposals stay in the session until a user saves them. Clear chat removes the session timeline. Shared receipt OCR can use the local model to fill gaps before review. Model-suggested amounts, fees, and wallets require OCR evidence for their individual roles.
 
 ## Local data and sync
 

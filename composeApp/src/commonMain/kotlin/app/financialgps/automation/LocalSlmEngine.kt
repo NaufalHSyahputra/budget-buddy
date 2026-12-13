@@ -3,6 +3,13 @@ package app.financialgps.automation
 import app.financialgps.domain.AccountNumberNormalizer
 import app.financialgps.domain.CategoryType
 import app.financialgps.domain.DebtDirection
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.json.*
 
 internal interface LocalSlmEngine {
@@ -35,9 +42,16 @@ internal data class ToolDraft(
     val person: String? = null,
     val confidence: Double,
 ) {
-    fun applyTo(draft: StagingDraft) = draft.copy(type = type, amount = amount, from = from, to = to, pocket = pocket,
-        category = category, adminFee = fee, merchant = merchant ?: draft.merchant, note = note ?: draft.note,
-        direction = direction, person = person, confidence = confidence.coerceAtMost(0.89), tier = ClassifierTier.LOCAL_SLM)
+    fun applyTo(draft: StagingDraft): StagingDraft {
+        if (type != draft.type || draft.amount <= 0 || amount != draft.amount ||
+            (draft.from != null && from != draft.from) || (draft.to != null && to != draft.to) ||
+            (draft.pocket != null && pocket != draft.pocket) || fee != draft.adminFee) return draft
+        return draft.copy(from = from, to = to, pocket = pocket, category = draft.category ?: category,
+            merchant = draft.merchant ?: merchant?.takeIf { draft.raw.contains(it, ignoreCase = true) },
+            note = draft.note ?: note?.takeIf { draft.raw.contains(it, ignoreCase = true) },
+            direction = draft.direction ?: direction, person = draft.person ?: person?.takeIf { draft.raw.contains(it, ignoreCase = true) },
+            confidence = confidence.coerceAtMost(0.89), tier = ClassifierTier.LOCAL_SLM)
+    }
 }
 
 internal class AutomationToolCatalog(private val directory: AutomationDirectory) {
@@ -66,11 +80,9 @@ internal class AutomationToolCatalog(private val directory: AutomationDirectory)
     private fun String.hint() = replace(Regex("""[^\p{L}\d .&-]"""), " ").take(36)
 
     fun parse(text: String): AutomationTool? = runCatching {
-        val data = Json.parseToJsonElement(text).jsonObject
-        val args = data.getValue("arguments").jsonObject
-        val name = data.getValue("name").jsonPrimitive.content
-        fun str(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim()
-        fun number(key: String) = args[key]?.jsonPrimitive?.takeUnless { it.isString }?.longOrNull
+        val (name, args) = decodeToolCall(text)
+        fun str(key: String) = args.stringArgument(key)?.trim()
+        fun number(key: String) = args.integerArgument(key)
         fun wallet(key: String) = checkNotNull(wallets[str(key)]).id
         if (name == "ignore_notification") {
             require(str("reason") in setOf("PROMO_OR_AD", "OTP_OR_SECURITY", "NON_TRANSACTION_INFO", "DUPLICATE_CONFIRMED"))
@@ -81,7 +93,10 @@ internal class AutomationToolCatalog(private val directory: AutomationDirectory)
             return@runCatching AutomationTool.Query(amount, (number("tolerance_idr") ?: 0).coerceIn(0, 10_000),
                 (number("window_minutes") ?: 15).coerceIn(1, 60))
         }
-        val confidence = args.getValue("confidence").jsonPrimitive.double.also { require(it in 0.0..1.0) }
+        val confidence = args.getValue("confidence").jsonPrimitive.let {
+            require(!it.isString)
+            it.double.also { value -> require(value in 0.0..1.0) }
+        }
         val note = str("note")?.take(200)
         val result = when (name) {
             "create_transfer_draft" -> {
@@ -136,15 +151,14 @@ internal class AutomationToolCatalog(private val directory: AutomationDirectory)
     }
 
     fun parseConversation(text: String): FinancialChatTool? = runCatching {
-        val result = Json.parseToJsonElement(text).jsonObject
-        val args = result.getValue("arguments").jsonObject
-        fun str(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim()?.take(200)?.takeIf(String::isNotEmpty)
-        fun amount(key: String) = args[key]?.jsonPrimitive?.takeUnless { it.isString }?.longOrNull
+        val (name, args) = decodeToolCall(text)
+        fun str(key: String) = args.stringArgument(key)?.trim()?.take(200)?.takeIf(String::isNotEmpty)
+        fun amount(key: String) = args.integerArgument(key)
         fun <T> resolve(options: Map<String, T>, key: String): T? = when (val id = str(key)) {
             null, "UNSPECIFIED" -> null
             else -> checkNotNull(options[id])
         }
-        when (result.getValue("name").jsonPrimitive.content) {
+        when (name) {
             "query_financial_insight" -> FinancialChatTool.Insight(
                 FinancialTopic.valueOf(checkNotNull(str("topic"))),
                 str("period")?.let(FinancialPeriod::valueOf) ?: FinancialPeriod.THIS_CYCLE,
@@ -159,16 +173,20 @@ internal class AutomationToolCatalog(private val directory: AutomationDirectory)
                 FinancialProposal.Transaction(
                     action, principal, resolve(wallets, "wallet_id")?.id, resolve(wallets, "to_wallet_id")?.id,
                     resolve(pockets, "pocket_id")?.id, resolve(if (action == TransactionAction.INCOME) incomes else expenses, "category_id")?.id,
-                    fee, str("merchant"), str("counterparty"), lent, str("debt_direction").debtDirection(), str("note"),
+                    fee, str("merchant"), str("counterparty"), lent,
+                    str("debt_direction")?.takeUnless { it == "UNSPECIFIED" }?.let(DebtDirection::valueOf), str("note"),
                 )
             }
             "propose_planning_or_rule" -> FinancialProposal.Plan(
                 PlanningKind.valueOf(checkNotNull(str("kind"))), checkNotNull(str("title_or_keyword")),
-                amount("amount_limit") ?: 0L, resolve(expenses, "category_id")?.id,
+                (amount("amount_limit") ?: 0L).also { require(it >= 0) }, resolve(expenses, "category_id")?.id,
                 str("cycle")?.let(PlanningCycle::valueOf) ?: PlanningCycle.PAYDAY,
             )
             "direct_reply" -> FinancialChatTool.Reply(
-                checkNotNull(str("message")), args["needs_clarification"]?.jsonPrimitive?.booleanOrNull ?: true,
+                checkNotNull(str("message")), args["needs_clarification"]?.jsonPrimitive?.let {
+                    require(!it.isString)
+                    checkNotNull(it.booleanOrNull)
+                } ?: true,
             )
             else -> null
         }
@@ -257,6 +275,53 @@ internal class AutomationToolCatalog(private val directory: AutomationDirectory)
             if (pockets.isNotEmpty()) appendLine("pocket ::= " + enumRule(pockets.keys))
         }
     }
+}
+
+private data class ToolCall(val name: String, val arguments: JsonObject)
+
+private object ToolCallSerializer : KSerializer<ToolCall> {
+    override val descriptor = buildClassSerialDescriptor("ToolCall") {
+        element<String>("name")
+        element("arguments", UniqueJsonObject.descriptor)
+    }
+
+    override fun deserialize(decoder: Decoder) = decoder.decodeStructure(descriptor) {
+        var name: String? = null
+        var arguments: JsonObject? = null
+        while (true) {
+            when (val index = decodeElementIndex(descriptor)) {
+                CompositeDecoder.DECODE_DONE -> break
+                0 -> {
+                    require(name == null)
+                    name = decodeStringElement(descriptor, index)
+                }
+                1 -> {
+                    require(arguments == null)
+                    arguments = decodeSerializableElement(descriptor, index, UniqueJsonObject)
+                }
+                else -> error("Unknown tool field")
+            }
+        }
+        ToolCall(checkNotNull(name), checkNotNull(arguments))
+    }
+
+    override fun serialize(encoder: Encoder, value: ToolCall) = encoder.encodeSerializableValue(JsonObject.serializer(),
+        JsonObject(mapOf("name" to JsonPrimitive(value.name), "arguments" to value.arguments)))
+}
+
+private fun decodeToolCall(text: String): ToolCall {
+    require(text.length <= 4_096)
+    return Json.decodeFromString(ToolCallSerializer, text)
+}
+
+private fun JsonObject.stringArgument(key: String): String? = get(key)?.jsonPrimitive?.let {
+    require(it.isString)
+    it.content
+}
+
+private fun JsonObject.integerArgument(key: String): Long? = get(key)?.jsonPrimitive?.let {
+    require(!it.isString)
+    checkNotNull(it.longOrNull)
 }
 
 internal fun String.utf8Prefix(bytes: Int): String {

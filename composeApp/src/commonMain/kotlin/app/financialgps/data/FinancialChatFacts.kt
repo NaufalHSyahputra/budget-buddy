@@ -3,17 +3,11 @@ package app.financialgps.data
 import app.financialgps.automation.FinancialChatTool
 import app.financialgps.automation.FinancialPeriod
 import app.financialgps.automation.FinancialTopic
-import app.financialgps.automation.utf8Prefix
 import app.financialgps.domain.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
-internal data class FinancialFacts(val text: String, private val amounts: Map<String, Long>) {
-    val values: Set<Long> get() = amounts.values.toSet()
-    fun json(): String = JsonObject(amounts.mapValues { JsonPrimitive(it.value) }).toString()
-}
+internal data class FinancialFacts(val text: String, val values: Set<Long>)
 
 internal fun financialFacts(
     query: FinancialChatTool.Insight,
@@ -27,9 +21,9 @@ internal fun financialFacts(
     val cycle = PaydayCycleEngine.cycleFor(today, payday)
     val budgets = snapshot.budgets.map(StoredBudget::budget)
     val activeSeries = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE && it.walletId in walletIds }
-    val facts = linkedMapOf<String, Long>()
+    val facts = mutableSetOf<Long>()
     fun money(label: String, value: Long): String {
-        facts["${facts.size + 1} ${label.filter { it.isLetterOrDigit() || it == ' ' }.utf8Prefix(34)}"] = value
+        facts += value
         return "$label ${value.formatIdr()}"
     }
     fun result(message: String) = FinancialFacts(message, facts)

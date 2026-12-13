@@ -41,6 +41,15 @@ class AutomationTest {
     }
 
     @Test
+    fun normalizesCompoundAndSpokenDecimalIdr() {
+        assertEquals("1200000", SpokenIndonesianNormalizer.normalize("satu juta dua ratus ribu"))
+        assertEquals("2500000", SpokenIndonesianNormalizer.normalize("dua koma lima juta"))
+        assertEquals("150000", SpokenIndonesianNormalizer.normalize("seratus lima puluh ribu"))
+        assertEquals("2000500", SpokenIndonesianNormalizer.normalize("dua juta setengah ribu"))
+        assertEquals("1000000, 200000", SpokenIndonesianNormalizer.normalize("satu juta, dua ratus ribu"))
+    }
+
+    @Test
     fun conversationalGrammarAllowsUnknownWalletsAndCategories() {
         val catalog = AutomationToolCatalog(directory)
         val grammar = catalog.conversationGrammar()
@@ -92,13 +101,37 @@ class AutomationTest {
     }
 
     @Test
+    fun rejectsAmbiguousAndMalformedAutomationLinks() {
+        val malformed = listOf(
+            "budgetbuddy://tx/new?amount=25000&%61mount=26000&autoPost=true",
+            "budgetbuddy://tx/new?amount=25000&note=%ZZ&autoPost=true",
+            "budgetbuddy://tx/new?amount=25000&note=%C0%AF&autoPost=true",
+            "budgetbuddy://tx/new?payload=%7B%22amount%22%3A25000%2C%22amount%22%3A26000%2C%22autoPost%22%3Atrue%7D",
+            "budgetbuddy://tx/new?payload=%7B%22amount%22%3A25000%2C%22autoPost%22%3Atrue%7D&amount=26000",
+            "#/ingest?rawText=Pembayaran%20Rp%2025000&autoPost=maybe",
+            "#/tx/new?amount=25000&autoPost=true&requestId=bad%20id",
+        )
+        for (link in malformed) {
+            val route = AppDeepLinkRouter.parse(link)
+            if (route != null) {
+                val payload = assertIs<AppRoute.Automation>(route).payload
+                assertNotNull(payload.validationError, link)
+                assertFalse(payload.autoPost, link)
+            }
+        }
+        assertNull(AppDeepLinkRouter.parse("budgetbuddy://tx/unknown?autoPost=true"))
+        assertNull(AppDeepLinkRouter.parse("budgetbuddy://tx/new?note=" + "a".repeat(12_288)))
+    }
+
+    @Test
     fun explicitPostingRequiresExactKeyAndAmountCap() {
         val candidate = draft(DraftType.EXPENSE, 25_000, from = 1L).copy(source = AutomationSource.URI_TX, category = 41L)
-        assertTrue(canAutoPost(settings, candidate, candidate.isComplete(directory), true, settings.localKey, false, false))
-        assertFalse(canAutoPost(settings, candidate, true, true, null, true, false))
-        assertFalse(canAutoPost(settings, candidate, true, true, "bb_0123456789abcdee", true, false))
-        assertFalse(canAutoPost(settings, candidate.copy(amount = 25_001), true, true, settings.localKey, false, false))
-        assertTrue(canAutoPost(settings.copy(maxAmount = 0), candidate.copy(amount = 80_000), true, true, settings.localKey, false, false))
+        assertTrue(canAutoPost(settings, candidate, candidate.isComplete(directory), true, settings.localKey, false, false, "purchase-1"))
+        assertFalse(canAutoPost(settings, candidate, true, true, settings.localKey, false, false))
+        assertFalse(canAutoPost(settings, candidate, true, true, null, true, false, "purchase-1"))
+        assertFalse(canAutoPost(settings, candidate, true, true, "bb_0123456789abcdee", true, false, "purchase-1"))
+        assertFalse(canAutoPost(settings, candidate.copy(amount = 25_001), true, true, settings.localKey, false, false, "purchase-1"))
+        assertTrue(canAutoPost(settings.copy(maxAmount = 0), candidate.copy(amount = 80_000), true, true, settings.localKey, false, false, "purchase-1"))
         assertFalse(candidate.copy(from = 3L).isComplete(directory))
     }
 
@@ -117,6 +150,7 @@ class AutomationTest {
                 voiceConfirmed = false,
                 allowAutomatic = allowAutomatic,
                 duplicateReason = duplicateReason,
+                requestId = "purchase-1",
             )
 
         assertEquals(AutomationPostingDecision.ReadyToPost, decide())
@@ -176,6 +210,10 @@ class AutomationTest {
         assertNull(catalog.parse(raw.replace("w2", "w3")))
         assertNull(catalog.parse(raw.replace("20000", "20.5")))
         assertNull(catalog.parse(raw.replace("w2", "w1")))
+        assertNull(catalog.parse(raw.replace("\"amount\":20000", "\"amount\":20000,\"amount\":30000")))
+        assertNull(catalog.parse(raw.replace("\"admin_fee\":2500", "\"admin_fee\":\"2500\"")))
+        assertNull(catalog.parseConversation(
+            """{"name":"direct_reply","name":"propose_transaction_action","arguments":{"action":"EXPENSE","amount":10000}}"""))
         assertNull(catalog.parse("""{"name":"execute","arguments":{"amount":12}}"""))
         assertFalse(NoOpLocalSlmEngine.isSupported)
     }

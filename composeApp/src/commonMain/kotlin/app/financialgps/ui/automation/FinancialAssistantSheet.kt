@@ -36,6 +36,7 @@ internal data class AssistantLine(
     val user: Boolean = false,
     val proposal: FinancialProposal? = null,
     val saved: Boolean = false,
+    val saveFailed: Boolean = false,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,19 +56,24 @@ internal fun FinancialAssistantSheet(
     val list = rememberLazyListState()
     val typography = LocalAppTypography.current
     var input by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    var thinking by remember { mutableStateOf(false) }
+    var savingIndex by remember { mutableStateOf<Int?>(null) }
     var recording by remember { mutableStateOf(false) }
     var speechSession by remember { mutableStateOf<SpeechSession?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var editIndex by remember { mutableStateOf<Int?>(null) }
-    val speech = platform.speech(inbox.settings.voiceEngine)
+    val packStatuses = platform.models?.status?.collectAsState()?.value
+    val speech = remember(platform, inbox.settings.voiceEngine, packStatuses) { platform.speech(inbox.settings.voiceEngine) }
     val localModelReady = platform.localSlm.isSupported
+
+    fun isBusy() = thinking || savingIndex != null
+    val busy = isBusy()
 
     fun send(text: String) {
         val value = text.trim()
-        if (value.isEmpty() || busy) return
+        if (value.isEmpty() || isBusy()) return
         recording = false
-        busy = true
+        thinking = true
         input = ""
         problem = null
         session.lines.add(AssistantLine(value, user = true))
@@ -85,65 +91,70 @@ internal fun FinancialAssistantSheet(
             } catch (_: Exception) {
                 problem = "Pertanyaan belum bisa diproses. Coba lagi."
             } finally {
-                busy = false
+                thinking = false
             }
         }
     }
 
     LaunchedEffect(recording, speech) {
         if (!recording || speech == null) return@LaunchedEffect
+        val beforeRecording = input
+        var submitted = false
         try {
             val vocabulary = (inbox.directory.activeWallets.map { it.account.details.name } +
                 inbox.directory.categories.map { it.name } + inbox.directory.pockets.map { it.details.name })
                 .joinToString(", ").take(500)
             val active = speech.listen(inbox.settings.silenceMillis, vocabulary)
             speechSession = active
-            try {
-                active.events.collect { event ->
-                    when (event) {
-                        is SpeechEvent.Partial -> input = event.text
-                        is SpeechEvent.Final -> {
-                            recording = false
-                            if (event.text.isNotBlank()) send(event.text)
-                            else problem = "Tidak ada ucapan yang terbaca. Coba lagi."
-                        }
-                        is SpeechEvent.Failed -> { problem = event.reason; recording = false }
-                        is SpeechEvent.Level -> Unit
-                    }
+            val result = active.awaitTerminal { event -> if (event is SpeechEvent.Partial) input = event.text }
+            when (result) {
+                is SpeechEvent.Final -> {
+                    if (result.text.isNotBlank()) {
+                        submitted = true
+                        send(result.text)
+                    } else problem = "Tidak ada ucapan yang terbaca. Coba lagi."
                 }
-            } finally {
-                active.close()
-                speechSession = null
+                is SpeechEvent.Failed -> problem = result.reason
+                else -> problem = "Pengenalan suara berhenti. Coba lagi."
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: MicrophonePermissionDenied) {
+            problem = "Izinkan akses mikrofon untuk menggunakan masukan suara."
         } catch (_: Exception) {
             problem = "Mikrofon belum bisa digunakan."
+        } finally {
+            if (!submitted) input = beforeRecording
+            speechSession = null
             recording = false
         }
     }
 
-    LaunchedEffect(session.lines.size, busy) {
-        if (session.lines.isNotEmpty()) list.scrollToItem(session.lines.lastIndex + if (busy) 1 else 0)
+    LaunchedEffect(session.lines.size, thinking) {
+        if (session.lines.isNotEmpty()) list.scrollToItem(session.lines.lastIndex + if (thinking) 1 else 0)
     }
 
-    AdaptiveSheetOrDialog(true, { if (!busy) onClose() }, "Financial assistant", centeredWidth = 620.dp.takeIf { LocalAppWindowSizeClass.current.isWide }, fillDialogHeight = true) {
+    AdaptiveSheetOrDialog(true, { if (!isBusy()) onClose() }, "Financial assistant", centeredWidth = 620.dp.takeIf { LocalAppWindowSizeClass.current.isWide }, fillDialogHeight = true) {
         ScreenHeader("Financial assistant") {
-            HeaderButton(Res.drawable.ph_x, "Close", { if (!busy) onClose() })
+            HeaderButton(Res.drawable.ph_x, "Close", { if (!isBusy()) onClose() })
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Tanya tentang catatan keuanganmu", Modifier.weight(1f), style = typography.bodySm)
             TextButton({ session.lines.clear(); editIndex = null; input = ""; problem = null },
                 enabled = !busy && !recording && session.lines.isNotEmpty()) { Text("Clear chat") }
         }
-        if (recording && speech?.usesSystemService == true) {
-            Text("Your device may use an online speech service", style = typography.bodySm)
+        if (speech?.usesSystemService == true) {
+            Text("System speech may use an online service", style = typography.bodySm)
         }
         if (!localModelReady && platform.models?.supported?.contains(ModelPack.QWEN) == true) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Pertanyaan dasar tersedia offline", Modifier.weight(1f), style = typography.bodySm)
-                    TextButton(onOpenSettings, enabled = !busy) { Text("Download AI pack") }
+                    when (packStatuses?.get(ModelPack.QWEN)) {
+                        ModelPackStatus.CHECKING -> Text("Checking AI pack", style = typography.bodySm)
+                        ModelPackStatus.INSTALLED -> Text("Local AI unavailable", style = typography.bodySm)
+                        else -> TextButton(onOpenSettings, enabled = !busy) { Text("AI pack settings") }
+                    }
                 }
             }
         }
@@ -159,33 +170,35 @@ internal fun FinancialAssistantSheet(
                     }
                 } else ProposalCard(
                     proposal, inbox.directory, line.saved, editing = index == editIndex, busy = busy,
-                    onChange = { session.lines[index] = line.copy(proposal = it) },
+                    saving = index == savingIndex, saveFailed = line.saveFailed,
+                    onChange = { session.lines[index] = line.copy(proposal = it, saveFailed = false) },
                     onEdit = {
                         if (index == editIndex) editIndex = null
                         else if (!onEdit(proposal) { session.lines[index] = AssistantLine("Saved in editor") }) editIndex = index
                     },
                     onSave = {
-                        if (!busy && !line.saved) {
-                            busy = true
+                        if (!isBusy() && !line.saved) {
+                            savingIndex = index
                             problem = null
+                            session.lines[index] = line.copy(saveFailed = false)
                             scope.launch {
                                 try {
                                     withContext(storageDispatcher) { engine.confirm(proposal) }
-                                    session.lines[index] = line.copy(saved = true)
+                                    session.lines[index] = line.copy(saved = true, saveFailed = false)
                                     editIndex = null
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
-                                    problem = "Belum tersimpan. Periksa rincian dan coba lagi."
+                                    session.lines[index] = line.copy(saveFailed = true)
                                 } finally {
-                                    busy = false
+                                    savingIndex = null
                                 }
                             }
                         }
                     },
                 )
             }
-            if (busy) item { Text("Thinking…", Modifier.padding(8.dp), style = typography.bodySm) }
+            if (thinking) item { Text("Thinking…", Modifier.padding(8.dp), style = typography.bodySm) }
         }
         problem?.let { SetupError(it) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,12 +215,12 @@ internal fun FinancialAssistantSheet(
                 placeholder = { Text(if (recording) "Mendengarkan…" else "Tanya atau catat") },
                 trailingIcon = if (speech == null) null else ({
                     HeaderButton(Res.drawable.ph_microphone, if (recording) "Stop listening" else "Voice input", {
-                        if (!busy) {
+                        if (!isBusy()) {
                             if (recording) speechSession?.stop() else { problem = null; recording = true }
                         }
                     })
                 }), maxLines = 3, enabled = !busy)
-            FilledTonalButton({ send(input) }, enabled = !busy && input.isNotBlank()) { Text("Send") }
+            FilledTonalButton({ send(input) }, enabled = !busy && !recording && input.isNotBlank()) { Text("Send") }
         }
     }
 }
@@ -219,6 +232,8 @@ private fun ProposalCard(
     saved: Boolean,
     editing: Boolean,
     busy: Boolean,
+    saving: Boolean,
+    saveFailed: Boolean,
     onChange: (FinancialProposal) -> Unit,
     onEdit: () -> Unit,
     onSave: () -> Unit,
@@ -254,11 +269,20 @@ private fun ProposalCard(
     val label = (transaction?.action?.name ?: plan?.kind?.name.orEmpty()).lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
     FinanceCard {
         Text(if (saved) "Saved" else label, style = typography.titleMd)
+        if (saveFailed) SetupError("Belum tersimpan. Periksa rincian dan coba lagi.")
         val amount = transaction?.amount ?: plan?.amountLimit ?: 0L
         if (amount > 0) Text(amount.formatIdr(), style = typography.headlineMd.tabularNumerals())
         val details = listOfNotNull(transaction?.merchant, walletName(transaction?.walletId),
             walletName(transaction?.toWalletId).takeIf { destRequired }, categoryName, pocketName,
             transaction?.counterparty, transaction?.direction?.name, plan?.titleOrKeyword,
+            plan?.takeIf { it.kind == PlanningKind.CATEGORY_BUDGET }?.let {
+                when (it.cycle) {
+                    PlanningCycle.MONTHLY -> "Monthly"
+                    PlanningCycle.WEEKLY -> "Weekly"
+                    PlanningCycle.PAYDAY -> "Payday cycle"
+                    PlanningCycle.ONE_TIME -> "One time"
+                }
+            },
             transaction?.adminFee?.takeIf { it > 0 }?.let { "Fee ${it.formatIdr()}" },
             transaction?.lentAmount?.takeIf { it > 0 }?.let { "Lent ${it.formatIdr()}" })
         if (details.isNotEmpty()) Text(details.joinToString(" · "), style = typography.bodySm.tabularNumerals())
@@ -295,7 +319,7 @@ private fun ProposalCard(
             }, !busy)
         }
         if (!saved) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onSave, enabled = !busy && missing.isEmpty()) { Text("Save") }
+            Button(onSave, enabled = !busy && missing.isEmpty()) { Text(if (saving) "Saving…" else "Save") }
             TextButton(onEdit, enabled = !busy) { Text(if (editing) "Done editing" else "Edit") }
         }
     }

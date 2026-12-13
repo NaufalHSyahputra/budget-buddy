@@ -58,7 +58,7 @@ internal fun rememberAndroidSyncPlatform(activity: ComponentActivity, pairing: F
         decode(file?.takeIf { success }?.let { Uri.fromFile(it) }, file)
     }
     return remember(activity, pairing) {
-        SyncPlatform(
+        val platform = SyncPlatform(
             AndroidSyncSecrets(activity.applicationContext),
             JvmSyncCrypto,
             http = { HttpClient(OkHttp) {
@@ -89,6 +89,7 @@ internal fun rememberAndroidSyncPlatform(activity: ComponentActivity, pairing: F
                 }
             },
         )
+        platform
     }
 }
 

@@ -22,7 +22,8 @@ import kotlinx.coroutines.CancellationException
 @Composable
 internal fun VoiceInputOverlay(state: AutomationInboxState, close: () -> Unit, onTranscript: (String) -> Unit, processingTranscript: String? = null) {
     val platform = LocalAutomationPlatform.current
-    val engine = platform.speech(state.settings.voiceEngine)
+    val packs = platform.models?.status?.collectAsState()?.value
+    val engine = remember(platform, state.settings.voiceEngine, packs) { platform.speech(state.settings.voiceEngine) }
     var session by remember { mutableStateOf<SpeechSession?>(null) }
     var started by remember { mutableStateOf(false) }
     var partial by remember { mutableStateOf("") }
@@ -46,37 +47,31 @@ internal fun VoiceInputOverlay(state: AutomationInboxState, close: () -> Unit, o
         try {
             val recording = engine.listen(state.settings.silenceMillis, vocabulary)
             session = recording
-            try {
-                recording.events.collect { event ->
-                    when (event) {
-                        is SpeechEvent.Level -> level = event.amplitude.coerceIn(0f, 1f)
-                        is SpeechEvent.Partial -> partial = event.text
-                        is SpeechEvent.Failed -> {
-                            error = event.reason
-                            started = false
-                        }
-                        is SpeechEvent.Final -> {
-                            val text = event.text.trim()
-                            if (text.isBlank()) {
-                                error = "No speech detected. Try again."
-                                started = false
-                            } else {
-                                partial = text
-                                started = false
-                                onTranscript(text)
-                            }
-                        }
-                    }
+            val result = recording.awaitTerminal { event ->
+                when (event) {
+                    is SpeechEvent.Level -> level = event.amplitude.coerceIn(0f, 1f)
+                    is SpeechEvent.Partial -> partial = event.text
+                    else -> Unit
                 }
-            } finally {
-                recording.close()
-                session = null
-                finishing = false
+            }
+            when (result) {
+                is SpeechEvent.Final -> {
+                    val text = result.text.trim()
+                    if (text.isEmpty()) error = "No speech detected. Try again."
+                    else onTranscript(text)
+                }
+                is SpeechEvent.Failed -> error = result.reason
+                else -> error = "Speech recognition ended. Try again."
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: MicrophonePermissionDenied) {
+            error = "Allow microphone access to use voice entry."
         } catch (_: Exception) {
             error = "Couldn’t start speech recognition."
+        } finally {
+            session = null
+            finishing = false
             started = false
         }
     }

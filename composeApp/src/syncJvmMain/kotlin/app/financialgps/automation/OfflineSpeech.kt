@@ -2,9 +2,11 @@ package app.financialgps.automation
 
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.math.abs
+import kotlin.time.TimeSource
 
 internal interface MicrophonePcm {
     fun read(samples: ShortArray): Int
@@ -24,7 +26,11 @@ internal fun offlineSpeech(
         val audio = openAudio()
         val stopping = AtomicBoolean(false)
         val closed = AtomicBoolean(false)
-        val events = Channel<SpeechEvent>(Channel.BUFFERED)
+        val audioClosed = AtomicBoolean(false)
+        fun closeAudio() {
+            if (audioClosed.compareAndSet(false, true)) audio.close()
+        }
+        val events = Channel<SpeechEvent>(Channel.BUFFERED, BufferOverflow.DROP_OLDEST)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val job = scope.launch {
             val raw = ShortArray(640)
@@ -32,12 +38,16 @@ internal fun offlineSpeech(
             var size = 0
             var speech = false
             var quiet = 0
+            val startedAt = TimeSource.Monotonic.markNow()
             try {
-                while (!stopping.get() && size + raw.size <= buffer.size) {
+                while (!stopping.get() && size + raw.size <= buffer.size && startedAt.elapsedNow().inWholeMilliseconds < 30_000) {
                     ensureActive()
                     val count = audio.read(raw)
                     if (count < 0) break
-                    if (count == 0) continue
+                    if (count == 0) {
+                        delay(10)
+                        continue
+                    }
                     var peak = 0f
                     for (index in 0 until count) {
                         val sample = raw[index] / 32768f
@@ -51,9 +61,13 @@ internal fun offlineSpeech(
                     } else quiet += count
                     if (speech && quiet >= silenceMillis * 16) break
                 }
-                audio.close()
+                closeAudio()
                 if (!speech || size == 0) events.trySend(SpeechEvent.Final(""))
-                else events.trySend(SpeechEvent.Final(transcriber.text(buffer, size, vocabulary).orEmpty()))
+                else {
+                    val transcript = transcriber.text(buffer, size, vocabulary)
+                    events.trySend(transcript?.let(SpeechEvent::Final)
+                        ?: SpeechEvent.Failed("Offline speech recognition didn’t return a transcript. Try again."))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -61,7 +75,7 @@ internal fun offlineSpeech(
             } finally {
                 raw.fill(0)
                 buffer.fill(0f)
-                audio.close()
+                closeAudio()
                 events.close()
             }
         }
@@ -71,7 +85,7 @@ internal fun offlineSpeech(
             override fun close() {
                 if (closed.compareAndSet(false, true)) {
                     stopping.set(true)
-                    audio.close()
+                    closeAudio()
                     job.cancel()
                     scope.cancel()
                     events.cancel()

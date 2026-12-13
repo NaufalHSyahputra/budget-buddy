@@ -26,7 +26,7 @@ Inspired by `programmable-object.json` partial pre-fill semantics:
 | Endpoint | Introduced | Purpose |
 | :--- | :---: | :--- |
 | `budgetbuddy://pair` | v1.8.0 | Cross-device Turso BYOD sync & E2EE pairing (`budgetbuddy://pair?data=<base64url>`). |
-| `budgetbuddy://tx/new` | v2.0.0 | Opens `New Transaction` pre-filled with resolved parameters—or saves directly to SQLite when `autoPost=true` with a valid `token` (`bb_...`) and `amount <= automation_auto_post_max_amount_idr`. |
+| `budgetbuddy://tx/new` | v2.0.0 | Opens `New Transaction` pre-filled with resolved parameters. Automatic posting requires `autoPost=true`, a valid `token`, a stable `requestId`, and an amount within the configured cap. |
 | `budgetbuddy://template/run` | v2.0.0 | Loads an existing `Pinned Template` by `templateId` or `templateName`, optionally overriding `amount`, `note`, or `transactionDate`. |
 | `budgetbuddy://ingest` | v2.0.0 | Accepts raw unstructured notification/receipt text (`rawText`) and routes it into the **Tier 1 Deterministic Rules (v1.8.1) + Tier 2 Local AI Tool-Calling Pipeline**. |
 | `budgetbuddy://voice` | v2.0.0 | Launches the **Voice Input Overlay** immediately from Android Quick Settings Tiles, Home Screen widgets, Desktop shortcuts, or the Command Palette. |
@@ -37,7 +37,7 @@ Inspired by `programmable-object.json` partial pre-fill semantics:
   * Query String Mode: `budgetbuddy://tx/new?type=expense&amount=35000&fromWallet=GoPay&category=Food%20%26%20Drinks&note=Kopi`
   * JSON Payload Mode: `budgetbuddy://tx/new?payload=<URL-encoded JSON of ProgrammableTransactionPayload>`
 * **1-Tap Pinned Template (`budgetbuddy://template/run`):**
-  * `budgetbuddy://template/run?templateName=Isi%20Bensin%20Motor&autoPost=true&token=bb_REPLACE_WITH_LOCAL_KEY`
+  * `budgetbuddy://template/run?templateName=Isi%20Bensin%20Motor&autoPost=true&token=bb_REPLACE_WITH_LOCAL_KEY&requestId=purchase-123`
 * **Raw Text Ingest (`budgetbuddy://ingest`):**
   * `budgetbuddy://ingest?source=macrodroid&rawText=Pembayaran%20QRIS%20Rp%2045.000%20di%20Kopi%20Kenangan`
 * **Voice Entry (`budgetbuddy://voice`):**
@@ -74,6 +74,7 @@ Inspired by `programmable-object.json` partial pre-fill semantics:
 | `source` | `String?` | No | Trigger source label (`macrodroid`, `tasker`, `nfc_tag`, `desktop_cli`, `command_palette`, `web_bookmarklet`, `widget`). |
 | `autoPost` | `Boolean` | No | Defaults to `false`. If `true`, `token` is valid, all required fields are resolved, and `amount <= automation_auto_post_max_amount_idr`, posts directly to SQLite (stamping `updated_hlc` for v1.8.0 sync). |
 | `token` | `String?` | No | Local security key (`bb_...`) required to authorize `autoPost = true`. |
+| `requestId` | `String?` | For authenticated auto-post | One case-sensitive ID per transaction. Use 1–128 letters, digits, periods, underscores, colons, or hyphens. Reuse the ID when retrying the same request. |
 
 ---
 
@@ -98,5 +99,7 @@ Inspired by `programmable-object.json` partial pre-fill semantics:
 ### 4.2 Anti-Spoofing Enforcement (`Local Automation Key`)
 
 * The local key starts with `bb_` and contains 16 hexadecimal characters after the prefix. View or rotate it in **Automation & AI**. The platform credential vault stores the key separately from SQLite and a restore issues a new one.
-* Any external URI invocation with `autoPost=true` whose `token` is missing or invalid—or whose `amount` exceeds `automation_auto_post_max_amount_idr`—is **automatically downgraded** to `autoPost=false` and routed to the **Staging Inbox (`PENDING`)**, preventing malicious web links or chat messages from silently altering balances.
-* For `/ingest`, automatic posting also requires a trusted merchant and confidence of at least 0.90. An explicit `autoPost=true` request requires a valid key. Malformed payloads or unsupported transaction types stay in review with a reason.
+* Authenticated auto-post requests that lack a valid key or request ID, or exceed the configured cap, go to **Draft Inbox**. An accepted request ID is consumed across all automation routes in the same local database, even when the first request needs review. Retention cleanup and key rotation preserve its fingerprint.
+* For `/ingest`, automatic posting requires a trusted merchant and confidence of at least 0.90. An explicit `autoPost=true` request also requires a valid key and request ID. Trusted text ingestion without an explicit auto-post request retains its existing policy.
+* Supply either one JSON payload or flat query parameters. Duplicate names and malformed encoding cannot authorize posting. Recognized malformed links can create a draft with a validation reason.
+* Treat the key as a bearer secret. Keep it out of shared URLs, notes, and clipboard history. For Web, use an automation fragment instead of a query so the key stays out of the HTTP request. External launchers, browser history, and the operating system may retain a link supplied to them.

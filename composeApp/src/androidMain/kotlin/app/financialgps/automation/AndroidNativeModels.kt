@@ -33,7 +33,7 @@ internal fun androidNativeModels(context: Context): NativeModels = models ?: syn
 
 internal fun androidWhisperSpeech(permission: suspend () -> Boolean, transcriber: WhisperTranscriber): SpeechToTextEngine =
     offlineSpeech(transcriber) {
-        check(permission()) { "Microphone permission is required" }
+        if (!permission()) throw MicrophonePermissionDenied()
         openAndroidPcm()
     }
 

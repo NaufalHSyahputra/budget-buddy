@@ -38,7 +38,7 @@ internal object AppDeepLinkRouter {
         val uri = input.substringBefore('?')
         val fromScheme = uri.startsWith(schemePrefix, ignoreCase = true)
         if (!fromScheme && uri.isNotEmpty()) return null
-        val route = if (fromScheme) uri.drop(schemePrefix.length).trim('/') else parameters["route"].orEmpty().trim('/')
+        val route = if (fromScheme) uri.drop(schemePrefix.length).trim('/') else parameters?.get("route").orEmpty().trim('/')
         if (route == "voice") return AppRoute.Voice
         val source = when (route) {
             "tx/new" -> AutomationSource.URI_TX
@@ -47,7 +47,9 @@ internal object AppDeepLinkRouter {
             else -> null
         }
         if (source != null) {
-            val payload = ProgrammableTransactionPayload.parse(parameters) ?: return null
+            val payload = if (parameters == null) ProgrammableTransactionPayload(
+                validationError = "This automation link has an invalid query",
+            ) else ProgrammableTransactionPayload.parse(parameters) ?: return null
             if (source == AutomationSource.URI_INGEST && payload.rawText.isNullOrBlank() && payload.validationError == null) return null
             return AppRoute.Automation(source, payload)
         }
@@ -60,7 +62,8 @@ internal object AppDeepLinkRouter {
                 "transaction/template" -> "template"
                 else -> if (route.startsWith("transaction/template/")) "template" else return null
             }
-        } else parameters["action"]
+        } else parameters?.get("action")
+        if (parameters == null) return null
         return when (action) {
             "new" -> {
                 val type = parameters["type"] ?: "expense"
@@ -102,12 +105,15 @@ internal object AppDeepLinkRouter {
         }
     }
 
-    private fun query(raw: String): Map<String, String> = buildMap {
+    private fun query(raw: String): Map<String, String>? {
+        if (raw.isEmpty()) return emptyMap()
+        val fields = mutableMapOf<String, String>()
         for (part in raw.split('&')) {
-            val key = decode(part.substringBefore('=')) ?: continue
-            val value = decode(part.substringAfter('=', "")) ?: continue
-            if (key !in this) put(key, value)
+            val key = decode(part.substringBefore('='))?.takeIf(String::isNotEmpty) ?: return null
+            val value = decode(part.substringAfter('=', "")) ?: return null
+            if (fields.put(key, value) != null) return null
         }
+        return fields
     }
 
     private fun decode(value: String): String? = runCatching {
@@ -117,7 +123,9 @@ internal object AppDeepLinkRouter {
             when (val char = value[index]) {
                 '%' -> {
                     require(index + 2 < value.length)
-                    bytes.add(value.substring(index + 1, index + 3).toInt(16).toByte())
+                    val high = value[index + 1].takeIf { it.code <= 127 }?.digitToIntOrNull(16) ?: error("Invalid URL encoding")
+                    val low = value[index + 2].takeIf { it.code <= 127 }?.digitToIntOrNull(16) ?: error("Invalid URL encoding")
+                    bytes.add((high * 16 + low).toByte())
                     index += 3
                 }
                 '+' -> {
@@ -131,7 +139,9 @@ internal object AppDeepLinkRouter {
                 }
             }
         }
-        bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)
+        bytes.toByteArray().decodeToString(throwOnInvalidSequence = true).also { value ->
+            require(value.none { it == '\u0000' })
+        }
     }.getOrNull()
 }
 

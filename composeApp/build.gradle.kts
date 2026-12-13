@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 
 plugins {
     alias(libs.plugins.android.application)
@@ -185,6 +186,13 @@ compose.desktop {
             }
         }
     }
+}
+
+// Compose packages this directory but does not track its files as inputs.
+tasks.withType<AbstractJPackageTask>().configureEach {
+    inputs.files(appResourcesDir)
+        .withPropertyName("bundledAppResources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 tasks.matching { it.name == "wasmJsPackageJson" || it.name == "wasmJsTestPackageJson" }.configureEach {

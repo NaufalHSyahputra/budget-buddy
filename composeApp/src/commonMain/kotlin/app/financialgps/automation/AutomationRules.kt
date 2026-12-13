@@ -1,6 +1,7 @@
 package app.financialgps.automation
 
 import app.financialgps.domain.AccountMatcher
+import app.financialgps.domain.AccountGroup
 import app.financialgps.domain.DebtDirection
 import app.financialgps.domain.RecurringItem
 import app.financialgps.domain.RecurringMode
@@ -52,9 +53,10 @@ internal fun decideAutomationPosting(
     voiceConfirmed: Boolean,
     allowAutomatic: Boolean,
     duplicateReason: String?,
+    requestId: String? = null,
 ): AutomationPostingDecision = when {
     duplicateReason != null -> AutomationPostingDecision.Duplicate(duplicateReason)
-    allowAutomatic && canAutoPost(settings, draft, complete, requested, token, trustedMerchant, voiceConfirmed) ->
+    allowAutomatic && canAutoPost(settings, draft, complete, requested, token, trustedMerchant, voiceConfirmed, requestId) ->
         AutomationPostingDecision.ReadyToPost
     else -> AutomationPostingDecision.NeedsReview
 }
@@ -62,15 +64,17 @@ internal fun decideAutomationPosting(
 internal fun canAutoPost(
     settings: AutomationSettings, draft: StagingDraft, complete: Boolean,
     requested: Boolean, token: String?, trustedMerchant: Boolean, voiceConfirmed: Boolean,
+    requestId: String? = null,
 ): Boolean {
-    if (!complete || draft.reviewReason != null || !settings.permits(draft.amount)) return false
+    if (!complete || draft.reviewReason != null || draft.tier == ClassifierTier.LOCAL_SLM || !settings.permits(draft.amount)) return false
     return when (draft.source) {
         AutomationSource.URI_TX, AutomationSource.URI_TEMPLATE ->
-            requested && settings.accepts(token)
-        AutomationSource.URI_INGEST -> (!requested || settings.accepts(token)) &&
+            requested && settings.accepts(token) && validAutomationRequestId(requestId)
+        AutomationSource.URI_INGEST -> (!requested || settings.accepts(token) && validAutomationRequestId(requestId)) &&
             trustedMerchant && draft.confidence >= 0.90
         AutomationSource.VOICE -> voiceConfirmed && settings.voiceAutoConfirm && draft.confidence >= 0.90
-        else -> trustedMerchant && draft.confidence >= 0.90
+        AutomationSource.NOTIFICATION -> trustedMerchant && draft.confidence >= 0.90
+        AutomationSource.OCR_SHARE -> false
     }
 }
 
@@ -82,7 +86,7 @@ private val transferAccount = Regex(
 )
 private val transferHolder = Regex("""(?im)\b(?:a\.?\s*n\.?|nama (?:penerima|pengirim)|account holder)\s*[:#-]?\s*([^\r\n]+)""")
 
-private fun StagingDraft.references() =
+internal fun StagingDraft.transactionReferences() =
     transferReference.findAll(raw).map { it.groupValues[1].lowercase().replace("-", "") }
         .filter { it.any(Char::isDigit) }.toSet()
 
@@ -100,8 +104,8 @@ internal fun transferPair(left: StagingDraft, right: StagingDraft, directory: Au
     val outgoing = listOf(left, right).singleOrNull { it.type == DraftType.EXPENSE } ?: return null
     val incoming = listOf(left, right).singleOrNull { it.type == DraftType.INCOME } ?: return null
     if (outgoing.from == null || incoming.to == null || outgoing.from == incoming.to || outgoing.lent > 0) return null
-    val outgoingReferences = outgoing.references()
-    val incomingReferences = incoming.references()
+    val outgoingReferences = outgoing.transactionReferences()
+    val incomingReferences = incoming.transactionReferences()
     val sharedReference = outgoingReferences.any { it in incomingReferences }
     if (!sharedReference && outgoingReferences.isNotEmpty() && incomingReferences.isNotEmpty()) return null
     if (!sharedReference && !outgoing.namesAccount(incoming.to, directory) && !incoming.namesAccount(outgoing.from, directory)) return null
@@ -157,11 +161,7 @@ internal fun rawAutomationDraft(
     val route = rawTransfer.find(spoken)
     val voiceFrom = route?.groupValues?.get(1)?.trim()?.let { directory.resolveWallet(null, it, it) }
     val voiceTo = route?.groupValues?.get(2)?.trim()?.let { directory.resolveWallet(null, it, it) }
-    val namedWallet = active.filter {
-        Regex("""(?i)(?<![\p{L}\d])${Regex.escape(it.details.name)}(?![\p{L}\d])""").containsMatchIn(spoken)
-    }.singleOrNull()?.id ?: active.singleOrNull {
-        it.details.group == app.financialgps.domain.AccountGroup.CASH && Regex("(?i)\\b(?:tunai|cash|kontan)\\b").containsMatchIn(spoken)
-    }?.id
+    val namedWallet = directory.spokenWallet(spoken)
     val pocket = directory.pockets.singleOrNull { spoken.contains(it.details.name, ignoreCase = true) }
     val type = when {
         voice && pocket != null && Regex("(?i)\\b(nabung|isi|top up)\\b").containsMatchIn(spoken) -> DraftType.SAVINGS_TOPUP
@@ -190,6 +190,18 @@ internal fun rawAutomationDraft(
             else -> 0.60
         })
 }
+
+internal fun AutomationDirectory.spokenWallet(text: String): Long? {
+    if (text.isBlank()) return null
+    val accounts = activeWallets.map(AutomationWallet::account)
+    val named = accounts.filter {
+        Regex("""(?i)(?<![\p{L}\d])${Regex.escape(it.details.name)}(?![\p{L}\d])""").containsMatchIn(text)
+    }
+    if (named.isNotEmpty()) return named.singleOrNull()?.id
+    return accounts.singleOrNull { it.details.group == AccountGroup.CASH && cashWalletWord.containsMatchIn(text) }?.id
+}
+
+private val cashWalletWord = Regex("""\b(?:tunai|cash|kontan)\b""", RegexOption.IGNORE_CASE)
 
 internal fun String?.debtDirection(): DebtDirection? =
     DebtDirection.entries.firstOrNull { it.name.equals(this, ignoreCase = true) }

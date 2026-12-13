@@ -18,7 +18,7 @@ Rather than outputting free-form text, the SLM acts as a deterministic **tool or
 
 ### 1.1 Supported model
 
-* Android and Desktop ship support for the downloadable Qwen 2.5 1.5B Instruct `Q4_K_M` pack (about 1.1 GB). Model downloads are optional and verified before installation. [Pack manifest](../../../composeApp/src/syncJvmMain/kotlin/app/financialgps/automation/NativeModels.kt)
+* Android and Desktop ship support for the downloadable Qwen 2.5 1.5B Instruct `Q4_K_M` pack (about 1.1 GB). Downloads are optional. SHA-256 verification runs before installation, on startup, and before native model loading. A failed check leaves the pack unavailable until repaired. [Pack manifest](../../../composeApp/src/syncJvmMain/kotlin/app/financialgps/automation/NativeModels.kt)
 * **Web (`wasmJsMain`):** Implements `NoOpLocalSlmEngine` (`isSupported = false`), automatically routing uncategorized text through Tier 1 rules into the Staging Inbox without blocking Web builds.
 
 ---
@@ -163,5 +163,5 @@ Mandatory escape hatch so the SLM rejects bank promos, cashback ads, OTP codes, 
 ## 4. On-Device Resource & Lifecycle Guardrails
 
 * **Optional Model Download Pack:** The base KMP binary stays lightweight (`~30 MB`). Users on Android and Desktop opt in via `More -> Automation & Organization -> Automation & AI -> Smart AI Engine` (and `Settings` on Desktop/Web) to download, verify SHA-256 checksum, or delete the GGUF model file on Wi-Fi.
-* **Serial Execution & Memory Release:** Inference runs serially via a background worker (`WorkManager` on Android, background coroutine dispatcher on Desktop) with a strict `10-second` timeout and automatic context unloading after `60 seconds` of inactivity to keep idle RAM overhead near zero.
+* **Serial execution and memory release:** One native model operation runs at a time. The classifier returns control to the caller when its deadline expires or the worker is busy. The worker retains the model handle until native code finishes. The classifier unloads after 60 seconds of inactivity.
 * **Battery Saver Bypass:** If OS Battery Saver is active on Android or available free RAM is `< 1.2 GB`, SLM inference is skipped and the raw text is routed directly to the Staging Inbox (`PENDING`) for manual review.
