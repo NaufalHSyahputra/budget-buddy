@@ -212,6 +212,19 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
         }
     }
 
+    internal fun linkAutomation(
+        queries: FinanceQueries, occurrenceId: String, transactionId: Long, amount: Long, now: Instant, zone: TimeZone,
+    ) = with(queries) {
+        val current = occurrence(occurrenceId)
+        val plan = series(current.seriesId)
+        require(plan.status == RecurringStatus.ACTIVE && plan.mode == RecurringMode.MANUAL_CONFIRM && current.status.isOpen)
+        val paid = current.copy(status = OccurrenceStatus.PAID, actual = amount, transactionId = transactionId, resolvedAt = now)
+        persist(paid)
+        val changed = observePayment(plan, paid, now, zone)
+        persist(changed, now)
+        advanceAfterManual(changed, now, zone)
+    }
+
     private fun FinanceQueries.applyPlan(plan: RecurringProjection, now: Instant, zone: TimeZone): RecurringPosted? {
         val record = plan.record
         for (item in plan.occurrences) {

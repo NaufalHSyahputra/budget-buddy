@@ -53,7 +53,7 @@
         }
     }
 
-    function listen(limit, deliver, failed) {
+    function listen(limit, deliver, failed, documentReady) {
         const controller = new AbortController();
         const options = { signal: controller.signal, capture: true };
         const fileDrop = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
@@ -66,8 +66,9 @@
         window.addEventListener("drop", (event) => {
             if (!fileDrop(event)) return;
             event.preventDefault();
-            const file = Array.from(event.dataTransfer.files).find(imageFile);
-            if (file) deliverFile(file, limit, deliver, failed);
+            const file = Array.from(event.dataTransfer.files).find(file => imageFile(file) || statementFile(file));
+            if (imageFile(file)) deliverFile(file, limit, deliver, failed);
+            else if (statementFile(file)) deliverDocument(file, documentReady, failed);
         }, options);
         window.addEventListener("paste", async (event) => {
             if (isEditing(event)) return;
@@ -175,8 +176,80 @@
         };
     }
 
+    function statementFile(file) {
+        return file && /\.(pdf|csv)$/i.test(file.name || "");
+    }
+
+    async function deliverDocument(file, deliver, failed) {
+        let bytes;
+        try {
+            if (file.size <= 0 || file.size > 20 * 1024 * 1024) throw new Error("Receipt or statement is too large");
+            bytes = new Uint8Array(await file.arrayBuffer());
+            deliver(file.name, toBase64(bytes));
+        } catch {
+            failed();
+        } finally {
+            bytes?.fill(0);
+        }
+    }
+
+    function pickDocument(deliver, failed) {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".pdf,.csv,application/pdf,text/csv";
+        input.hidden = true;
+        document.body.append(input);
+        input.addEventListener("cancel", () => input.remove(), { once: true });
+        input.addEventListener("change", () => {
+            const file = input.files[0];
+            input.remove();
+            if (statementFile(file)) deliverDocument(file, deliver, failed);
+        }, { once: true });
+        input.click();
+    }
+
+    function readPdf(data, deliver, failed) {
+        let loadingTask;
+        let canceled = false;
+        (async () => {
+            try {
+                const library = await import("./pdf/pdf.min.mjs");
+                if (canceled) return;
+                library.GlobalWorkerOptions.workerSrc = new URL("./pdf/pdf.worker.min.mjs", document.baseURI).href;
+                loadingTask = library.getDocument({ data: fromBase64(data), isEvalSupported: false,
+                    disableFontFace: true, enableXfa: false, useSystemFonts: false });
+                const pdf = await loadingTask.promise;
+                const pages = [];
+                for (let index = 1; index <= Math.min(pdf.numPages, 20); index++) {
+                    if (canceled) return;
+                    const page = await pdf.getPage(index);
+                    const { items } = await page.getTextContent();
+                    const lines = [];
+                    let lastY, row = [];
+                    for (const item of items) {
+                        if (!("str" in item)) continue;
+                        const y = item.transform[5];
+                        if (lastY != null && Math.abs(y - lastY) > 2 && row.length) lines.push(row.splice(0).join(" "));
+                        row.push(item.str);
+                        if (item.hasEOL) lines.push(row.splice(0).join(" "));
+                        lastY = y;
+                    }
+                    if (row.length) lines.push(row.join(" "));
+                    pages.push(lines.join("\n"));
+                    page.cleanup();
+                }
+                if (!canceled) deliver(pages.join("\n").slice(0, 200000));
+            } catch {
+                if (!canceled) failed("Couldn’t extract text from this PDF");
+            } finally {
+                await loadingTask?.destroy().catch(() => {});
+            }
+        })();
+        return () => { canceled = true; loadingTask?.destroy().catch(() => {}); };
+    }
+
     globalThis.fgpsReceipts = {
-        listen, pick, resize, recognize,
+        listen, pick, resize, recognize, pickDocument, readPdf,
         clearRoute() {
             const url = new URL(window.location.href);
             for (const key of ["action", "route", "type", "id"]) url.searchParams.delete(key);

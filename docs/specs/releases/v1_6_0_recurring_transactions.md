@@ -1,14 +1,12 @@
-# Feature Specification: Recurring Transactions & Smart Pattern Detection (v1.6.0)
+# Recurring Transactions & Smart Pattern Detection (v1.6.0)
 
-**Module:** Recurring Series Engine, Dual Execution Mode (`Manual 1-Tap Confirm` vs. `Auto-Record`), Automatic Pattern Detector, Occurrence Lifecycle & Projected Transactions UI
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
 
-**Version:** 1.6.0
-
-**Depends On:** [design system](../../design_system.md) (v1.5.2/v1.5.3), [v1.5.1 Modular Dashboard Widgets](v1_5_1_modular_dashboard_widgets.md), [v1.5.0 Savings & Investments](v1_5_0_savings_investments.md)
-
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
-
-**Architecture:** 100% Offline Local-First SQLite Engine (`commonMain`), Deterministic Pattern Detection, Zero Cloud Telemetry
+- **Module:** Recurring Series Engine, Dual Execution Mode (`Manual 1-Tap Confirm` vs. `Auto-Record`), Automatic Pattern Detector, Occurrence Lifecycle & Projected Transactions UI
+- **Version:** 1.6.0
+- **Depends On:** [design system](../../design_system.md) (v1.5.2/v1.5.3), [v1.5.1 Modular Dashboard Widgets](v1_5_1_modular_dashboard_widgets.md), [v1.5.0 Savings & Investments](v1_5_0_savings_investments.md)
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline Local-First SQLite Engine (`commonMain`), Deterministic Pattern Detection, Zero Cloud Telemetry
 
 ## 1. Overview & Design Philosophy
 
@@ -40,48 +38,48 @@ Add non-destructive migrations preserving all v1.0–v1.5.3 tables:
 
 ### 2.1 `recurring_series` Table
 
-| Column | Type | Description | 
-| ----- | ----- | ----- | 
-| `id` | `TEXT PRIMARY KEY` | UUID | 
-| `title` | `TEXT NOT NULL` | User-facing series name (e.g., `"Spotify Premium"`, `"Listrik PLN"`, `"Gaji Bulanan"`) | 
-| `matched_raw_name` | `TEXT NULL` | Merchant or title normalized for matching | 
-| `type` | `TEXT NOT NULL` | `EXPENSE`, `INCOME`, or `TRANSFER` | 
-| `execution_mode` | `TEXT NOT NULL` | `MANUAL_CONFIRM` (default) or `AUTO_RECORD` | 
-| `amount_idr` | `INTEGER NOT NULL` | Base expected/average amount in `Long` IDR | 
-| `is_variable_amount` | `INTEGER NOT NULL` | `0` fixed amount, `1` variable bill (e.g., electricity/water) | 
-| `amount_min_idr` | `INTEGER NULL` | Trailing 6-month minimum observed amount (`Long` IDR) | 
-| `amount_max_idr` | `INTEGER NULL` | Trailing 6-month maximum observed amount (`Long` IDR) | 
-| `wallet_id` | `TEXT NOT NULL` | Source `Wallet` (`EXPENSE` / `TRANSFER`) or destination `Wallet` (`INCOME`) | 
-| `destination_wallet_id` | `TEXT NULL` | Target `Wallet` ID when `type == TRANSFER` | 
-| `category_id` | `TEXT NULL` | Linked category ID (`NULL` for `TRANSFER`) | 
-| `cadence` | `TEXT NOT NULL` | `WEEKLY`, `BIWEEKLY`, `MONTHLY`, `QUARTERLY`, or `YEARLY` | 
-| `day_of_month` | `INTEGER NULL` | `1..31` for `MONTHLY` / `QUARTERLY` / `YEARLY` (clamped to month end, e.g., `31` $\rightarrow$ `28`/`29` in Feb) | 
-| `day_of_week` | `INTEGER NULL` | `1..7` (ISO Monday–Sunday) for `WEEKLY` / `BIWEEKLY` | 
-| `weekend_adjustment` | `TEXT NOT NULL` | `NONE`, `PREVIOUS_FRIDAY`, or `NEXT_MONDAY` | 
-| `next_due_date_epoch` | `INTEGER NOT NULL` | Next scheduled calendar date stored as UTC midnight epoch millis | 
-| `last_paid_date_epoch` | `INTEGER NULL` | Most recent settled occurrence date | 
-| `end_date_epoch` | `INTEGER NULL` | Optional end date (`NULL` = indefinite) | 
-| `status` | `TEXT NOT NULL` | `SUGGESTED`, `ACTIVE`, `PAUSED`, or `INACTIVE` | 
-| `source` | `TEXT NOT NULL` | `AUTO_DETECTED` or `MANUAL` | 
-| `reminder_days_before` | `INTEGER NOT NULL` | Default `1` (H-1 notification; `0` = due day only, `-1` = disabled) | 
-| `notes` | `TEXT NULL` | Optional user note | 
-| `created_at` | `INTEGER NOT NULL` | Epoch millis | 
-| `updated_at` | `INTEGER NOT NULL` | Epoch millis | 
+| Column | Type | Description |
+| ----- | ----- | ----- |
+| `id` | `TEXT PRIMARY KEY` | UUID |
+| `title` | `TEXT NOT NULL` | User-facing series name (e.g., `"Spotify Premium"`, `"Listrik PLN"`, `"Gaji Bulanan"`) |
+| `matched_raw_name` | `TEXT NULL` | Merchant or title normalized for matching |
+| `type` | `TEXT NOT NULL` | `EXPENSE`, `INCOME`, or `TRANSFER` |
+| `execution_mode` | `TEXT NOT NULL` | `MANUAL_CONFIRM` (default) or `AUTO_RECORD` |
+| `amount_idr` | `INTEGER NOT NULL` | Base expected/average amount in `Long` IDR |
+| `is_variable_amount` | `INTEGER NOT NULL` | `0` fixed amount, `1` variable bill (e.g., electricity/water) |
+| `amount_min_idr` | `INTEGER NULL` | Trailing 6-month minimum observed amount (`Long` IDR) |
+| `amount_max_idr` | `INTEGER NULL` | Trailing 6-month maximum observed amount (`Long` IDR) |
+| `wallet_id` | `TEXT NOT NULL` | Source `Wallet` (`EXPENSE` / `TRANSFER`) or destination `Wallet` (`INCOME`) |
+| `destination_wallet_id` | `TEXT NULL` | Target `Wallet` ID when `type == TRANSFER` |
+| `category_id` | `TEXT NULL` | Linked category ID (`NULL` for `TRANSFER`) |
+| `cadence` | `TEXT NOT NULL` | `WEEKLY`, `BIWEEKLY`, `MONTHLY`, `QUARTERLY`, or `YEARLY` |
+| `day_of_month` | `INTEGER NULL` | `1..31` for `MONTHLY` / `QUARTERLY` / `YEARLY` (clamped to month end, e.g., `31` → `28`/`29` in Feb) |
+| `day_of_week` | `INTEGER NULL` | `1..7` (ISO Monday–Sunday) for `WEEKLY` / `BIWEEKLY` |
+| `weekend_adjustment` | `TEXT NOT NULL` | `NONE`, `PREVIOUS_FRIDAY`, or `NEXT_MONDAY` |
+| `next_due_date_epoch` | `INTEGER NOT NULL` | Next scheduled calendar date stored as UTC midnight epoch millis |
+| `last_paid_date_epoch` | `INTEGER NULL` | Most recent settled occurrence date |
+| `end_date_epoch` | `INTEGER NULL` | Optional end date (`NULL` = indefinite) |
+| `status` | `TEXT NOT NULL` | `SUGGESTED`, `ACTIVE`, `PAUSED`, or `INACTIVE` |
+| `source` | `TEXT NOT NULL` | `AUTO_DETECTED` or `MANUAL` |
+| `reminder_days_before` | `INTEGER NOT NULL` | Default `1` (H-1 notification; `0` = due day only, `-1` = disabled) |
+| `notes` | `TEXT NULL` | Optional user note |
+| `created_at` | `INTEGER NOT NULL` | Epoch millis |
+| `updated_at` | `INTEGER NOT NULL` | Epoch millis |
 
 The nominal schedule cursor preserves dates across weekend shifts. Calendar dates use UTC keys so changing time zones preserves the scheduled day. Posted transactions use the local scheduled date.
 
 ### 2.2 `recurring_occurrences` Table
 
-| Column | Type | Description | 
-| ----- | ----- | ----- | 
-| `id` | `TEXT PRIMARY KEY` | UUID | 
-| `series_id` | `TEXT NOT NULL` | Foreign key to `recurring_series.id` | 
-| `scheduled_date_epoch` | `INTEGER NOT NULL` | Expected due date for this cycle | 
-| `expected_amount_idr` | `INTEGER NOT NULL` | Projected `Long` IDR amount | 
-| `actual_amount_idr` | `INTEGER NULL` | Actual paid/recorded `Long` IDR amount (supports variable bills) | 
-| `status` | `TEXT NOT NULL` | `UPCOMING`, `DUE_TODAY`, `OVERDUE`, `PAID`, `SKIPPED`, or `MISSED` | 
-| `linked_transaction_id` | `TEXT NULL` | Foreign key to created/matched `transactions.id` when `PAID` | 
-| `resolved_at_epoch` | `INTEGER NULL` | Timestamp when confirmed, auto-recorded, or skipped | 
+| Column | Type | Description |
+| ----- | ----- | ----- |
+| `id` | `TEXT PRIMARY KEY` | UUID |
+| `series_id` | `TEXT NOT NULL` | Foreign key to `recurring_series.id` |
+| `scheduled_date_epoch` | `INTEGER NOT NULL` | Expected due date for this cycle |
+| `expected_amount_idr` | `INTEGER NOT NULL` | Projected `Long` IDR amount |
+| `actual_amount_idr` | `INTEGER NULL` | Actual paid/recorded `Long` IDR amount (supports variable bills) |
+| `status` | `TEXT NOT NULL` | `UPCOMING`, `DUE_TODAY`, `OVERDUE`, `PAID`, `SKIPPED`, or `MISSED` |
+| `linked_transaction_id` | `TEXT NULL` | Foreign key to created/matched `transactions.id` when `PAID` |
+| `resolved_at_epoch` | `INTEGER NULL` | Timestamp when confirmed, auto-recorded, or skipped |
 
 ## 3. Dual Execution Engine & Amount Change Handling (`RecurringExecutionEngine`)
 
@@ -203,12 +201,12 @@ All screens use **Catppuccin Latte Warm & Mocha** tokens, `PastelIconBubble`, `T
 
 ## 6. Automated Verification (`commonTest` & Multi-Platform Build)
 
-1. **Dual Execution Mode Tests:** Verify `MANUAL_CONFIRM` transitions `UPCOMING` $\rightarrow$ `DUE_TODAY` $\rightarrow$ `OVERDUE` without altering wallet balances until confirmed, and verify `AUTO_RECORD` posts transactions automatically on due date, supports `Undo`, and caps offline catch-up at 1 cycle.
+1. **Dual Execution Mode Tests:** Verify `MANUAL_CONFIRM` transitions `UPCOMING` → `DUE_TODAY` → `OVERDUE` without altering wallet balances until confirmed, and verify `AUTO_RECORD` posts transactions automatically on due date, supports `Undo`, and caps offline catch-up at 1 cycle.
 
 2. **Amount Change Scope & Historical Lock Tests:** Verify editing an occurrence amount with `This occurrence only` leaves `recurring_series.amount_idr` and next-month projections unchanged, while `This & future occurrences` updates `recurring_series.amount_idr` and all future `UPCOMING` occurrences without altering past `PAID` transactions.
 
 3. **Auto-Matching & Variable Bill Tests:** Verify manual transaction logs within `±5 days` auto-link to `MANUAL_CONFIRM` occurrences, and verify variable bill confirmation updates trailing 6-month min/max estimates.
 
-4. **Circular Date Pattern Detection & Exclusion Tests:** Verify circular clustering across month boundaries (`30th` $\rightarrow$ `1st` $\rightarrow$ `31st` = distance $\le 2$ days), 3-occurrence / 45-day recency rules, exclusion of Savings/Investments `ASSET_TRANSFER` entries, and stale series cleanup after 2 missed cycles.
+4. **Circular Date Pattern Detection & Exclusion Tests:** Verify circular clustering across month boundaries (`30th` → `1st` → `31st` = distance $\le 2$ days), 3-occurrence / 45-day recency rules, exclusion of Savings/Investments `ASSET_TRANSFER` entries, and stale series cleanup after 2 missed cycles.
 
 5. **Multi-Platform Build & Regression Check:** Verify `AppInfo.VERSION_NAME == "1.6.0"`, compile `commonMain`, `androidMain`, `jvmMain`, and `wasmJsMain`/`jsMain`, and run `./gradlew testDebugUnitTest` / `jvmTest`.

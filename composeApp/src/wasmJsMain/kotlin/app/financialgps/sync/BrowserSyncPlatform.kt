@@ -48,6 +48,11 @@ internal object BrowserSyncSecrets : SyncSecretStorage {
     override suspend fun save(value: String?) { browserOperation("save", value) }
 }
 
+internal object BrowserAutomationSecrets : SyncSecretStorage {
+    override suspend fun load(): String? = browserOperation("loadAutomation")
+    override suspend fun save(value: String?) { browserOperation("saveAutomation", value) }
+}
+
 private suspend fun browserOperation(operation: String, a: String? = null, b: String? = null, c: String? = null): String? =
     suspendCancellableCoroutine { continuation ->
         secureOperation(operation, a, b, c, {

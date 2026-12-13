@@ -1,0 +1,62 @@
+ALTER TABLE app_settings ADD COLUMN automation_enabled INTEGER NOT NULL DEFAULT 1 CHECK (automation_enabled IN (0, 1));
+ALTER TABLE app_settings ADD COLUMN automation_auto_post_trusted INTEGER NOT NULL DEFAULT 1 CHECK (automation_auto_post_trusted IN (0, 1));
+ALTER TABLE app_settings ADD COLUMN automation_auto_post_max_amount_idr INTEGER NOT NULL DEFAULT 250000 CHECK (automation_auto_post_max_amount_idr >= 0);
+ALTER TABLE app_settings ADD COLUMN automation_staging_retention_days INTEGER NOT NULL DEFAULT 30 CHECK (automation_staging_retention_days > 0);
+ALTER TABLE app_settings ADD COLUMN automation_uri_token TEXT;
+ALTER TABLE app_settings ADD COLUMN voice_stt_engine TEXT NOT NULL DEFAULT 'SYSTEM' CHECK (voice_stt_engine IN ('SYSTEM', 'WHISPER_LOCAL'));
+ALTER TABLE app_settings ADD COLUMN voice_auto_stop_silence_ms INTEGER NOT NULL DEFAULT 1500 CHECK (voice_auto_stop_silence_ms BETWEEN 1000 AND 3000);
+ALTER TABLE app_settings ADD COLUMN voice_auto_confirm_single INTEGER NOT NULL DEFAULT 0 CHECK (voice_auto_confirm_single IN (0, 1));
+
+CREATE TABLE staging_transactions (
+    id TEXT NOT NULL PRIMARY KEY,
+    source TEXT NOT NULL CHECK (source IN ('NOTIFICATION', 'URI_TX', 'URI_TEMPLATE', 'URI_INGEST', 'OCR_SHARE', 'VOICE')),
+    source_app TEXT,
+    raw_payload TEXT NOT NULL,
+    dedup_hash TEXT NOT NULL,
+    proposed_type TEXT NOT NULL CHECK (proposed_type IN ('EXPENSE', 'INCOME', 'TRANSFER', 'DEBT', 'SAVINGS_TOPUP')),
+    amount INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount >= 0),
+    admin_fee INTEGER NOT NULL DEFAULT 0 CHECK (typeof(admin_fee) = 'integer' AND admin_fee >= 0),
+    from_wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    to_wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    to_savings_pocket_id TEXT REFERENCES savings_investment_accounts(id) ON DELETE SET NULL,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    exclude_from_budget INTEGER NOT NULL DEFAULT 0 CHECK (exclude_from_budget IN (0, 1)),
+    debt_direction TEXT CHECK (debt_direction IN ('LEND', 'BORROW')),
+    counterparty_name TEXT,
+    lent_amount INTEGER NOT NULL DEFAULT 0 CHECK (typeof(lent_amount) = 'integer' AND lent_amount >= 0),
+    merchant_name TEXT,
+    note TEXT,
+    confidence REAL NOT NULL DEFAULT 0.0 CHECK (confidence BETWEEN 0.0 AND 1.0),
+    classifier_tier TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'CONFIRMED', 'AUTO_POSTED', 'DISMISSED')),
+    posted_tx_id TEXT,
+    matched_recurring_id TEXT REFERENCES recurring_series(id) ON DELETE SET NULL,
+    event_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    due_date TEXT,
+    added_budget_id TEXT,
+    matched_occurrence_id TEXT REFERENCES recurring_occurrences(id) ON DELETE SET NULL,
+    dismiss_reason TEXT
+);
+
+CREATE INDEX staging_transactions_dedup ON staging_transactions(dedup_hash, created_at);
+CREATE INDEX staging_transactions_status ON staging_transactions(status, event_at);
+
+CREATE TABLE merchant_category_memory (
+    normalized_merchant TEXT NOT NULL PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    default_wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    confirm_count INTEGER NOT NULL DEFAULT 1 CHECK (confirm_count > 0),
+    auto_post_enabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_post_enabled IN (0, 1)),
+    updated_at INTEGER NOT NULL,
+    sync_id TEXT UNIQUE,
+    updated_hlc TEXT NOT NULL DEFAULT '',
+    deleted_at_epoch INTEGER,
+    origin_device_id TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE automation_monitored_apps (
+    package_name TEXT NOT NULL PRIMARY KEY,
+    wallet_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
+);

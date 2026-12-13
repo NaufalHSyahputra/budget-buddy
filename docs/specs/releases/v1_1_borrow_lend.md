@@ -1,8 +1,10 @@
-# Feature Specification: Borrow & Lend (Hutang & Piutang) (v1.1)
+# Borrow & Lend (Hutang & Piutang) (v1.1)
 
-**Module:** Transactions, Wallets & Accounts, Budgets & More  
-**Version:** 1.1 (Replaces standalone *Talangan / Split Bill* spec)  
-**Architecture:** Local-First SQLite (`Long` integer IDR, atomic transactions)
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
+
+- **Module:** Transactions, Wallets & Accounts, Budgets & More
+- **Version:** 1.1 (Replaces standalone *Talangan / Split Bill* spec)
+- **Architecture:** Local-First SQLite (`Long` integer IDR, atomic transactions)
 
 ---
 
@@ -20,6 +22,7 @@ The **Borrow & Lend (Hutang & Piutang)** module provides a unified, lightweight 
 ## 2. Core Domain Concepts & Accounting Rules
 
 ### 2.1 Debt Direction (`direction`)
+
 * **`LEND` (*Piutang* — Money Lent / Owed to You):**
   * Cash leaves the user's selected wallet (`wallet.balance -= amount`).
   * Increases the counterparty's receivable balance (`Owed to You`).
@@ -28,6 +31,7 @@ The **Borrow & Lend (Hutang & Piutang)** module provides a unified, lightweight 
   * Increases the counterparty's payable balance (`You Owe`).
 
 ### 2.2 Pure Loan vs. Expense-Linked Split Bill
+
 To preserve accurate **Payday Cashflow** and **Budget** analytics:
 
 | Mode | Creation Trigger | Wallet Balance Impact | Payday Income/Expense & Budget Impact |
@@ -37,6 +41,7 @@ To preserve accurate **Payday Cashflow** and **Budget** analytics:
 | **Split Bill / Talangan** | `New Expense -> Split / Lend Part of This` (`Total = T`, `Lent = L`, `My Share = T - L`) | `wallet -= T` | Only **`My Share` (`T - L`)** is recorded as an `EXPENSE` against the chosen category & budget. **`L`** is recorded as a `LEND` receivable. |
 
 ### 2.3 Repayments, Settlements & Write-Offs
+
 1. **Repayment / Settlement (`REPAYMENT`):**
    * **Collecting a Receivable (`LEND` payback):** Increases receiving `wallet.balance += repayAmount` and reduces remaining owed on the debt record. Excluded from monthly **Income** stats.
    * **Paying Back a Debt (`BORROW` payback):** Deducts paying `wallet.balance -= repayAmount` and reduces remaining payable on the debt record. Excluded from monthly **Expense** stats.
@@ -50,6 +55,7 @@ To preserve accurate **Payday Cashflow** and **Budget** analytics:
 ## 3. Database Schema Design
 
 ### 3.1 `debt_records` Table
+
 Stores the master obligation header per loan or split-bill receivable:
 * `id` (`TEXT PRIMARY KEY`): UUID string.
 * `direction` (`TEXT NOT NULL`): `'LEND'` (*Piutang*) or `'BORROW'` (*Hutang*).
@@ -65,6 +71,7 @@ Stores the master obligation header per loan or split-bill receivable:
 * `created_at` (`TEXT NOT NULL`): ISO timestamp (`LocalDateTime`).
 
 ### 3.2 `transactions` Table Extensions
+
 Connects every cash movement to the unified ledger so wallet balances reconcile 100% deterministically:
 * `debt_record_id` (`TEXT NULL`, indexed, `ON DELETE CASCADE`): Links initial loan disbursements/receipts and subsequent repayments to `debt_records.id`.
 * `debt_entry_role` (`TEXT NULL`): `'INITIAL_LEND'`, `'INITIAL_BORROW'`, `'COLLECT_LEND'`, `'REPAY_BORROW'`, or `'WRITE_OFF_EXPENSE'`.
@@ -75,6 +82,7 @@ Connects every cash movement to the unified ledger so wallet balances reconcile 
 ## 4. UI & UX Specifications
 
 ### 4.1 Entry Point A — Direct `Debt / Loan` Mode in Add Transaction Wizard
+
 * **4-Way Segmented Switcher in Step 1:** `Expense` | `Income` | `Transfer` | `Debt` (equal-width centered pill segments).
 * **Step 1 (`Debt` Mode):**
   * Sub-pill direction toggle: **`Lend` (Piutangi)** vs. **`Borrow` (Hutangi)**.
@@ -86,6 +94,7 @@ Connects every cash movement to the unified ledger so wallet balances reconcile 
   * **Description / Note** input field + `Save Record` CTA.
 
 ### 4.2 Entry Point B — `Split / Lend Part of This` on Expense Step 2
+
 * On **New Transaction (Expense Step 2)**, displays a clean toggle card: **`Split / Lend Part of This`** (*"Track someone's share as Piutang without inflating your budget"*).
 * When toggled ON, expands smoothly inline (`AnimatedVisibility`) with two compact fields:
   1. **Person / Counterparty** (with recent name chips).
@@ -93,6 +102,7 @@ Connects every cash movement to the unified ledger so wallet balances reconcile 
 * Saving executes a single atomic SQLite transaction creating the personal `EXPENSE` (`Total - Lent`) and the `LEND` `debt_record` (`Lent`).
 
 ### 4.3 Borrow & Lend Overview Hub (`More -> Borrow & Lend` + Summary Card)
+
 * Accessible from **More / Settings** (under **Master Data** with open count badge, e.g., `Borrow & Lend (3 open)`) and via a compact summary card on **Wallets & Accounts**:
   * **Top 2-Column Summary Card:**
     * **Owed to You (`Piutang`):** Sum of `remaining_amount` where `direction = 'LEND'` and `status = 'OPEN'` (Emerald/Sapphire accent).
@@ -101,6 +111,7 @@ Connects every cash movement to the unified ledger so wallet balances reconcile 
   * **Counterparty-Grouped List:** Groups open records by `counterparty_name` (e.g., **Budi — Net Owed to You: Rp 225.000**), expanding to show individual loans/split bills, creation dates, and optional due-date countdown pills.
 
 ### 4.4 Debt Detail & Settlement Bottom Sheet
+
 Tapping any open `LEND` or `BORROW` item opens a content-hugging **Debt Detail Bottom Sheet**:
 * **Progress & Breakdown Header:** Displays `Principal`, `Paid So Far`, and `Remaining Balance` with a clean progress bar.
 * **Repayment History List:** Chronological list of partial installments recorded against this debt.

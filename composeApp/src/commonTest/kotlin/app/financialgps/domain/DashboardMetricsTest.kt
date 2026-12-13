@@ -84,8 +84,8 @@ class DashboardMetricsTest {
         for (widget in DashboardWidget.entries) {
             val enabled = DashboardWidgetConfig(widget, true)
             assertEquals(widget in alwaysShown, DashboardMetrics.visible(enabled, 0, 0, 0, 0, false), widget.name)
-            assertTrue(DashboardMetrics.visible(enabled, 1, 1, 1, 1, true), widget.name)
-            assertFalse(DashboardMetrics.visible(enabled.copy(isEnabled = false), 1, 1, 1, 1, true), widget.name)
+            assertTrue(DashboardMetrics.visible(enabled, 1, 1, 1, 1, true, pendingStagingCount = 1), widget.name)
+            assertFalse(DashboardMetrics.visible(enabled.copy(isEnabled = false), 1, 1, 1, 1, true, pendingStagingCount = 1), widget.name)
         }
     }
 

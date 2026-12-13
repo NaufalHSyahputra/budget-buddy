@@ -61,7 +61,8 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
             val delta = AssetAccounting.allocation(principal, sourceWallet)
             val at = if (sourceWallet == null && details.type == AssetType.TIME_DEPOSIT && details.start < date.toLocalDateTime(zone).date)
                 details.start.atStartOfDayIn(zone) else date
-            post(holding, AssetEventKind.OPEN, holding.value(readGoldPrices()), at, sourceWallet, delta)
+            post(holding, AssetEventKind.OPEN, holding.value(readGoldPrices()), at, sourceWallet, delta,
+                principalDelta = principal.takeIf { details.type == AssetType.UNIT_ASSET })
             if (optIn && details.source != null && details.source != GoldSource.MANUAL) {
                 savePreferences(readAssetPreferences().copy(autoSync = true))
             }
@@ -96,13 +97,21 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
         change != 0L && changeSavingsBalance(current, wallet, change)
     }
 
-    private fun FinanceQueries.changeSavingsBalance(current: SavingsAsset, wallet: Long, change: Long): Boolean {
+    internal fun topUpFromAutomation(queries: FinanceQueries, id: String, wallet: Long, amount: Long, at: Instant): Long =
+        with(queries) {
+            require(amount > 0L)
+            changeSavingsBalance(requireAsset(id), wallet, amount, at)
+            checkNotNull(lastInsertedAssetWalletTransaction().executeAsOne().wallet_transaction_id)
+        }
+
+    private fun FinanceQueries.changeSavingsBalance(
+        current: SavingsAsset, wallet: Long, change: Long, at: Instant = clock.now(),
+    ): Boolean {
         require(current.details.type == AssetType.SAVINGS_POCKET && change != 0L)
         val updated = current.copy(principal = addIdr(current.principal, change))
         require(updated.principal >= 0L)
-        val now = clock.now()
-        updatePosition(updated, now)
-        post(current, if (change < 0L) AssetEventKind.WITHDRAW else AssetEventKind.ADD_FUNDS, change, now, wallet, -change)
+        updatePosition(updated, at)
+        post(current, if (change < 0L) AssetEventKind.WITHDRAW else AssetEventKind.ADD_FUNDS, change, at, wallet, -change)
         return reachedSavingsTarget(current.principal, updated.principal, current.details.target)
     }
 
@@ -115,7 +124,7 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
         val now = clock.now()
         updatePosition(updated, now)
         post(current, AssetEventKind.BUY, subtractIdr(updated.value(quotes), current.value(quotes)), now, wallet,
-            AssetAccounting.allocation(cost, wallet))
+            AssetAccounting.allocation(cost, wallet), principalDelta = cost)
     }
 
     fun sell(id: String, quantity: Long, proceeds: Long, wallet: Long) = store.write {
@@ -129,7 +138,7 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
         updatePosition(updated, now)
         post(current, AssetEventKind.SELL, subtractIdr(updated.value(quotes), current.value(quotes)), now, wallet,
             // Credit the sale once. The realized gain/loss is a separate reporting entry.
-            proceeds, profit = proceeds - cost, profitAffectsWallet = false)
+            proceeds, profit = proceeds - cost, profitAffectsWallet = false, principalDelta = -cost)
     }
 
     fun settleDeposit(id: String, wallet: Long?, interest: Long, rollover: Boolean, compound: Boolean = false,
@@ -199,7 +208,7 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
 
     private fun FinanceQueries.post(
         holding: SavingsAsset, kind: AssetEventKind, valueDelta: Long, at: Instant, wallet: Long? = null,
-        walletDelta: Long = 0L, profit: Long = 0L, profitAffectsWallet: Boolean = false,
+        walletDelta: Long = 0L, profit: Long = 0L, profitAffectsWallet: Boolean = false, principalDelta: Long? = null,
     ) {
         val label = holding.details.name
         val account = wallet?.let { with(store) { requireActiveAccount(it) } }
@@ -231,7 +240,7 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
                 pnl?.let { insertLedger(it, postedAt, applyBalance = false) }
         }
         insertAssetEvent(holding.id, kind.name, valueDelta, walletDelta, transferId, profitId,
-            profitAffectsWallet.toSqlFlag(), at.toEpochMilliseconds())
+            profitAffectsWallet.toSqlFlag(), at.toEpochMilliseconds(), principalDelta)
     }
 
     private fun movement(wallet: Long, delta: Long, category: Long, note: String, at: Instant) = TransactionDetails(

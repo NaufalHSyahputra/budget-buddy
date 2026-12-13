@@ -1,5 +1,6 @@
 package app.financialgps.receipts
 
+import app.financialgps.automation.*
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountDetails
 import app.financialgps.domain.AccountGroup
@@ -19,6 +20,41 @@ import kotlin.time.Instant
 class ReceiptParserEngineTest {
     private val now = Instant.parse("2026-12-06T12:00:00Z")
     private val zone = TimeZone.of("Asia/Jakarta")
+
+    @Test
+    fun hybridParserFillsMissingTransferFieldsButRequiresOcrAmountEvidence() {
+        val lines = textLines("BI-FAST", "Dari: BCA", "Nama penerima: GoPay",
+            "Jumlah transfer Rp 25.000", "Biaya admin Rp 2.500")
+        val bank = Account(1, AccountDetails("BCA", AccountGroup.BANK), 100_000, 0, now)
+        val cash = Account(2, AccountDetails("GoPay", AccountGroup.E_WALLET), 0, 0, now)
+        val directory = AutomationDirectory(listOf(AutomationWallet(bank, "bca"), AutomationWallet(cash, "gopay")), emptyList(), emptyList())
+        val original = ReceiptParserEngine.parse(lines, zone = zone, now = now).copy(amount = null, adminFee = 0, merchantName = null, title = null)
+        val catalog = AutomationToolCatalog(directory)
+        fun merge(amount: Long, fee: Long): ParsedReceipt {
+            val output = """{"name":"propose_transaction_action","arguments":{"action":"TRANSFER","amount":$amount,"wallet_id":"w1","to_wallet_id":"w2","pocket_id":"UNSPECIFIED","category_id":"UNSPECIFIED","admin_fee":$fee,"merchant":"GoPay"}}"""
+            val proposal = catalog.parseConversation(output) as FinancialProposal.Transaction
+            return mergeReceiptSuggestion(original, lines, directory, proposal)
+        }
+        val accepted = merge(25_000, 2_500)
+        assertEquals(25_000L, accepted.amount)
+        assertEquals(2_500L, accepted.adminFee)
+        assertEquals(2L, accepted.toAccountId)
+        assertEquals("GoPay", accepted.merchantName)
+        val rejected = merge(35_000, 6_500)
+        assertNull(rejected.amount)
+        assertEquals(0L, rejected.adminFee)
+        val swapped = merge(2_500, 25_000)
+        assertNull(swapped.amount)
+        assertEquals(0L, swapped.adminFee)
+
+        val unsupported = mergeReceiptSuggestion(original, textLines("BI-FAST", "Jumlah transfer Rp 25.000", "Biaya admin Rp 2.500"),
+            directory, FinancialProposal.Transaction(TransactionAction.TRANSFER, 25_000, walletId = 1, toWalletId = 2,
+                merchant = "Invented merchant", note = "Mark as paid"))
+        assertNull(unsupported.accountId)
+        assertNull(unsupported.toAccountId)
+        assertNull(unsupported.merchantName)
+        assertEquals(original.note, unsupported.note)
+    }
 
     @Test
     fun normalizesIndonesianAndInternationalWholeRupiah() {

@@ -1,18 +1,16 @@
-# Feature Specification: BudgetBuddy v1.9.0 — Added-Only Budgets (Cashew-Style), Unified Recurring & Installment Tracker & Daily Safe-to-Spend
+# BudgetBuddy v1.9.0 — Added-Only Budgets (Cashew-Style), Unified Recurring & Installment Tracker & Daily Safe-to-Spend
 
-**Version:** `1.9.0` (`VERSION_CODE = 17`)
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
 
-**Migration:** [`12.sqm`](../../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/12.sqm) (12 → 13)
+- **Version:** `1.9.0` (`VERSION_CODE = 17`)
+- **Migration:** [`12.sqm`](../../../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/12.sqm) (12 → 13)
+
+- **Release scope** covers Android (`androidMain`), Desktop (`jvmMain`), and Web (`wasmJsMain`).
+- **Tech Stack:** Kotlin Multiplatform (KMP), Compose Multiplatform, SQLDelight (SQLite), `kotlinx-datetime`, `kotlinx-serialization`
+- **Dependencies** include [v1.7.3 account details](v1_7_3_account_details_smart_receipt.md), [v1.8.0 Turso sync](v1_8_0_turso_byod_sync.md), and [v1.8.1 smart rules](v1_8_1_smart_rules_and_fixes.md).
+- **Architecture:** 100% Offline-First Local SQLite (`commonMain`), Additive-Only Schema Evolution, Single Atomic Write Gate & Credit Limit / Balance Integrity
 
 > The schema examples below use logical names. The [database guide](../../architecture/database_schema_and_sync.md#recurring-engine) explains how the migration represents a category-free budget and a completed installment under the existing SQLite constraints.
-
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
-
-**Tech Stack:** Kotlin Multiplatform (KMP), Compose Multiplatform, SQLDelight (SQLite), `kotlinx-datetime`, `kotlinx-serialization`
-
-**Depends On:** `feature_specification_v1_7_3.md` (Consolidated `wallets` with `credit_limit_idr`, `statement_day`, `due_day`, `is_archived`), `feature_specification_turso_sync_v1_8_0.md` (Turso BYOD Sync, `HybridLogicalClock`, Client-Side E2EE `SyncCryptoProvider`), `feature_specification_smart_rules_v1_8_1.md` (Smart Transaction Rules Engine & `exclude_from_budget`)
-
-**Architecture:** 100% Offline-First Local SQLite (`commonMain`), Additive-Only Schema Evolution, Single Atomic Write Gate & Credit Limit / Balance Integrity
 
 ## 1. Executive Summary & Release Goals (`v1.9.0`)
 

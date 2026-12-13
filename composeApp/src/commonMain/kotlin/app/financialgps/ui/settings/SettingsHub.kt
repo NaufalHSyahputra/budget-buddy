@@ -60,7 +60,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
-private enum class SettingsSheet { PAYDAY, WEEKEND, EXPORT, RESTORE, RESET }
+private enum class SettingsSheet { PAYDAY, WEEKEND, EXPORT, BACKUP, RESTORE, RESET }
 
 @Composable
 internal fun SettingsPane(
@@ -183,6 +183,7 @@ internal fun SettingsPane(
     }
 
     when (section) {
+        SettingsSection.AUTOMATION -> Unit
         SettingsSection.CYCLE_AND_HOME -> {
             SettingsGroup("Financial Cycle") {
                 SettingsRow(
@@ -224,7 +225,7 @@ internal fun SettingsPane(
             onChange = { reminder -> saveSettings { it.copy(dailyReminder = reminder) } }, onAlerts = onAlerts)
 
         SettingsSection.BACKUP_AND_DATA -> SettingsGroup("Local Data") {
-            SettingsRow("Back up data (.db)", Res.drawable.ph_database, enabled = !busy, preset = PresetColor.INDIGO, onClick = { export(ExportFormat.SQLITE) })
+            SettingsRow("Back up data (.db)", Res.drawable.ph_database, enabled = !busy, preset = PresetColor.INDIGO, onClick = { open(SettingsSheet.BACKUP) })
             SettingsDivider()
             SettingsRow("Restore from backup", Res.drawable.ph_upload_simple, enabled = !busy, preset = PresetColor.TEAL, onClick = {
                 error = null
@@ -289,6 +290,17 @@ internal fun SettingsPane(
             SecondaryAction("Cancel", ::closeSheet, Modifier.fillMaxWidth(), enabled = !busy)
         }
 
+        SettingsSheet.BACKUP -> AdaptiveSheetOrDialog(true, ::closeSheet, paneLabel = "Back up data") {
+            Text("Back up data", style = typography.titleMd)
+            Text("This file can include account details and the original text of captured notifications. Keep it somewhere private.",
+                style = typography.bodyMd)
+            PrimaryButton("Save backup", {
+                closeSheet()
+                export(ExportFormat.SQLITE)
+            }, Modifier.fillMaxWidth(), enabled = !busy)
+            SecondaryAction("Cancel", ::closeSheet, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+
         SettingsSheet.EXPORT -> AdaptiveSheetOrDialog(true, ::closeSheet, paneLabel = "Export Transactions") {
             Text("Export Transactions", style = typography.titleMd)
             Text("Save a CSV with local timestamps, wallet and category names, amounts, and notes.", style = typography.bodyMd)
@@ -303,7 +315,7 @@ internal fun SettingsPane(
             AdaptiveSheetOrDialog(true, ::closeSheet, paneLabel = "Restore backup") {
                 Text("Restore backup?", style = typography.titleMd)
                 SingleLineText(filename, style = typography.labelLg)
-                Text("This backup will replace the data and settings on this device.", style = typography.bodyMd)
+                Text("This backup will replace local data and settings. BudgetBuddy will issue a new automation key.", style = typography.bodyMd)
                 error?.let { SetupError(it) }
                 DestructiveButton(
                     if (busy) "Restoring…" else "Replace Local Data", {

@@ -96,7 +96,7 @@ internal class HomeDashboardData(data: FinanceScreenData) {
     }
 
     fun visible(config: DashboardWidgetConfig) = DashboardMetrics.visible(
-        config, credit.accounts.size, upcoming.size, pockets.size, review.count, openDebts.isNotEmpty(),
+        config, credit.accounts.size, upcoming.size, pockets.size, review.count, openDebts.isNotEmpty(), snapshot.pendingStagingCount,
     )
 }
 

@@ -27,6 +27,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import app.financialgps.data.isOrdinaryLedgerEntry
 import app.financialgps.domain.*
+import app.financialgps.resources.Res
+import app.financialgps.resources.ph_microphone
 import app.financialgps.receipts.trackReceiptTextInput
 import app.financialgps.ui.components.*
 import app.financialgps.ui.navigation.FinanceScreenData
@@ -49,6 +51,7 @@ internal fun KeyboardTransactionDialog(
     request: EntryRequest, data: FinanceScreenData, busy: Boolean, error: String?, onClose: () -> Unit,
     onDetailed: (EntryRequest) -> Unit, onScan: (() -> Unit)?,
     onBuildRule: (() -> Unit)? = null,
+    onVoice: (() -> Unit)? = null,
     onSave: (TransactionDetails, Boolean, Boolean, InstallmentDraft?, () -> Unit) -> Unit,
 ) {
     val type = LocalAppTypography.current
@@ -142,7 +145,9 @@ internal fun KeyboardTransactionDialog(
                 true
             } else false
         }) {
-        ScreenHeader(heading, back = if (busy) null else onClose)
+        ScreenHeader(heading, back = if (busy) null else onClose) {
+            if (onVoice != null && !busy && !editing) HeaderButton(Res.drawable.ph_microphone, "Voice entry", onVoice)
+        }
         val options = TransactionType.entries
         SegmentedPillRow(options, kind, { kind = it; category = null }, TransactionType::label,
             groupLabel = "Transaction type", enabled = !busy)

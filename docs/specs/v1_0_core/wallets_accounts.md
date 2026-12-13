@@ -1,6 +1,8 @@
-# Feature Specification: Wallets & Accounts (v1)
+# Wallets & Accounts (v1)
 
-> **Status:** Extended by [v1.1 Credit & PayLater Expansion](../releases/v1_1_credit_paylater_reminders.md) and [v1.7.3 Account Details & Safe Account Deletion](../releases/v1_7_3_account_details_smart_receipt.md).
+[Docs index](../../INDEX.md) · [Core specs](../../INDEX.md#core-specs)
+
+> **Status:** Extended by [v1.1 Credit & PayLater Expansion](../releases/v1_1_credit_paylater_reminders.md) [v1.7.1 Wallet Consolidation](../releases/v1_7_1_grouped_more_hub.md), and [v1.7.3 Account Details & Safe Account Deletion](../releases/v1_7_3_account_details_smart_receipt.md).
 
 ## 1. Overview & Design Principles
 
@@ -49,17 +51,20 @@ Wallet creation and editing save the selected card style and its representative 
 ## 4. Screen & Component Specifications
 
 ### 4.1 Wallets & Accounts List Screen (Accessed via `More → Wallets & Accounts` or Home `See All`)
+
 * **Net Liquid Summary Header:** Displays the summed `Current Balance` of all accounts where `exclude_from_total = false`, plus counts of included vs. excluded accounts.
 * **Grouped & Reorderable List:** Displays accounts grouped by type with drag-and-drop ordering (`display_order`) that also controls the card order in the Dashboard **Horizontal Wallet Strip**.
 * Wallet rows use the shared tactile card for the account icon, name, status, and tabular IDR balance.
 
 ### 4.2 Wallet Detail Screen
+
 * The hero uses the same gradient, ornaments, and contrast resolver as the wallet cards on Home and Wallets. Its account type, balance, **Transfer**, and **Adjust Balance** use the card's ink.
 * Credit Card and PayLater accounts show utilization, due dates, and **Pay Bill** in the same hero style.
 * **Cycle Cashflow Strip:** Displays current payday cycle inflow and outflow specific to the selected account.
 * **Filtered Transaction Ledger:** Displays chronological, date-grouped transactions involving this account (including incoming/outgoing transfers).
 
 ### 4.3 Create / Edit Wallet Form
+
 * **Wallet Name:** Required unique text input (case-insensitive).
 * The account type selector offers **Cash**, **Bank**, **E-Wallet**, **Savings**, **Credit Card**, and **PayLater**. The two credit types share the existing `CREDIT_CARD` group and store their display type in `credit_type`.
 * The live preview shows the wallet name, balance, selected icon, and card style. The form suggests a style from the wallet name until the user picks one. The monochrome icon grid uses the active accent for selection.

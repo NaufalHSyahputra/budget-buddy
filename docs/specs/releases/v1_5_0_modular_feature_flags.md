@@ -1,9 +1,11 @@
-# Feature Specification: Modular Feature Flags & Optional Capabilities
+# Modular Feature Flags & Optional Capabilities
 
-**Module:** Feature Flag Registry, Persistence & Settings UI  
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
+
+- **Module:** Feature Flag Registry, Persistence & Settings UI
 **Introduced In:** v1.5.0 (Extensible for Future Releases)  
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*  
-**Architecture:** 100% Offline Local-First SQLite Key-Value Registry (`commonMain`), Reactive `StateFlow` Observation  
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`) — *Do not modify or add `iosMain`*
+- **Architecture:** 100% Offline Local-First SQLite Key-Value Registry (`commonMain`), Reactive `StateFlow` Observation
 
 ---
 
@@ -12,6 +14,7 @@
 To keep **BudgetBuddy** clean, fast, and free from visual clutter for users who only want simple payday expense tracking, advanced or specialized capabilities are built as **Optional Modules** controlled through a centralized **Feature Flag System**.
 
 ### Core Principles
+
 1. **Core vs. Optional Separation:** Core capabilities (*Wallets, Payday Cycle, Safe-to-Spend, Savings Pockets, Borrow & Lend, Reports*) are always active and cannot be turned off. Specialized capabilities (starting with **`Investments`** in v1.5.0, and extensible to future modules like *Multi-Currency, Recurring Subscriptions, Family Sharing, or Receipt OCR*) are registered as toggleable `FeatureFlag` entries.
 2. **Non-Destructive Toggling (`ON` → `OFF`):** Disabling a feature flag **never deletes** underlying user data from SQLite. It cleanly hides entry points in navigation (`More`), suppresses background tasks/reminders/network syncs belonging to that module, and excludes the module's balances from aggregate dashboards (`Net Balance`) until re-enabled.
 3. **Single Source of Truth (`FeatureFlagManager`):** UI screens, ViewModels, background workers, and analytics calculators must observe reactive `StateFlow<Boolean>` flags from a single registry rather than reading raw preference strings ad-hoc.
@@ -41,6 +44,7 @@ enum class FeatureFlag(
 ```
 
 ### 2.2 SQLite Persistence (`feature_flags` Table)
+
 - Flags are persisted in the `feature_flags` key-value table using `FeatureFlag.key` (e.g., `feature_investments_enabled` = `1` or `0`).
 - **Backward / Default Resolution:** If a flag's key does not exist yet in `feature_flags` (e.g., fresh install or app upgrade), `FeatureFlagManager` resolves to `flag.defaultEnabled` without requiring destructive schema migrations.
 
@@ -68,6 +72,7 @@ interface FeatureFlagManager {
 Provide a dedicated, standardized section in `SettingsScreen` so users have one predictable place to customize their BudgetBuddy experience:
 
 ### 3.1 Layout & Interaction
+
 - **Section Header:** `"Optional Features"` (`#6C6F85`, `13.sp` SemiBold) with plain-English helper subtitle: `"Turn on extra tools only when you need them. Turning a feature off hides it without deleting your saved data."`
 - **Card Container:** Single `18.dp` white card (`#FFFFFF`, `1.dp` `#DCE0E8` border; Mocha `#1E1E2E` / `#313244` in dark mode) rendering a vertical list of all registered `FeatureFlag` items separated by subtle hairlines.
 - **Flag Row Anatomy (`minHeight = 64.dp`):**
@@ -78,6 +83,7 @@ Provide a dedicated, standardized section in `SettingsScreen` so users have one 
   - Right: Accessible Material 3 `Switch` (`48.dp` minimum touch target, `#4F63D8` active track).
 
 ### 3.2 Data-Aware Disable Confirmation Guard
+
 When a user toggles a flag from **`ON` → `OFF`**:
 - `FeatureFlagManager` queries an optional `FeatureDisableGuard` hook registered by that module (`hasActiveData(): Boolean` and `disableWarningMessage(): String`).
 - If `hasActiveData() == false`, the flag turns off immediately with a brief snackbar (`"<Title> hidden"`).

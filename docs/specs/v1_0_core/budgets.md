@@ -1,4 +1,8 @@
-# Feature Specification: Budgets (v1)
+# Budgets (v1)
+
+[Docs index](../../INDEX.md) · [Core specs](../../INDEX.md#core-specs)
+
+> This baseline covers category budgets. For added-only budgets, installment commitments, and Daily Safe-to-Spend, see [v1.9.0](../releases/v1_9_0_added_only_budgets_installments_safe_to_spend.md).
 
 ## 1. Overview & Design Principles
 
@@ -15,6 +19,7 @@ The **Budgets** module provides flexible, opt-in spending guardrails across **Bu
 ## 2. Budget Data Structure
 
 ### 2.1 Core Attributes
+
 * **Budget ID:** A unique identifier generated automatically upon creation.
 * **Category ID:** Foreign key referencing a single visible **Expense** category (including `Admin Fee`, while excluding hidden system categories `Initial Balance` and `Balance Correction`).
 * **Budget Type:** Defines the lifecycle of the budget: **One-Time** or **Repeated**.
@@ -32,6 +37,7 @@ The **Budgets** module provides flexible, opt-in spending guardrails across **Bu
 ## 3. Core Capabilities & Business Rules
 
 ### 3.1 One-Time Budgets
+
 * **Purpose:** Tracks spending for temporary goals, trips, or seasonal events without automatic renewal.
 * **Duration Options:** Anchored to the user-selected **Start Date**, users choose:
   * **1 Day:** Covers the single local calendar date (`00:00:00` to `23:59:59`).
@@ -41,6 +47,7 @@ The **Budgets** module provides flexible, opt-in spending guardrails across **Bu
 * **Lifecycle & Rollover:** Once the end date passes, the budget transitions to **Expired** status and stops accumulating new transactions. Rollover is not available for One-Time Budgets.
 
 ### 3.2 Repeated Budgets
+
 * **Purpose:** Automatically resets and tracks recurring spending limits across continuous cycles.
 * **Recurrence Options:**
   * **Daily:** Resets every local calendar day (`00:00:00` to `23:59:59`).
@@ -50,6 +57,7 @@ The **Budgets** module provides flexible, opt-in spending guardrails across **Bu
   * **Custom N Days:** Repeats continuously in fixed blocks of `N` local calendar days measured from `Start Date` (e.g., a 14-day cycle starting on the 1st runs Days 1–14, Days 15–28, etc.).
 
 ### 3.3 Positive-Only Rollover Rule
+
 * **Disabled (Default):** Every new cycle begins cleanly with $\text{Effective Limit} = \text{Base Limit}$.
 * **Enabled (Repeated Budgets Only):** At the start of a new period, the system calculates the unspent balance from the immediately preceding period ($\text{Previous Effective Limit} - \text{Previous Spent}$):
   * **Positive Surplus ($\text{Surplus} > 0$):** Added to the new period's limit:
@@ -58,10 +66,12 @@ The **Budgets** module provides flexible, opt-in spending guardrails across **Bu
     $$\text{Effective Limit} = \text{Base Limit}$$
 
 ### 3.4 Mid-Period Edit Behavior
+
 * **Repeated Budgets:** Modifying `Base Limit` or `Enable Rollover` while a cycle is actively underway **does not** alter historical periods or the currently running period. Instead, changes are queued and applied automatically at `00:00:00` on the first day of the **next recurrence cycle**.
 * **One-Time Budgets:** Because no subsequent period exists, editing `Base Limit` updates the active budget immediately.
 
 ### 3.5 Transaction Matching & Time Zone Alignment
+
 * **Eligible Transactions:** Sums all **Expense** transactions matching the budget's `Category ID` whose local transaction timestamp falls within the active period's local start-of-day (`00:00:00`) and end-of-day (`23:59:59`) boundaries (translated to UTC ranges for querying).
 * **Credit Card Inclusion:** Expenses paid via **Credit Card** accounts count immediately toward budget usage at the time of purchase, while credit card bill payments (**Transfer** transactions) are ignored.
 * **Deletion Independence:** Deleting any active or expired budget removes only the budget configuration without modifying or deleting underlying transactions.
@@ -71,6 +81,7 @@ The **Budgets** module provides flexible, opt-in spending guardrails across **Bu
 ## 4. User Experience & Screens
 
 ### 4.1 Budgets Overview Screen
+
 * **Active Budgets List:** Displays each active budget card containing:
   * Category icon, category name, and period badge (e.g., *Payday • 25th*, *Weekly*, *One-Time • 10 Days*).
   * Monetary summary showing **Spent** versus **Effective Limit** (plus a small badge indicating any rolled-over bonus amount when active).
@@ -78,11 +89,13 @@ The **Budgets** module provides flexible, opt-in spending guardrails across **Bu
 * **Expired One-Time Budgets Section:** Collapsible section displaying completed One-Time Budgets for historical reference or one-tap deletion.
 
 ### 4.2 Create / Edit Budget Sheet
+
 * **Category Picker:** Lists eligible **Expense** categories, disabling or hiding categories that already have an active budget.
 * **Budget Type Toggle:** Switches between **Repeated** and **One-Time**, dynamically revealing the corresponding duration/recurrence controls and the **Enable Rollover** checkbox (for Repeated Budgets).
 * **Pending Change Notice:** When editing an active Repeated Budget, displays a clear notice explaining that updated limits or rollover settings will take effect starting on the next cycle's start date.
 
 ### 4.3 Budget Detail Screen
+
 * **Progress & Period Breakdown:** Shows the large progress bar, remaining balance (or over-budget amount), active date range, and any queued next-cycle changes.
 * **Scoped Transaction Feed:** Lists all expense transactions contributing to the budget within the current period, alongside a **Delete Budget** action.
 

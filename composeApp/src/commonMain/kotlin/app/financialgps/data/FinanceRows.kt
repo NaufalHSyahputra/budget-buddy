@@ -107,6 +107,7 @@ internal data class FinanceSnapshot(
     val recurringOccurrences: List<RecurringOccurrence> = emptyList(),
     val transactionIdentities: Map<Long, String> = emptyMap(),
     val addedBudgets: List<app.financialgps.domain.AddedBudget> = emptyList(),
+    val pendingStagingCount: Int = 0,
 )
 
 internal fun App_settings.toDomain() = AppSettings(

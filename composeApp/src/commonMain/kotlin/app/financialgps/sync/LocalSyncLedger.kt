@@ -75,6 +75,7 @@ internal val localSyncTriggers: List<String> = localSyncTables.flatMap { table -
         AND (SELECT capture FROM sync_local_state WHERE id = 1) = 1
         BEGIN
             UPDATE user_category_rules SET deleted_at_epoch = 0 WHERE category_id = CAST(NEW.id AS TEXT) AND deleted_at_epoch IS NULL;
+            UPDATE merchant_category_memory SET deleted_at_epoch = 0, auto_post_enabled = 0 WHERE category_id = NEW.id AND deleted_at_epoch IS NULL;
             DELETE FROM learned_category_rules WHERE category_id = CAST(NEW.id AS TEXT);
             DELETE FROM learned_rule_candidates WHERE category_id = CAST(NEW.id AS TEXT);
         END""",
@@ -185,11 +186,11 @@ internal object LocalSyncLedger {
             return (first xor 8).toString(16) + parent.drop(1)
         }
         return db.select("""SELECT series_id, scheduled_date_epoch FROM recurring_occurrences
-            WHERE linked_transaction_id = ? AND auto_recorded = 1""", text(rowId.toString())) {
+            WHERE linked_transaction_id = ?""", text(rowId.toString())) {
             val series = it.getText(0)
             val tail = series.takeLast(8).toUIntOrNull(16)
             if (series.length != 36 || tail == null) null else {
-                // UUIDv8 keeps auto-posts distinct from ordinary UUIDv4 transactions.
+                // All posting paths share one UUIDv8 per occurrence.
                 val epochDay = (it.getLong(1) / 86_400_000L).toUInt()
                 series.replaceRange(14, 15, "8").dropLast(8) + (tail xor epochDay).toString(16).padStart(8, '0')
             }
@@ -297,6 +298,7 @@ internal object LocalSyncLedger {
         if (localId != null) values["id"] = localId
         for ((name, value) in record.fields) {
             val field = table.byName[name] ?: continue
+            if (name == "principal_base_idr" && value == SqlValue.Null) continue
             values[name] = if (field.parent == null || value == SqlValue.Null) {
                 mapRuleReferences(name, value) { parent, id ->
                     val local = ids[parent to id.content] ?: lookupId(db, parent, id.content)

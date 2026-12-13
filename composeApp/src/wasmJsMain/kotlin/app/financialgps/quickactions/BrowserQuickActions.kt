@@ -20,7 +20,10 @@ internal actual fun rememberReceiptPlatform(inbox: AppLaunchInbox): ReceiptPlatf
         runCatching { Base64.decode(data) }.onSuccess(inbox::receipt).onFailure { inbox.unavailable() }
     }
     DisposableEffect(inbox) {
-        val listeners = listenForQuickActions(RECEIPT_MAX_BYTES, ::onImage, inbox::unavailable)
+        val listeners = listenForQuickActions(RECEIPT_MAX_BYTES, ::onImage, inbox::unavailable) { name, data ->
+            runCatching { Base64.decode(data) }.onSuccess { inbox.document(name, it) }
+                .onFailure { inbox.unavailable() }
+        }
         onDispose { cancelBrowserReceiptOperation(listeners) }
     }
     return remember(inbox) {
@@ -79,8 +82,10 @@ internal external fun launchQuery(): String
 @JsFun("() => globalThis.fgpsReceipts.clearRoute()")
 internal external fun clearLaunchQuery()
 
-@JsFun("(limit, image, failed) => globalThis.fgpsReceipts.listen(limit, image, failed)")
-private external fun listenForQuickActions(limit: Int, image: (String) -> Unit, failed: () -> Unit): JsAny
+@JsFun("(limit, image, failed, document) => globalThis.fgpsReceipts.listen(limit, image, failed, document)")
+private external fun listenForQuickActions(
+    limit: Int, image: (String) -> Unit, failed: () -> Unit, document: (String, String) -> Unit,
+): JsAny
 
 @JsFun("(limit, image, failed) => globalThis.fgpsReceipts.pick(limit, image, failed)")
 private external fun openReceiptFile(limit: Int, image: (String) -> Unit, failed: () -> Unit)

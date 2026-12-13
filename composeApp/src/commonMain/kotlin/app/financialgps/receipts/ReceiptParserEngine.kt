@@ -224,27 +224,44 @@ internal object ReceiptParserEngine {
         )
     }
 
-    private fun anchoredAmount(rows: List<String>, anchor: Regex, accept: (String) -> Boolean = { true }): Long? {
-        for ((index, row) in rows.withIndex()) {
-            val label = anchor.find(row) ?: continue
-            if (!accept(row)) continue
+    private fun anchoredAmount(rows: List<String>, anchor: Regex, accept: (String) -> Boolean = { true }): Long? =
+        anchoredAmounts(rows, anchor, accept).firstOrNull()
+
+    private fun anchoredAmounts(rows: List<String>, anchor: Regex, accept: (String) -> Boolean = { true }): Sequence<Long> =
+        rows.asSequence().mapIndexedNotNull { index, row ->
+            val label = anchor.find(row)?.takeIf { accept(row) } ?: return@mapIndexedNotNull null
             val tail = row.substring(label.range.last + 1)
-            if (containsWords(tail, "Gratis")) return 0L
-            amounts(tail, monetaryRow = true).firstOrNull()?.let { return it }
+            if (containsWords(tail, "Gratis")) return@mapIndexedNotNull 0L
+            amounts(tail, monetaryRow = true).firstOrNull()?.let { return@mapIndexedNotNull it }
             // A label and its value can also be on consecutive lines.
-            val next = rows.getOrNull(index + 1) ?: continue
-            if (next.firstOrNull()?.isDigit() == true || currencyPrefix.containsMatchIn(next)) {
-                normalizeIdr(next, monetaryRow = true)?.let { return it }
-            }
+            rows.getOrNull(index + 1)?.let { normalizeIdr(it, monetaryRow = true) }
         }
-        return null
-    }
 
     private fun amounts(row: String, monetaryRow: Boolean, prefixOnly: Boolean = false): Sequence<Long> =
         moneyCandidate.findAll(row).mapNotNull { match ->
             val value = match.value
             if (prefixOnly && !currencyPrefix.containsMatchIn(value)) null else normalizeIdr(value, monetaryRow)
         }
+
+    internal fun monetaryEvidence(rows: List<String>, type: TransactionType): Pair<Long?, Long?> {
+        val fees = anchoredAmounts(rows, feeLabel).plus(anchoredAmounts(rows, channelFee)).toSet()
+        val principals = anchoredAmounts(rows, principalLabel) { !feeLabel.containsMatchIn(it) }.toSet()
+        val totals = anchoredAmounts(rows, totalLabel) {
+            !principalLabel.containsMatchIn(it) && !feeLabel.containsMatchIn(it)
+        }.toSet()
+        val other = anchoredAmounts(rows, otherMoneyLabel).toSet()
+        val candidates = when {
+            type == TransactionType.TRANSFER && principals.isNotEmpty() -> principals
+            type == TransactionType.TRANSFER && fees.any { it > 0 } -> other
+            totals.isNotEmpty() -> totals
+            principals.isNotEmpty() -> principals
+            other.isNotEmpty() -> other
+            else -> rows.asSequence().filterNot {
+                feeLabel.containsMatchIn(it) || channelFee.containsMatchIn(it) || nonMonetaryLabel.containsMatchIn(it)
+            }.flatMap { amounts(it, monetaryRow = false, prefixOnly = true) }.toSet()
+        }
+        return candidates.singleOrNull()?.takeIf { it > 0 } to fees.singleOrNull()
+    }
 
     private fun findName(rows: List<String>): String? = rows.indices.firstNotNullOfOrNull { index ->
         val row = rows[index]

@@ -1,6 +1,13 @@
 package app.financialgps
 
+import app.financialgps.sync.BrowserAutomationSecrets
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import app.financialgps.automation.LocalAutomationPlatform
+import app.financialgps.automation.browserAutomation
+import app.financialgps.automation.handleBrowserAutomation
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.window.ComposeViewport
@@ -26,19 +33,28 @@ fun main() {
         ready = {
             runCatching {
                 loadBrowserDatabase()
-                val store = FinanceStore(BROWSER_DATABASE)
+                val store = FinanceStore(BROWSER_DATABASE, automationKeys = BrowserAutomationSecrets)
                 val inbox = AppLaunchInbox()
-                AppDeepLinkRouter.parse(launchQuery())?.let { inbox.route(it, ::clearLaunchQuery) }
+                AppDeepLinkRouter.parse(launchQuery())?.takeUnless { it is app.financialgps.quickactions.AppRoute.Automation ||
+                    it == app.financialgps.quickactions.AppRoute.Voice }?.let { inbox.route(it, ::clearLaunchQuery) }
                 val sync = browserSyncPlatform()
+                val automation = browserAutomation(inbox)
                 ComposeViewport {
-                    CompositionLocalProvider(LocalWorkspaceKeyListener provides browserWorkspaceKeys, LocalSyncPlatform provides sync) {
+                    DisposableEffect(inbox) { onDispose(handleBrowserAutomation(inbox)) }
+                    LaunchedEffect(Unit) {
+                        // Leave the overlay in place through the first workspace frame.
+                        withFrameNanos { }
+                        withFrameNanos { }
+                        showStartupMessage("")
+                    }
+                    CompositionLocalProvider(LocalWorkspaceKeyListener provides browserWorkspaceKeys, LocalSyncPlatform provides sync,
+                        LocalAutomationPlatform provides automation) {
                         BudgetBuddyApp(
                             store, onResolvedThemeChanged = {}, reminders = rememberReminderPlatform(), launchInbox = inbox,
                             receiptPlatform = rememberReceiptPlatform(inbox), shortcutSync = rememberShortcutSyncService(),
                         )
                     }
                 }
-                showStartupMessage("")
             }.onFailure { showStartupMessage(it.message ?: "Could not open the local database.") }
         },
         failed = ::showStartupMessage,
@@ -48,7 +64,7 @@ fun main() {
 @JsFun("(ready, failed) => globalThis.fgps.initialize(ready, failed)")
 private external fun initializeBrowser(ready: () -> Unit, failed: (String) -> Unit)
 
-@JsFun("(message) => { const status = document.getElementById('startup'); status.textContent = message; status.hidden = !message; }")
+@JsFun("(message) => window.setBudgetBuddyStartupMessage(message)")
 private external fun showStartupMessage(message: String)
 
 
@@ -56,6 +72,7 @@ private val browserWorkspaceKeys = WorkspaceKeyListener { dispatch ->
     val subscription = registerWorkspaceKeys { label, command, alt, shift, editable ->
         val key = when (label.lowercase()) {
             "k" -> Key.K
+            "v" -> Key.V
             "n" -> Key.N
             "f" -> Key.F
             "/" -> Key.Slash

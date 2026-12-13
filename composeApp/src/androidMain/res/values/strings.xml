@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">BudgetBuddy</string>
-    <string name="share_to_budgetbuddy">Share to BudgetBuddy</string>
+    <string name="share_to_budgetbuddy">Log to BudgetBuddy</string>
     <string name="daily_reminders_channel">BudgetBuddy Daily Reminders</string>
     <string name="bill_alerts_channel">BudgetBuddy Bill Alerts</string>
     <string name="deposit_maturity_channel">BudgetBuddy Deposit Maturity</string>

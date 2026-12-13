@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.use
 import app.financialgps.sync.LocalSyncLedger
 import app.financialgps.sync.LocalSyncIdentity
 import app.financialgps.sync.SyncRecord
+import app.financialgps.sync.SyncSecretStorage
 import app.financialgps.data.sql.Accounts
 import app.financialgps.data.sql.Categories
 import app.financialgps.data.sql.Debt_records
@@ -62,7 +63,14 @@ import kotlin.uuid.Uuid
  * move cannot leave stale handles pointing to the prior database. Call long operations off the UI thread.
  */
 @OptIn(ExperimentalUuidApi::class)
-class FinanceStore(databasePath: String, private val clock: Clock = Clock.System) {
+class FinanceStore internal constructor(
+    databasePath: String,
+    automationKeys: SyncSecretStorage,
+    private val clock: Clock = Clock.System,
+) {
+    constructor(databasePath: String, clock: Clock = Clock.System) :
+        this(databasePath, InMemoryAutomationKeys(), clock)
+
     internal val path: Path = databasePath.toPath(normalize = true).also {
         require(it.isAbsolute && it.parent != null)
     }
@@ -94,6 +102,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
     internal val installments = InstallmentRepository(this, clock)
     internal val assetRepository = AssetRepository(this, clock)
     internal val dashboardWidgets = DashboardWidgetManager(SQLiteDashboardWidgetRepository(this))
+    internal val automation = AutomationIngestionEngine(this, clock, automationKeys)
 
     internal fun snapshot(): FinanceSnapshot = read {
         val assetBook = readAssetBook()
@@ -112,6 +121,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
             recurringOccurrences().executeAsList().map { it.asOccurrence() },
             transactionIdentities().executeAsList().associate { it.transaction_id to it.uuid },
             activeAddedBudgets(),
+            pendingStagingCount().executeAsOne().toInt(),
         )
     }
 
@@ -323,14 +333,16 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         recordLedgerTransaction(categorization.applyToNewTransaction(this, transfer, zone, true), now, zone).single()
     }
 
-    internal fun FinanceQueries.recordLedgerTransaction(details: TransactionDetails, now: Instant, zone: TimeZone): List<Long> {
+    internal fun FinanceQueries.recordLedgerTransaction(
+        details: TransactionDetails, now: Instant, zone: TimeZone, matchRecurring: Boolean = true, learn: Boolean = true,
+    ): List<Long> {
         validateCategoryFor(details.type, details.categoryId)
         checkedAddedBudget(details, zone)
         val fee = feeExpense(details)
         applyLedgerChanges(emptyList(), listOfNotNull(LedgerEntry(0, details), fee?.let { LedgerEntry(0, it) }))
         val id = insertLedger(details, now, applyBalance = false)
-        categorization.recordTransactionConfirmation(this, details, now)
-        recurring.linkManual(this, id, details, now, zone)
+        if (learn) categorization.recordTransactionConfirmation(this, details, now)
+        if (matchRecurring) recurring.linkManual(this, id, details, now, zone)
         return listOfNotNull(id, fee?.let { insertLedger(it, now, parent = id, applyBalance = false) })
     }
 
@@ -505,7 +517,7 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
         Unit
     }
 
-    private fun FinanceQueries.createDebt(
+    internal fun FinanceQueries.createDebt(
         direction: DebtDirection, person: String, amount: Long, wallet: Long, at: Instant, due: LocalDate?, note: String?,
         splitTransaction: Long? = null, category: Long? = null,
     ): String {
@@ -718,12 +730,37 @@ class FinanceStore(databasePath: String, private val clock: Clock = Clock.System
             if (records.isEmpty()) return@withDatabaseLock
             currentWalletCount.value = writeAtomically(templatesChanged = true) { connection ->
                 val now = clock.now()
+                connection.execSQL("UPDATE sync_local_state SET capture = 0 WHERE id = 1")
+                rememberLegacyAssetPrincipals()
                 LocalSyncLedger.merge(connection, records, now.toEpochMilliseconds())
                 accountDeletion.repairSyncedHistory(this, now)
                 installments.reconcile(this, now)
                 repairSyncedTransferFees(now)
+                connection.execSQL("UPDATE sync_local_state SET capture = 0 WHERE id = 1")
+                rememberLegacyAssetPrincipals()
+                reconcileSyncedPositions()
                 reconcileWalletBalances()
+                connection.execSQL("UPDATE sync_local_state SET capture = 1 WHERE id = 1")
                 walletCount().executeAsOne()
+            }
+        }
+    }
+
+    private fun FinanceQueries.reconcileSyncedPositions() {
+        for (asset in assetPrincipalTotals().executeAsList()) {
+            val principal = asset.ledger_principal.coerceAtLeast(0L)
+            if (principal != asset.principal_idr) reconcileAssetPrincipal(principal, asset.id)
+        }
+        for (debt in debtRepaymentTotals().executeAsList()) {
+            val repaid = debt.ledger_repaid ?: 0L
+            val status = when {
+                debt.has_write_off || debt.status == DebtStatus.WRITTEN_OFF.name -> DebtStatus.WRITTEN_OFF
+                repaid == debt.principal_amount -> DebtStatus.SETTLED
+                repaid > 0L -> DebtStatus.PARTIAL
+                else -> DebtStatus.OPEN
+            }
+            if (repaid != debt.repaid_amount || status.name != debt.status) {
+                reconcileDebtRepayments(repaid, status.name, debt.id)
             }
         }
     }

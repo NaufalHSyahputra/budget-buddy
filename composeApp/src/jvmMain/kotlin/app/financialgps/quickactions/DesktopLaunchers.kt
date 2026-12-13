@@ -66,6 +66,7 @@ internal class DesktopLaunchers(
     private var notification: ReminderDestination? = null
     private var trayIcon: TrayIcon? = null
     private var current = WidgetSnapshot()
+    private val statementExtensions = setOf("pdf", "csv")
     private val imageExtensions = setOf("png", "jpg", "jpeg", "webp")
 
     private var workspaceKeys: ((Key, Boolean, Boolean, Boolean, Boolean) -> Boolean)? = null
@@ -76,7 +77,7 @@ internal class DesktopLaunchers(
 
     private val keyDispatcher = java.awt.KeyEventDispatcher { event ->
         val focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusedWindow
-        if (event.id != KeyEvent.KEY_PRESSED || event.isAltGraphDown || event.isShiftDown ||
+        if (event.id != KeyEvent.KEY_PRESSED || event.isAltGraphDown || (event.isShiftDown && event.keyCode != KeyEvent.VK_V) ||
             generateSequence(focused) { it.owner }.none { it === window }
         ) {
             false
@@ -85,6 +86,7 @@ internal class DesktopLaunchers(
             val nativeInput = event.component is JTextComponent
             val workspaceKey = when (event.keyCode) {
                 KeyEvent.VK_K -> Key.K
+                KeyEvent.VK_V -> Key.V
                 KeyEvent.VK_N -> Key.N
                 KeyEvent.VK_F -> Key.F
                 KeyEvent.VK_SLASH -> Key.Slash
@@ -101,7 +103,7 @@ internal class DesktopLaunchers(
             }
             val handled = workspaceKey != null && (focused === window || workspaceKey == Key.K && command) &&
                 workspaceKeys?.invoke(workspaceKey, command, event.isAltDown, event.isShiftDown, nativeInput) == true
-            handled || (focused !== window && dispatchShortcut(event.keyCode, command, event.isAltDown, nativeInput))
+            handled || (!event.isShiftDown && focused !== window && dispatchShortcut(event.keyCode, command, event.isAltDown, nativeInput))
         }
     }
 
@@ -133,10 +135,13 @@ internal class DesktopLaunchers(
                 val file = runCatching {
                     event.acceptDrop(DnDConstants.ACTION_COPY)
                     (event.transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>)
-                        ?.filterIsInstance<File>()?.firstOrNull { it.extension.lowercase() in imageExtensions }
+                        ?.filterIsInstance<File>()?.firstOrNull { it.extension.lowercase() in imageExtensions || it.extension.lowercase() in statementExtensions }
                 }.getOrNull()
                 event.dropComplete(file != null)
-                if (file != null) sendImage { fileReceipt(file) }
+                if (file != null) {
+                    if (file.extension.lowercase() in statementExtensions) sendDocument(file)
+                    else sendImage { fileReceipt(file) }
+                }
             }
         })
         if (SystemTray.isSupported()) runCatching {
@@ -164,6 +169,33 @@ internal class DesktopLaunchers(
     override suspend fun pushSnapshot(snapshot: WidgetSnapshot) = withContext(Dispatchers.Main) {
         current = snapshot
         updateMenu()
+    }
+
+    fun pickStatement() {
+        EventQueue.invokeLater {
+            FileDialog(window, "Import Receipt / Statement", FileDialog.LOAD).apply {
+                setFilenameFilter { _, name -> name.substringAfterLast('.', "").lowercase() in statementExtensions }
+                try {
+                    isVisible = true
+                    files.firstOrNull()?.let(::sendDocument)
+                } finally {
+                    dispose()
+                }
+            }
+        }
+    }
+
+    private fun sendDocument(file: File) {
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    require(file.extension.lowercase() in statementExtensions && file.length() in 1..20L * 1024 * 1024)
+                    file.inputStream().use { it.readNBytes(20 * 1024 * 1024 + 1) }
+                        .also { require(it.size <= 20 * 1024 * 1024) }
+                }.getOrNull()
+            }
+            if (bytes == null) inbox.unavailable() else inbox.document(file.name, bytes)
+        }
     }
 
     override fun pickReceipt() {

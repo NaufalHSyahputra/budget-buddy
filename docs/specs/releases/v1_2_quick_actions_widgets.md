@@ -1,9 +1,11 @@
-# Feature Specification: Home Screen Widgets, Tray Quick Menu & App Shortcuts (v1.2)
+# Home Screen Widgets, Tray Quick Menu & App Shortcuts (v1.2)
 
-**Module:** Quick Entry Launchers, Desktop System Tray, Web PWA Shortcuts & Deep Link Routing  
-**Version:** 1.2  
-**Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`)  
-**Architecture:** Local-First (`Jetpack Glance` on Android + `java.awt.SystemTray` & Keyboard Shortcuts on Desktop + `PWA Manifest Shortcuts` & URL Query Routing on Web)
+[Docs index](../../INDEX.md) · [Release specs](../../INDEX.md#release-specs)
+
+- **Module:** Quick Entry Launchers, Desktop System Tray, Web PWA Shortcuts & Deep Link Routing
+- **Version:** 1.2
+- **Target Platforms:** Android (`androidMain`), Desktop (`jvmMain`), Web (`wasmJsMain` / `jsMain`)
+- **Architecture:** Local-First (`Jetpack Glance` on Android + `java.awt.SystemTray` & Keyboard Shortcuts on Desktop + `PWA Manifest Shortcuts` & URL Query Routing on Web)
 
 ---
 
@@ -18,14 +20,15 @@ The **Home Screen Widgets, Tray Quick Menu & App Shortcuts** module brings 1-tap
 ## 2. Platform Launcher Surfaces
 
 ### 2.1 Android Home Screen Widgets (`androidMain` — Jetpack Glance)
+
 Implemented via `androidx.glance:glance-appwidget` with two resizeable widget layouts styled in Catppuccin Latte (`#EFF1F5` / `#FFFFFF`) and Mocha (`#1E1E2E` / `#313244`):
 
 1. **Small Widget (`2×2` — Quick Action Grid):**
    * `16.dp` corner radius container with `2×2` semantic action tiles (`14.dp` radius, `8.dp` gap):
-     * **Expense** (`#D20F39` Crimson / `#F38BA8` Dark) $\rightarrow$ `budgetbuddy://transaction/new?type=expense`
-     * **Income** (`#40A02B` Emerald / `#A6E3A1` Dark) $\rightarrow$ `budgetbuddy://transaction/new?type=income`
-     * **Transfer** (`#1E66F5` Sapphire / `#89B4FA` Dark) $\rightarrow$ `budgetbuddy://transaction/new?type=transfer`
-     * **Scan** (`#4F63D8` Indigo / `#B4BEFE` Dark) $\rightarrow$ `budgetbuddy://transaction/scan`
+     * **Expense** (`#D20F39` Crimson / `#F38BA8` Dark) → `budgetbuddy://transaction/new?type=expense`
+     * **Income** (`#40A02B` Emerald / `#A6E3A1` Dark) → `budgetbuddy://transaction/new?type=income`
+     * **Transfer** (`#1E66F5` Sapphire / `#89B4FA` Dark) → `budgetbuddy://transaction/new?type=transfer`
+     * **Scan** (`#4F63D8` Indigo / `#B4BEFE` Dark) → `budgetbuddy://transaction/scan`
 2. **Medium Widget (`4×2` — Quick Actions + Pinned Templates):**
    * **Header Strip:** BudgetBuddy mascot + `"BudgetBuddy"` title on left; compact `"Scan"` pill button on right.
    * **Primary Action Row:** 3 equal-width rounded pills (`+ Expense`, `+ Income`, `⇄ Transfer`).
@@ -34,6 +37,7 @@ Implemented via `androidx.glance:glance-appwidget` with two resizeable widget la
    * Long-pressing the **BudgetBuddy** launcher icon exposes **New Expense**, **New Income**, **New Transfer**, and **Scan Receipt**.
 
 ### 2.2 Desktop System Tray Quick Menu & Keyboard Shortcuts (`jvmMain`)
+
 1. **System Tray Menu (`java.awt.SystemTray`):**
    * Displays the **BudgetBuddy** mascot icon in the OS system tray / menu bar with instant menu items:
      * `New Expense (Ctrl+1)`
@@ -50,6 +54,7 @@ Implemented via `androidx.glance:glance-appwidget` with two resizeable widget la
    * `Ctrl+V`: Parse clipboard receipt image via OCR
 
 ### 2.3 Web PWA App Shortcuts & URL Deep Links (`wasmJsMain` / `jsMain`)
+
 1. **Web App Manifest Shortcuts (`manifest.json`):**
    * Defines `shortcuts` array for installed Progressive Web Apps (right-click dock/taskbar icon on Chrome/Edge):
      * **New Expense** (`/?route=transaction/new&type=expense`)
@@ -73,6 +78,7 @@ Implemented via `androidx.glance:glance-appwidget` with two resizeable widget la
 | `templates` | Navigates to **More -> Transaction Templates** manager. |
 
 ### 3.1 Lifecycle & Edge-Case Guards
+
 * **Onboarding Guard:** If `onboarding_completed == false`, incoming deep link routes are queued in memory and executed automatically immediately after the user finishes Step 3 of Onboarding.
 * **Warm-Start Sheet Replacement:** If the app is already open with an active modal bottom sheet, receiving a quick-action route dismisses the existing modal cleanly before presenting the requested transaction sheet—preventing stacked modals.
 * **Deleted Template Guard:** If a user triggers a pinned template shortcut whose ID was deleted before the launcher refreshed, fall back gracefully to `transaction/new?type=expense` with a subtle snackbar: `"Template no longer exists"`.

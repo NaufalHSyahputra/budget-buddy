@@ -212,40 +212,22 @@ class FinanceStoreTest {
     @Test
     fun migratesAndRestoresVersionOneWithoutLosingBalances() {
         val store = store()
-        val account = store.createAccount(wallet("Cash", 9_007_199_254_740_993L))
-        store.updateSettings { it.copy(dailyReminder = DailyReminderSettings(false, 21, 15, false)) }
+        val amount = 9_007_199_254_740_993L
         val old = File(folder, "version-one.db")
-        val service = SQLitePortabilityService(store)
-        service.exportDatabaseFile(old.path)
+        createVersionOneBackup(old, amount, now.toEpochMilliseconds())
         BundledSQLiteDriver().open(old.path).use { db ->
-            listOf("asset_ledger_entries", "savings_investment_accounts", "feature_flags", "asset_preferences",
-                "gold_price_cache", "gold_sync_attempts", "dashboard_widget_prefs", "dashboard_settings", "reviewed_transactions").forEach { db.execSQL("DROP TABLE $it") }
-            listOf("user_category_rules", "learned_category_rules", "learned_rule_candidates", "suppressed_learned_keywords")
-                .forEach { db.execSQL("DROP TABLE $it") }
-            listOf("transactions_parent", "transactions_debt", "debt_source", "debt_counterparty", "repayments_debt")
-                .forEach { db.execSQL("DROP INDEX $it") }
-            val added = mapOf(
-                "app_settings" to listOf("daily_reminder_enabled", "daily_reminder_hour", "daily_reminder_minute", "daily_reminder_skip_if_logged"),
-                "accounts" to listOf("reminder_enabled", "reminder_days_before"),
-                "transactions" to listOf("admin_fee", "parent_transaction_id", "debt_record_id", "debt_entry_role", "raw_merchant"),
-                "transaction_templates" to listOf("admin_fee"),
-            )
-            added.forEach { (table, columns) -> columns.forEach { db.execSQL("ALTER TABLE $table DROP COLUMN $it") } }
-            db.execSQL("DROP TABLE debt_repayments")
-            db.execSQL("DROP TABLE debt_records")
-            db.execSQL("DELETE FROM categories WHERE name IN ('Admin & Bank Fees', 'Transfer & Bank Fees', 'Others')")
-            db.execSQL("ALTER TABLE app_settings DROP COLUMN selected_accent_theme")
-            db.execSQL("DROP TABLE recurring_occurrences")
-            db.execSQL("DROP TABLE recurring_series")
-            db.execSQL("ALTER TABLE accounts DROP COLUMN credit_type")
-            db.execSQL("ALTER TABLE accounts DROP COLUMN wallet_card_style")
-            db.execSQL("ALTER TABLE transactions DROP COLUMN spending_tag")
-            db.execSQL("PRAGMA user_version = 1")
+            db.prepare("PRAGMA user_version").use {
+                assertTrue(it.step())
+                assertEquals(1L, it.getLong(0))
+            }
         }
-        service.resetAllData()
-        service.validateAndRestoreDatabaseFile(old.path)
-        assertEquals(account, store.listAccounts().single().id)
-        assertEquals(9_007_199_254_740_993L, store.listAccounts().single().balance)
+
+        SQLitePortabilityService(store).validateAndRestoreDatabaseFile(old.path)
+        assertEquals(1L, store.listAccounts().single().id)
+        assertEquals(amount, store.listAccounts().single().balance)
+        assertEquals(amount, store.listTransactions().single().details.amount)
+        assertEquals(ThemePreference.DARK, store.settings.value.themeMode)
+        assertEquals(25, store.settings.value.paydayRule.day)
         assertEquals(DailyReminderSettings(), store.settings.value.dailyReminder)
         assertEquals(1, store.listCategories().count { it.name == "Admin & Bank Fees" })
         assertEquals(1, store.listCategories().count { it.name == "Others" })

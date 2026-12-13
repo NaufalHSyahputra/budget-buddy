@@ -13,7 +13,7 @@ import androidx.compose.ui.input.key.type
 
 internal enum class KeyboardAction {
     NEW_TRANSACTION, FOCUS_SEARCH, MAKE_RULE, EDIT, PREVIOUS_ROW, NEXT_ROW, ESCAPE, COMMAND_PALETTE,
-    DELETE_ROW, MOVE_UP, MOVE_DOWN, TOGGLE_ROW, CONFIRM_ROW,
+    DELETE_ROW, MOVE_UP, MOVE_DOWN, TOGGLE_ROW, CONFIRM_ROW, VOICE_ENTRY,
 }
 
 internal class KeyboardShortcutDispatcher {
@@ -26,7 +26,7 @@ internal class KeyboardShortcutDispatcher {
         shift: Boolean = false,
         modalOpen: Boolean = false,
     ): KeyboardAction? {
-        if (shift) return null
+        if (shift) return KeyboardAction.VOICE_ENTRY.takeIf { command && !alt && !modalOpen && key == Key.V }
         if (alt) {
             if (command || isTextInputFocused || modalOpen) return null
             return when (key) {

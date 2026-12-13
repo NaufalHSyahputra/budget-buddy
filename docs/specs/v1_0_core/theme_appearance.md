@@ -1,14 +1,16 @@
-# Feature Specification: Theme & Appearance System (v1)
+# Theme & Appearance System (v1)
 
-> **Status:** Extended by [v1.5.2 Expressive Pastel UI & Accent Palettes](../releases/v1_5_2_expressive_pastel_ui.md).
+[Docs index](../../INDEX.md) · [Core specs](../../INDEX.md#core-specs)
+
+> The [design system](../../design_system.md) defines the current Compose tokens. The v1 palette below records the original color roles. [v1.5.2 accent palettes](../releases/v1_5_2_expressive_pastel_ui.md)
 
 ## 1. Overview & Design Principles
 
 The **Theme & Appearance System** provides first-class **Light Mode** (**Catppuccin Latte**) and **Dark Mode** (**Catppuccin Mocha**) support across **BudgetBuddy**, with automatic OS synchronization (**System** default) and instant manual switching during **Onboarding** and in **More / Settings**.
 
 * **Three-Way Theme Preference:** Supports `system` (default — follows device/OS `prefers-color-scheme`), `light` (Catppuccin Latte), and `dark` (Catppuccin Mocha).
-* **Zero-Flash Local Persistence:** The active theme preference is persisted locally in SQLite (`app_settings.theme`) and mirrored in `localStorage` so the SvelteKit shell applies the `.dark` root class before first paint, preventing white-screen flashes on cold launch.
-* **Semantic Token Architecture:** All UI surfaces, borders, typography, and financial status indicators map cleanly between Catppuccin Latte (`light`) and Catppuccin Mocha (`dark`) via CSS custom properties and Tailwind design tokens.
+* **Local persistence** stores the theme preference in SQLite as `app_settings.theme_mode`. Platform startup surfaces use the system appearance while the workspace opens.
+* **Semantic tokens** map surfaces, borders, typography, and financial status colors through `BudgetBuddyTheme`, `MaterialTheme.colorScheme`, and `LocalAppColors`.
 * **Adaptive 12-Color Preset Palette:** Both **Wallets & Accounts** and **Categories** use the shared 12-color preset keys (`color_key`), dynamically resolving high-contrast foreground accents and translucent/elevated dark-surface tints in Dark Mode.
 
 ---
@@ -16,20 +18,22 @@ The **Theme & Appearance System** provides first-class **Light Mode** (**Catppuc
 ## 2. Theme Selection Entry Points
 
 ### 2.1 Onboarding — Step 1 (Welcome Screen)
+
 * **Placement:** Compact 3-way segmented pill control (`System` / `Light` / `Dark`) positioned cleanly in the top-right header area of the **Welcome** screen (`Step 1`), allowing users to preview and pick their preferred visual mode immediately upon first launch before starting setup or restoring a backup.
 * **Behavior:**
   * Defaults to `System` (automatically reflecting the device's active Light or Dark appearance).
   * Tapping `Light` or `Dark` updates the entire onboarding UI immediately and carries the chosen `theme` value into the atomic finalization transaction on Step 3 (or persists it if the user restores a backup).
 
-### 2.2 More / Settings Hub (`Appearance & Privacy` Section)
-* **Placement:** **Theme** row inside the **Appearance & Privacy** card in **More / Settings**, featuring a 3-way segmented pill control (`System` | `Light` | `Dark`).
+### 2.2 Appearance & Theme
+
+* **Placement** is the **Theme** control under **Appearance & Theme** in More or the wide Settings workspace.
 * **Behavior:**
-  * Switching between options immediately updates the live UI theme and persists the selection to SQLite (`app_settings.theme`) and `localStorage` without requiring an app restart.
-  * When `System` is active, a live media-query listener (`matchMedia('(prefers-color-scheme: dark)')`) automatically transitions the app whenever the OS theme changes.
+  * Switching between options immediately updates the Compose theme and persists the selection to SQLite.
+  * When `System` is active, the theme follows Compose’s `isSystemInDarkTheme()`.
 
 ---
 
-## 3. Core Surface & Semantic Token Mapping (Latte vs. Mocha)
+## 3. Original v1 surface and semantic tokens
 
 | Design Token | Light Mode (Catppuccin Latte) | Dark Mode (Catppuccin Mocha) | UI Role |
 | :--- | :--- | :--- | :--- |
@@ -61,7 +65,7 @@ The **Theme & Appearance System** provides first-class **Light Mode** (**Catppuc
 
 ---
 
-## 4. Shared 12-Color Preset Palette (Light & Dark Resolution)
+## 4. Original v1 color presets
 
 The `color_key` stored on **Wallets & Accounts** and **Categories** resolves automatically to calibrated **Catppuccin Latte** (Light) and **Catppuccin Mocha** (Dark) pairs:
 
@@ -85,6 +89,6 @@ The `color_key` stored on **Wallets & Accounts** and **Categories** resolves aut
 ## 5. Component & Elevation Rules in Dark Mode
 
 * **Border-Driven Elevation (No Heavy Drop Shadows):** In Dark Mode (`#1E1E2E` base), cards (`#313244`) rely on crisp `1px` borders (`#45475A`) rather than dark drop shadows to maintain clear hierarchy.
-* **Modal & Bottom Sheet Scrim:** Backdrop overlays use `#11111B` (Catppuccin Mocha *Crust*) at `65%` opacity (`bg-[#11111B]/65`) so elevated bottom sheets (`#1E1E2E` or `#313244`) stand out cleanly from the dimmed background screen.
-* **Native System Bar Sync (Tauri Mobile):** Whenever the resolved theme switches between Light and Dark, the frontend updates the status bar / navigation bar icon style (`dark-content` on Light Mode, `light-content` on Dark Mode) to match the active surface.
-* **Backup & Restore Behavior:** Restoring a SQLite backup replaces `app_settings.theme` with the backed-up preference and immediately re-applies the restored theme upon redirecting to the **Dashboard**.
+* **Modal & Bottom Sheet Scrim:** Backdrop overlays use `#11111B` (Catppuccin Mocha *Crust*) at `65%` opacity so elevated bottom sheets (`#1E1E2E` or `#313244`) stand out cleanly from the dimmed background screen.
+* **Native system bars** use foreground icons with enough contrast against the active surface.
+* **Backup & Restore Behavior:** Restoring a SQLite backup replaces `app_settings.theme_mode` with the backed-up preference and immediately re-applies the restored theme upon redirecting to the **Dashboard**.

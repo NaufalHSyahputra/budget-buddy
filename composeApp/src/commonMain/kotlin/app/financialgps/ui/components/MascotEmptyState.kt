@@ -13,6 +13,7 @@ import app.financialgps.ui.theme.LocalAppColors
 import app.financialgps.ui.theme.LocalAppTypography
 
 internal enum class MascotEmptyContext(val mood: MascotMood, val title: String, val message: String, val action: String) {
+    AUTOMATION(COZY_RESTING, "All caught up", "Captured transactions will appear here for review.", "Automation & AI Settings"),
     TRANSACTIONS(COZY_RESTING, "Your wallet is taking a breather",
         "Nothing logged in this cycle yet. Add your first expense or income whenever you're ready.", "+ Add Transaction"),
     TRANSACTION_FILTERS(CURIOUS_SEARCHING, "Nothing turned up here",

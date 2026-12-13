@@ -91,13 +91,14 @@ internal data class HomeWidgetActions(
     val budget: (Long) -> Unit,
     val debts: () -> Unit,
     val settleDebt: (String) -> Unit,
+    val automationInbox: () -> Unit = {},
 )
 
 internal val DashboardWidget.icon
     get() = Res.allDrawableResources.getValue(iconKey.replace('-', '_'))
 
 internal val DashboardWidget.iconColor get() = when (this) {
-    MY_WALLETS -> PresetColor.INDIGO
+    STAGING_INBOX, MY_WALLETS -> PresetColor.INDIGO
     CREDIT_PAYLATER -> PresetColor.CRIMSON
     UPCOMING_BILLS_MATURITIES -> PresetColor.SAPPHIRE
     SAVINGS_GOALS -> PresetColor.EMERALD
@@ -109,6 +110,7 @@ internal val DashboardWidget.iconColor get() = when (this) {
 @Composable
 internal fun HomeWidget(widget: DashboardWidget, data: FinanceScreenData, masked: Boolean, actions: HomeWidgetActions) {
     when (widget) {
+        STAGING_INBOX -> app.financialgps.ui.automation.AutomationBanner(data.snapshot.pendingStagingCount, actions.automationInbox)
         MY_WALLETS -> MyWalletsWidget(data.dashboard, masked, actions)
         CREDIT_PAYLATER -> CreditPayLaterWidget(data, masked, actions)
         UPCOMING_BILLS_MATURITIES -> UpcomingWidget(data, masked, actions)
