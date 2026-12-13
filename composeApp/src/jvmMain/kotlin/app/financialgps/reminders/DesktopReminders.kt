@@ -17,6 +17,7 @@ internal actual fun rememberReminderPlatform(): ReminderPlatform {
 private class DesktopReminders(private val launchers: DesktopLaunchers) : ReminderPlatform {
     override val permission = MutableStateFlow(PermissionState.AVAILABLE)
     override val destination = launchers.reminderDestination
+    override val supportsBriefing get() = java.awt.SystemTray.isSupported()
     override val fallbackBanner = true
 
     override fun consumeDestination() {
@@ -26,6 +27,6 @@ private class DesktopReminders(private val launchers: DesktopLaunchers) : Remind
     override fun notifyRecurring(trigger: ReminderTrigger) = launchers.notify(trigger)
 
     override suspend fun run(store: FinanceStore) {
-        runReminderTimer(store, launchers::notify)
+        runReminderTimer(store, supportsBriefing, launchers::notify)
     }
 }

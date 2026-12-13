@@ -110,17 +110,7 @@ object BudgetEngine {
         val targetTerms = budget.termsOn(target.start)
         if (lifecycle == BudgetLifecycle.UPCOMING) return progress(target, lifecycle, targetTerms, 0, 0)
 
-        val first = periodFor(budget.schedule, budget.schedule.start)
-        // Only look back as far as the most recent change that turned off rollover. A
-        // disabled period can still contribute its own unspent base to a later enabled period.
-        val lastDisabledStart = budget.revisions.lastOrNull {
-            it.effectiveOn <= target.start && !it.terms.rolloverEnabled
-        }?.effectiveOn
-        var period = when {
-            !targetTerms.rolloverEnabled -> target
-            lastDisabledStart != null -> periodFor(budget.schedule, lastDisabledStart)
-            else -> first
-        }
+        var period = periodFor(budget.schedule, spendingStart(budget, target.start))
         val observationRange = DateRange(period.start, target.endInclusive).inTimeZone(zone)
         val spendingByPeriod = mutableMapOf<LocalDate, Long>()
         for (entry in ledger) {
@@ -143,6 +133,19 @@ object BudgetEngine {
         }
         val carry = if (targetTerms.rolloverEnabled) previousSurplus else 0L
         return progress(target, lifecycle, targetTerms, carry, spendingByPeriod[target.start] ?: 0L)
+    }
+
+    internal fun spendingStart(budget: Budget, periodStart: LocalDate): LocalDate {
+        // Only look back as far as the most recent change that turned off rollover. A
+        // disabled period can still contribute its own unspent base to a later enabled period.
+        val lastDisabledStart = budget.revisions.lastOrNull {
+            it.effectiveOn <= periodStart && !it.terms.rolloverEnabled
+        }?.effectiveOn
+        return when {
+            !budget.termsOn(periodStart).rolloverEnabled -> periodStart
+            lastDisabledStart != null -> lastDisabledStart
+            else -> budget.schedule.start
+        }
     }
 
     fun applyEdit(budget: Budget, terms: BudgetTerms, date: LocalDate): Budget {

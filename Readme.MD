@@ -2,7 +2,7 @@
 
 BudgetBuddy is a local-first personal finance app for Android, Desktop, and Web. The repository also includes the existing iOS project. It tracks wallets, transactions, and budgets in Indonesian rupiah (IDR). Every device keeps its ledger in a local SQLite database. The app works without an account or an internet connection.
 
-Current release is **2.0.0** with `VERSION_CODE = 18`. Migration [`15.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/15.sqm) advances SQLite to `PRAGMA user_version = 16`.
+The v2.1.0 branch uses `VERSION_CODE = 19`. Migration [`16.sqm`](composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/16.sqm) upgrades a v2.0.0 database to SQLite schema 17. See the [verification report](docs/releases/v2.1.0-verification.md) for the release status.
 
 New to Kotlin Multiplatform? [Start with a walkthrough of saving an expense, the source sets, and the tests](docs/contributing/first-kmp-change.md).
 
@@ -154,6 +154,14 @@ apk_dir="composeApp/build/outputs/apk/release"
 "$build_tools/apksigner" verify --verbose "$apk_dir/BudgetBuddy-release.apk"
 "$ANDROID_HOME/platform-tools/adb" install -r "$apk_dir/BudgetBuddy-release.apk"
 ```
+
+## Financial intelligence
+
+Open **Financial intelligence** from **Reports**, **More** on compact screens, or the desktop and web command palette. Choose **Day**, **Week**, or **Month** for the period snapshot. Open ledger evidence from an insight or the timeline. The timeline separates upcoming and overdue commitments from posted entries, and lists undated savings targets separately.
+
+Enable unusual spending insights in **Preferences** to compare the same weekdays across earlier weeks. You can choose the history length and minimum absolute and percentage increases, dismiss an insight, or turn detection off. Merchant aliases require confirmation, and subscription suggestions need approval before they become manual-confirm schedules.
+
+Use **Hide amounts** for on-screen privacy. The persistent amount-privacy setting applies to supported widgets and reminders. Daily briefing notifications are opt-in on Android and supported desktop systems. Web provides the in-app briefing. Quick action personalization is optional and its usage history is cleared when turned off.
 
 ## Back up and restore
 

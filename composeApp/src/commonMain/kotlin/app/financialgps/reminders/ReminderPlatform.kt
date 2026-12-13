@@ -14,6 +14,7 @@ import app.financialgps.domain.RecurringMode
 import app.financialgps.domain.RecurringStatus
 import app.financialgps.domain.TransactionType
 import app.financialgps.domain.formatIdr
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.plus
@@ -32,6 +34,7 @@ internal enum class PermissionState { AVAILABLE, PROMPT, DENIED }
 
 internal data class ReminderDestination(
     val accountId: Long? = null, val assetId: String? = null, val recurringId: String? = null,
+    val briefing: Boolean = false,
 )
 
 internal interface ReminderPlatform {
@@ -39,6 +42,7 @@ internal interface ReminderPlatform {
     val destination: StateFlow<ReminderDestination?>
     val canOpenSettings: Boolean get() = false
     val exactScheduleAllowed: StateFlow<Boolean>? get() = null
+    val supportsBriefing: Boolean get() = false
     val fallbackBanner: Boolean get() = false
     fun requestPermission() = Unit
     fun requestExactSchedule() = Unit
@@ -61,7 +65,8 @@ internal fun reminderTriggers(snapshot: FinanceSnapshot, settings: AppSettings, 
     val bills = ReminderEngine.bills(snapshot.accounts.map { it.regularCreditBalance(snapshot.recurringSeries) },
         snapshot.ledger.regularCreditLedger(snapshot.recurringSeries), today, zone)
     val logged = ReminderEngine.loggedToday(snapshot.ledger, snapshot.categories, today, zone)
-    return ReminderEngine.billTriggers(bills, zone) + ReminderEngine.depositTriggers(snapshot.assetBook, zone) +
+    return ReminderEngine.billTriggers(bills, zone, settings.defaultPrivacyMask) +
+        ReminderEngine.depositTriggers(snapshot.assetBook, zone, settings.defaultPrivacyMask) +
         listOfNotNull(ReminderEngine.nextDaily(settings.dailyReminder, now, zone, logged)) +
         recurringReminders(snapshot, settings.defaultPrivacyMask, today, zone)
 }
@@ -81,7 +86,7 @@ private fun recurringReminders(snapshot: FinanceSnapshot, masked: Boolean, today
         } else if (series.reminderDays >= 0) {
             val amount = if (masked) "Rp •••••••" else occurrence.expected.formatIdr()
             val whenDue = ReminderTrigger(due, title = if (series.installment == null) "Recurring transaction due" else "Installment due",
-                body = "${series.title} · $amount", recurringId = occurrence.id)
+                body = if (masked) "Open BudgetBuddy to review this payment." else "${series.title} · $amount", recurringId = occurrence.id)
             if (series.reminderDays == 0) listOf(whenDue) else {
                 val early = occurrence.date.plus(DatePeriod(days = -series.reminderDays))
                 listOf(whenDue, whenDue.copy(at = ReminderEngine.at(early, 9, 0, zone), title = if (series.installment == null) "Upcoming recurring transaction" else "Upcoming installment"))
@@ -92,17 +97,32 @@ private fun recurringReminders(snapshot: FinanceSnapshot, masked: Boolean, today
 
 internal fun RecurringPosted.notification(at: Instant, masked: Boolean): ReminderTrigger {
     val signed = if (type == TransactionType.EXPENSE) -amount else amount
-    return ReminderTrigger(at, title = "Auto-recorded: $title",
+    return ReminderTrigger(at, title = if (masked) "Recurring transaction recorded" else "Auto-recorded: $title",
         body = if (masked) "Rp •••••••" else signed.formatIdr(), recurringId = occurrenceId)
 }
 
-internal suspend fun runReminderTimer(store: FinanceStore, deliver: (ReminderTrigger) -> Unit) = coroutineScope {
+internal fun nextBriefing(now: Instant, zone: TimeZone, last: LocalDate?): ReminderTrigger {
+    val today = now.toLocalDateTime(zone).date
+    val first = if (ReminderEngine.at(today, 9, 0, zone) > now) today else today.plus(DatePeriod(days = 1))
+    val date = if (last != null && last >= first) last.plus(DatePeriod(days = 1)) else first
+    return ReminderTrigger(ReminderEngine.at(date, 9, 0, zone), title = "BudgetBuddy briefing",
+        body = "Open BudgetBuddy to review your financial timeline.", briefingDate = date)
+}
+
+internal fun scheduledReminders(store: FinanceStore, now: Instant, zone: TimeZone, supportsBriefing: Boolean): List<ReminderTrigger> {
+    val preferences = store.settings.value
+    val regular = reminderTriggers(store.snapshot(), preferences, now, zone)
+    return if (supportsBriefing && preferences.onboardingCompleted && store.intelligenceLocal.preferences().briefingEnabled)
+        regular + nextBriefing(now, zone, store.intelligenceLocal.lastBriefing()) else regular
+}
+
+internal suspend fun runReminderTimer(store: FinanceStore, supportsBriefing: Boolean = false, deliver: (ReminderTrigger) -> Unit) = coroutineScope {
     store.revision.collectLatest {
         while (true) {
             val current = Clock.System.now()
             val zone = TimeZone.currentSystemDefault()
             val next = withContext(storageDispatcher) {
-                reminderTriggers(store.snapshot(), store.settings.value, current, zone)
+                scheduledReminders(store, current, zone, supportsBriefing)
                     .filter { it.at > current }.minOfOrNull(ReminderTrigger::at)
             }
             if (next == null) {
@@ -113,10 +133,16 @@ internal suspend fun runReminderTimer(store: FinanceStore, deliver: (ReminderTri
             delay(minOf(wait, 60_000))
             if (wait <= 60_000 && (Clock.System.now() - next).inWholeSeconds < 60) {
                 val fresh = withContext(storageDispatcher) {
-                    reminderTriggers(store.snapshot(), store.settings.value, current, TimeZone.currentSystemDefault())
+                    scheduledReminders(store, current, TimeZone.currentSystemDefault(), supportsBriefing)
                         .filter { it.at == next }
                 }
-                fresh.filterNot(ReminderTrigger::runRecurring).forEach(deliver)
+                fresh.filterNot(ReminderTrigger::runRecurring).forEach { trigger ->
+                    val date = trigger.briefingDate
+                    if (date == null) deliver(trigger)
+                    else withContext(NonCancellable) {
+                        if (withContext(storageDispatcher) { store.intelligenceLocal.claimBriefing(date) }) deliver(trigger)
+                    }
+                }
                 if (fresh.any(ReminderTrigger::runRecurring)) this@coroutineScope.launch {
                     val posted = withContext(storageDispatcher) {
                         store.recurring.refresh(TimeZone.currentSystemDefault(), scan = false).posted

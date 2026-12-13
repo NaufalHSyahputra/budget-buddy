@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == "app.financialgps.OPEN_REMINDER") {
             reminderDestination.value = ReminderDestination(
                 intent.getLongExtra("account", 0L).takeIf { it > 0L }, intent.getStringExtra("asset"), intent.getStringExtra("recurring"),
+                briefing = intent.getBooleanExtra("briefing", false),
             )
         }
     }

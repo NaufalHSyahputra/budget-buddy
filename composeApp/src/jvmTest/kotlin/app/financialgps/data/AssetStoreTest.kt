@@ -250,6 +250,7 @@ class AssetStoreTest {
             db.execSQL("ALTER TABLE accounts DROP COLUMN wallet_card_style")
             db.execSQL("ALTER TABLE transactions DROP COLUMN spending_tag")
             db.execSQL("ALTER TABLE transactions DROP COLUMN title")
+            db.removeIntelligenceSchema()
             db.execSQL("PRAGMA user_version = 3")
         }
         portability.validateAndRestoreDatabaseFile(legacy)

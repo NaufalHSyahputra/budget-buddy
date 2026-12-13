@@ -22,7 +22,7 @@ private class BrowserReminders : ReminderPlatform {
         destination.value = null
     }
 
-    override suspend fun run(store: FinanceStore) = runReminderTimer(store, ::notifyRecurring)
+    override suspend fun run(store: FinanceStore) = runReminderTimer(store, deliver = ::notifyRecurring)
 
     override fun notifyRecurring(trigger: ReminderTrigger) {
         permission.value = browserPermission().toPermissionState()

@@ -66,6 +66,15 @@ class ReminderEngineTest {
         assertNull(ReminderEngine.nextDaily(settings.copy(enabled = false), before, zone, false))
     }
 
+    @Test
+    fun maskedBillOmitsBalancesAndUserSuppliedPreviewNames() {
+        val account = creditAccount()
+        val bill = BillReminder(account.copy(details = account.details.copy(name = "Bill Rp 25.000")), date("2024-03-31"), 1, false)
+        assertTrue(ReminderEngine.billTriggers(listOf(bill), zone, masked = true).all {
+            "Rp" !in it.title && "Rp" !in it.body
+        })
+    }
+
     private fun creditAccount() = Account(
         2, AccountDetails("PayLater", AccountGroup.CREDIT_CARD, creditLimit = 2_000_000, statementDay = 15, dueDay = 31),
         -500_000, 0, Instant.parse("2024-01-01T00:00:00Z"),

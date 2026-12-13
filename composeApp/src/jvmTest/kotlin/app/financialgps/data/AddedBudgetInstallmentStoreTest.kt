@@ -111,13 +111,14 @@ class AddedBudgetInstallmentStoreTest {
         val before = store.syncChanges("").map { it.id to it.hlc }
         FinanceSchema.open(store.path.toString()).use {
             it.removeV190Schema()
+            it.removeIntelligenceSchema()
             it.execSQL("PRAGMA user_version = 12")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         assertEquals(before, upgraded.syncChanges("").map { it.id to it.hlc })
         assertEquals(19_950_000L, upgraded.listAccounts().single { it.id == cash }.balance)
         FinanceSchema.open(upgraded.path.toString()).use {
-            assertEquals(16L, it.longValue("PRAGMA user_version"))
+            assertEquals(17L, it.longValue("PRAGMA user_version"))
             FinanceSchema.validateBackup(it)
         }
     }

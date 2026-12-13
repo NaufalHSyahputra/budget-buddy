@@ -347,7 +347,7 @@ internal class AutomationIngestionEngine(
             else resolved.copy(hash = hash), directory, zone,
         )
         val recurring = recurringMatch(ruleDraft, zone)
-        val reason = validation ?: when {
+        val reason = validation ?: ruleDraft.reviewReason ?: when {
             uncertainVoice -> "Check the spoken amount"
             repeated -> "Similar capture needs review"
             statement != null || !payload.autoPost || !uri -> null
@@ -510,6 +510,9 @@ internal class AutomationIngestionEngine(
         }
         val merchant = merchantKey(draft.merchant)
         if (userConfirmed && merchant != null && draft.category != null) {
+            intelligenceAliasMatches(merchant).executeAsList().singleOrNull()?.let {
+                setIntelligenceMerchantCategory(draft.category, it.id)
+            }
             if (merchantMemoryExists(merchant).executeAsOne()) {
                 confirmMerchantMemory(draft.category, draft.wallet, now.toEpochMilliseconds(), merchant)
             } else {
@@ -593,9 +596,15 @@ internal class AutomationIngestionEngine(
         val type = draft.ledgerType ?: return draft to false
         if (draft.amount <= 0 || type == TransactionType.TRANSFER) return draft to false
         val normalized = merchantKey(draft.merchant)
-        val memory = normalized?.let { merchantMemory(it).executeAsOneOrNull() }
+        val aliases = normalized?.let { intelligenceAliasMatches(it).executeAsList() }.orEmpty()
+        if (aliases.size > 1) return draft.copy(confidence = 0.0, reviewReason = "Merchant alias matches multiple merchants") to false
+        val alias = aliases.singleOrNull()
+        val memory = normalized?.takeIf { alias == null }?.let { merchantMemory(it).executeAsOneOrNull() }
             ?.takeIf { entry -> directory.categories.any { it.id == entry.category_id && it.type.name == type.name } }
-        val category = draft.category ?: memory?.category_id
+        val aliasCategory = alias?.category_id?.takeIf { id ->
+            directory.categories.any { it.id == id && it.type.name == type.name && !it.isSystem }
+        }
+        val category = draft.category ?: aliasCategory ?: memory?.category_id
         val wallet = draft.wallet ?: directory.wallet(memory?.default_wallet_id)?.id
         // The placeholder lets the complete rule pipeline evaluate a draft that still needs a wallet or category.
         val original = TransactionDetails(type, draft.amount, wallet ?: Long.MIN_VALUE,

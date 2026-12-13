@@ -87,6 +87,7 @@ class RecurringRepositoryTest {
             db.execSQL("DROP TABLE recurring_occurrences")
             db.execSQL("DROP TABLE recurring_series")
             db.execSQL("ALTER TABLE transactions DROP COLUMN title")
+            db.removeIntelligenceSchema()
             db.execSQL("PRAGMA user_version = 7")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)

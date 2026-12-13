@@ -556,6 +556,14 @@ ORDER BY transaction_at DESC, created_at DESC, id DESC;
 transactionIdentities:
 SELECT i.* FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id WHERE t.deleted_at_epoch IS NULL;
 
+intelligenceIdentities:
+SELECT i.* FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id
+WHERE t.deleted_at_epoch IS NULL AND t.transaction_at >= :from_time AND t.transaction_at < :until_time;
+
+intelligenceOlderAddedExpenses:
+SELECT * FROM transactions WHERE deleted_at_epoch IS NULL AND type = 'EXPENSE'
+AND added_budget_id IN :budget_ids AND transaction_at < :before_time;
+
 transactionIdForUuid:
 SELECT i.transaction_id FROM transaction_identities i JOIN transactions t ON t.id = i.transaction_id WHERE i.uuid = ? AND t.deleted_at_epoch IS NULL;
 
@@ -1004,6 +1012,14 @@ UPDATE recurring_series SET deleted_at_epoch = 0 WHERE id = ?;
 recurringOccurrences:
 SELECT o.* FROM recurring_occurrences o JOIN recurring_series s ON s.id = o.series_id WHERE s.deleted_at_epoch IS NULL AND o.deleted_at_epoch IS NULL ORDER BY o.scheduled_date_epoch, o.id;
 
+intelligenceOccurrences:
+SELECT o.* FROM recurring_occurrences o JOIN recurring_series s ON s.id = o.series_id
+WHERE s.deleted_at_epoch IS NULL AND o.deleted_at_epoch IS NULL
+AND ((o.status IN ('UPCOMING', 'DUE_TODAY', 'OVERDUE') AND o.scheduled_date_epoch <= :horizon)
+OR (o.status = 'PAID' AND ((o.resolved_at_epoch >= :from_time AND o.resolved_at_epoch < :until_time)
+OR (o.resolved_at_epoch IS NULL AND o.scheduled_date_epoch BETWEEN :first_date AND :last_date))))
+ORDER BY o.scheduled_date_epoch, o.id;
+
 recurringForSeries:
 SELECT * FROM recurring_occurrences WHERE deleted_at_epoch IS NULL AND series_id = ? ORDER BY scheduled_date_epoch;
 
@@ -1303,3 +1319,100 @@ SELECT EXISTS(SELECT 1 FROM statement_import_rows WHERE fingerprint = ?);
 
 automationCategoryIdentity:
 SELECT sync_id FROM categories WHERE id = ? AND deleted_at_epoch IS NULL;
+CREATE TABLE intelligence_preferences (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    anomalies_enabled INTEGER NOT NULL CHECK (anomalies_enabled IN (0, 1)),
+    history_weeks INTEGER NOT NULL CHECK (history_weeks BETWEEN 3 AND 12),
+    minimum_increase INTEGER NOT NULL CHECK (minimum_increase > 0),
+    minimum_percent INTEGER NOT NULL CHECK (minimum_percent BETWEEN 1 AND 1000),
+    personalization INTEGER NOT NULL CHECK (personalization IN (0, 1)),
+    briefing_enabled INTEGER NOT NULL CHECK (briefing_enabled IN (0, 1))
+);
+
+CREATE TABLE intelligence_decisions (
+    fingerprint TEXT NOT NULL PRIMARY KEY,
+    evidence_ids TEXT NOT NULL,
+    observed_amount INTEGER CHECK (observed_amount IS NULL OR observed_amount > 0)
+);
+
+CREATE TABLE intelligence_merchants (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL
+);
+
+CREATE TABLE intelligence_aliases (
+    alias TEXT NOT NULL,
+    merchant_id TEXT NOT NULL REFERENCES intelligence_merchants(id) ON DELETE CASCADE,
+    provenance TEXT NOT NULL CHECK (provenance = 'USER_CONFIRMED'),
+    confidence INTEGER NOT NULL CHECK (confidence = 100),
+    PRIMARY KEY (alias, merchant_id)
+);
+
+CREATE INDEX intelligence_aliases_merchant ON intelligence_aliases(merchant_id);
+
+CREATE TABLE intelligence_action_usage (
+    action TEXT NOT NULL PRIMARY KEY,
+    uses INTEGER NOT NULL CHECK (uses > 0)
+);
+
+CREATE TABLE intelligence_briefing_delivery (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    last_date TEXT NOT NULL
+);
+
+intelligencePreferences:
+SELECT * FROM intelligence_preferences WHERE id = 1;
+
+saveIntelligencePreferences:
+INSERT OR REPLACE INTO intelligence_preferences VALUES (1, ?, ?, ?, ?, ?, ?);
+
+intelligenceDecisions:
+SELECT fingerprint, observed_amount FROM intelligence_decisions;
+
+saveIntelligenceDecision:
+INSERT OR REPLACE INTO intelligence_decisions VALUES (?, ?, ?);
+
+intelligenceMerchants:
+SELECT * FROM intelligence_merchants ORDER BY name, id;
+
+intelligenceAliases:
+SELECT * FROM intelligence_aliases ORDER BY alias, merchant_id;
+
+intelligenceAliasMatches:
+SELECT intelligence_merchants.* FROM intelligence_aliases
+JOIN intelligence_merchants ON intelligence_merchants.id = intelligence_aliases.merchant_id
+WHERE intelligence_aliases.alias = ? ORDER BY intelligence_merchants.id;
+
+insertIntelligenceMerchant:
+INSERT INTO intelligence_merchants VALUES (?, ?, ?);
+
+setIntelligenceMerchantCategory:
+UPDATE intelligence_merchants SET category_id = :category_id WHERE id = :id;
+
+deleteIntelligenceMerchant:
+DELETE FROM intelligence_merchants WHERE id = ?;
+
+insertIntelligenceAlias:
+INSERT OR IGNORE INTO intelligence_aliases VALUES (?, ?, 'USER_CONFIRMED', 100);
+
+deleteIntelligenceAlias:
+DELETE FROM intelligence_aliases WHERE alias = ? AND merchant_id = ?;
+
+intelligenceActionUsage:
+SELECT * FROM intelligence_action_usage;
+
+seedIntelligenceUsage:
+INSERT OR IGNORE INTO intelligence_action_usage VALUES (?, 1);
+
+incrementIntelligenceUsage:
+UPDATE intelligence_action_usage SET uses = min(uses, 999999) + 1 WHERE action = ?;
+
+clearIntelligenceUsage:
+DELETE FROM intelligence_action_usage;
+
+lastIntelligenceBriefing:
+SELECT last_date FROM intelligence_briefing_delivery WHERE id = 1;
+
+saveIntelligenceBriefing:
+INSERT OR REPLACE INTO intelligence_briefing_delivery VALUES (1, ?);

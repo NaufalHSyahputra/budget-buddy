@@ -102,6 +102,8 @@ class FinanceStore internal constructor(
     internal val installments = InstallmentRepository(this, clock)
     internal val assetRepository = AssetRepository(this, clock)
     internal val dashboardWidgets = DashboardWidgetManager(SQLiteDashboardWidgetRepository(this))
+    internal val intelligence = IntelligenceService(this)
+    internal val intelligenceLocal = IntelligenceRepository(this)
     internal val automation = AutomationIngestionEngine(this, clock, automationKeys)
 
     internal fun snapshot(): FinanceSnapshot = read {
@@ -397,6 +399,7 @@ class FinanceStore internal constructor(
         if (confirmed.categoryId != previous.details.categoryId || confirmed.type != previous.details.type ||
             SmartCategorizationEngine.keyword(confirmed.categorizationInput()) !=
             SmartCategorizationEngine.keyword(previous.details.categorizationInput())) {
+            if (confirmed.categoryId != previous.details.categoryId) learnConfirmedAlias(confirmed)
             categorization.recordTransactionConfirmation(this, confirmed, now,
                 isManualOverride = confirmed.categoryId != previous.details.categoryId)
         }
