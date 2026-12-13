@@ -70,6 +70,8 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import app.financialgps.data.FinanceStore
+import app.financialgps.data.IntelligenceAction
+import app.financialgps.ui.intelligence.IntelligenceScreen
 import app.financialgps.data.FinancialChatEngine
 import app.financialgps.data.categoryBudget
 import app.financialgps.data.transactionDetailsOrNull
@@ -216,6 +218,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 
 private sealed interface Page {
+    data object Intelligence : Page
     data object AutomationInbox : Page
     data object Wallets : Page
     data class CreditWallets(val accountId: Long? = null) : Page
@@ -264,6 +267,7 @@ private fun workspaceDestination(page: Page?, tab: MainTab) = when (page) {
     Page.Categories, is Page.Category, is Page.EditCategory -> WorkspaceDestination.CATEGORIES
     Page.CategoryRules -> WorkspaceDestination.RULES
     Page.Templates, is Page.EditTemplate -> WorkspaceDestination.TEMPLATES
+    Page.Intelligence -> WorkspaceDestination.REPORTS
     Page.AutomationInbox -> WorkspaceDestination.TRANSACTIONS
     is Page.Settings, is Page.OptionalFeatures -> WorkspaceDestination.SETTINGS
     null -> when (tab) {
@@ -669,7 +673,10 @@ private fun MainShellContent(
         val target = destination ?: return@LaunchedEffect
         if (data != null && !saving && !settingsBusy && pending == null) {
             resetForLaunch()
-            if (target.recurringId != null) {
+            if (target.briefing) {
+                select(MainTab.MORE)
+                open(Page.Intelligence)
+            } else if (target.recurringId != null) {
                 select(MainTab.MORE)
                 open(Page.Recurring)
                 data.openRecurring.firstOrNull { it.occurrence.id == target.recurringId }?.let { item ->
@@ -1158,6 +1165,18 @@ private fun MainShellContent(
                                 ScreenHeader(tab.label)
                                 if (result?.isFailure == true) SetupError("Couldn't load your data.")
                             } else when (page) {
+                                Page.Intelligence -> IntelligenceScreen(store, today, zone, masked,
+                                    canNotify = reminders.supportsBriefing,
+                                    onRequestPermission = reminders::requestPermission,
+                                    onBack = ::back, onMask = { masked = !masked },
+                                    onAction = { action ->
+                                        when (action) {
+                                            IntelligenceAction.NEW_TRANSACTION -> showEntry(EntryRequest())
+                                            IntelligenceAction.DRAFTS -> openAutomationInbox()
+                                            IntelligenceAction.BUDGETS -> open(Page.Budgets)
+                                            IntelligenceAction.RECURRING -> open(Page.Recurring)
+                                        }
+                                    }, onTransaction = ::openEntry)
                                 Page.AutomationInbox -> {
                                     ScreenHeader("Draft Inbox", ::back)
                                     error?.let { SetupError(it) }
@@ -1517,6 +1536,7 @@ private fun MainShellContent(
                                             onSkipOccurrence = ::skipOccurrence)
                                     }
                                     MainTab.REPORTS -> {
+                                        TextButton({ open(Page.Intelligence) }) { Text("Financial intelligence") }
                                         val ledger: (HistoryFilters) -> Unit = {
                                             historyFilters = it
                                             select(MainTab.TRANSACTIONS)
@@ -1541,6 +1561,7 @@ private fun MainShellContent(
                                                 MoreDestination.TEMPLATES -> open(Page.Templates)
                                                 MoreDestination.RULES -> open(Page.CategoryRules)
                                                 MoreDestination.INVESTMENTS -> openAsset(AssetGroup.INVESTMENT)
+                                                MoreDestination.INTELLIGENCE -> open(Page.Intelligence)
                                                 MoreDestination.AUTOMATION_INBOX -> openAutomationInbox()
                                                 MoreDestination.ASSISTANT -> openAssistant()
                                                 else -> open(Page.Settings(checkNotNull(destination.settings), export = destination == MoreDestination.EXPORT))
@@ -1947,7 +1968,7 @@ private fun MainShellContent(
                 else add("Sisa budget bulan ini?")
             }
             FinancialAssistantSheet(
-                assistantEngine, assistantSession, checkNotNull(automationState), prompts, ::closeAutomationOverlay,
+                assistantEngine, assistantSession, checkNotNull(automationState), prompts, masked, { masked = !masked }, ::closeAutomationOverlay,
                 { closeAutomationOverlay(); openAutomationInbox() },
                 { closeAutomationOverlay(); open(Page.Settings(SettingsSection.AUTOMATION)) },
                 ::editAssistantProposal,
@@ -1971,6 +1992,8 @@ private fun MainShellContent(
 
         if (paletteOpen && data != null) {
             val commands = buildList {
+                add(PaletteCommand("intelligence:open", "Open financial intelligence", CommandGroup.ACTION,
+                    Res.drawable.ph_trend_up) { open(Page.Intelligence) })
                 add(PaletteCommand("automation:assistant", "Open financial assistant", CommandGroup.ACTION, Res.drawable.ph_wallet) { openAssistant() })
                 add(PaletteCommand("automation:inbox", "Open Draft Inbox", CommandGroup.ACTION, Res.drawable.ph_tray_arrow_down) {
                     openAutomationInbox()

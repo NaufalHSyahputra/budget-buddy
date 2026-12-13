@@ -77,11 +77,12 @@ class TransactionRuleStoreTest {
         val previous = store.syncChanges("").map { it.id to it.hlc }
         FinanceSchema.open(store.path.toString()).use { connection ->
             connection.removeSmartRulesSchema()
+            connection.removeIntelligenceSchema()
             connection.execSQL("PRAGMA user_version = 11")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         FinanceSchema.open(upgraded.path.toString()).use { connection ->
-            assertEquals(16L, connection.longValue("PRAGMA user_version"))
+            assertEquals(17L, connection.longValue("PRAGMA user_version"))
             FinanceSchema.validateBackup(connection)
         }
         assertEquals(rule, upgraded.snapshot().categorization.userRules.single().id)

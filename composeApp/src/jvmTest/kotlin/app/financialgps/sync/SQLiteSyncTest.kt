@@ -6,6 +6,7 @@ import app.financialgps.data.FileDatabasePortabilityService
 import app.financialgps.data.OpeningWallet
 import app.financialgps.data.SQLiteConnection
 import app.financialgps.data.longValue
+import app.financialgps.data.removeIntelligenceSchema
 import app.financialgps.data.removeSyncSchema
 import app.financialgps.domain.*
 import kotlinx.datetime.LocalDate
@@ -141,6 +142,7 @@ class SQLiteSyncTest {
             val account = original.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 55_000L))
             FinanceSchema.open(path).use { db ->
                 db.removeSyncSchema()
+                db.removeIntelligenceSchema()
                 db.execute("PRAGMA user_version = 10")
             }
             val upgraded = FinanceStore(path)
@@ -148,7 +150,7 @@ class SQLiteSyncTest {
             assertNotNull(upgraded.syncChanges("").singleOrNull { it.table.local == "accounts" })
             assertEquals(1, upgraded.syncChanges("").count { it.table.local == "transactions" })
             FinanceSchema.open(path).use { db ->
-                assertEquals(16L, db.longValue("PRAGMA user_version"))
+                assertEquals(17L, db.longValue("PRAGMA user_version"))
                 FinanceSchema.validateBackup(db)
             }
         } finally {

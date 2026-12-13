@@ -244,7 +244,7 @@ internal class DesktopLaunchers(
 
     fun notify(trigger: ReminderTrigger) {
         EventQueue.invokeLater {
-            notification = ReminderDestination(trigger.accountId, trigger.assetId, trigger.recurringId)
+            notification = ReminderDestination(trigger.accountId, trigger.assetId, trigger.recurringId, trigger.briefingDate != null)
             trayIcon?.displayMessage(trigger.title, trigger.body, TrayIcon.MessageType.INFO)
         }
     }

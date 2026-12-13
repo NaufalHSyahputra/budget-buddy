@@ -75,6 +75,7 @@ internal actual fun rememberReminderPlatform(): ReminderPlatform {
         object : ReminderPlatform {
             override val permission = status
             override val destination = activity.reminderDestination
+            override val supportsBriefing = true
             override val canOpenSettings = true
             override val exactScheduleAllowed = exact
             override fun consumeDestination() { destination.value = null }
@@ -153,7 +154,7 @@ private object AndroidReminderAlarm {
     fun refresh(context: Context, store: FinanceStore) = withDatabaseLock {
         registerChannels(context)
         val now = Clock.System.now()
-        val next = reminderTriggers(store.snapshot(), store.settings.value, now, TimeZone.currentSystemDefault())
+        val next = scheduledReminders(store, now, TimeZone.currentSystemDefault(), supportsBriefing = true)
             .filter { it.at > now }.minOfOrNull(ReminderTrigger::at)
         val manager = context.getSystemService(AlarmManager::class.java)
         val pending = alarm(context, next)
@@ -171,8 +172,11 @@ private object AndroidReminderAlarm {
         val now = Clock.System.now()
         val zone = TimeZone.currentSystemDefault()
         if (now < scheduled || (now - scheduled).inWholeHours >= 3) return
-        reminderTriggers(store.snapshot(), store.settings.value, Instant.fromEpochMilliseconds(scheduled.toEpochMilliseconds() - 1), zone)
-            .filter { it.at == scheduled && !it.runRecurring }.forEach { trigger -> notify(context, trigger) }
+        scheduledReminders(store, Instant.fromEpochMilliseconds(scheduled.toEpochMilliseconds() - 1), zone, supportsBriefing = true)
+            .filter { it.at == scheduled && !it.runRecurring }.forEach { trigger ->
+                val date = trigger.briefingDate
+                if (date == null || (canNotify(context) && store.intelligenceLocal.claimBriefing(date))) notify(context, trigger)
+            }
     }
 
     private fun alarm(context: Context, instant: Instant?): PendingIntent =
@@ -190,9 +194,12 @@ private object AndroidReminderAlarm {
         ))
     }
 
+    private fun canNotify(context: Context): Boolean =
+        (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED) && context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
     fun notify(context: Context, trigger: ReminderTrigger) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED) return
+        if (!canNotify(context)) return
         val notifications = context.getSystemService(NotificationManager::class.java)
         registerChannels(context)
         val channel = when {
@@ -202,15 +209,16 @@ private object AndroidReminderAlarm {
             else -> DailyChannel
         }
         val intent = Intent(context, MainActivity::class.java).setAction("app.financialgps.OPEN_REMINDER")
-            .setData(Uri.parse("budgetbuddy://reminder/${trigger.recurringId ?: trigger.assetId ?: trigger.accountId ?: "expense"}"))
+            .setData(Uri.parse("budgetbuddy://reminder/${trigger.recurringId ?: trigger.assetId ?: trigger.accountId ?: if (trigger.briefingDate != null) "briefing" else "expense"}"))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra("account", trigger.accountId ?: 0L)
             .putExtra("asset", trigger.assetId)
             .putExtra("recurring", trigger.recurringId)
+            .putExtra("briefing", trigger.briefingDate != null)
         val click = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, channel).setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(trigger.title).setContentText(trigger.body).setAutoCancel(true).setContentIntent(click)
             .setStyle(NotificationCompat.BigTextStyle().bigText(trigger.body)).build()
-        notifications.notify(trigger.recurringId ?: trigger.assetId ?: trigger.accountId?.toString() ?: DailyChannel, 1, notification)
+        notifications.notify(trigger.recurringId ?: trigger.assetId ?: trigger.accountId?.toString() ?: if (trigger.briefingDate != null) "briefing" else DailyChannel, 1, notification)
     }
 }

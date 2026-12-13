@@ -210,7 +210,7 @@ internal fun FinanceQueries.writeSettings(settings: AppSettings) = updateSetting
 private fun Long.asInstant() = Instant.fromEpochMilliseconds(this)
 
 // Rows store whole milliseconds. Both half-open bounds round up to the first eligible millisecond.
-private fun Instant.databaseBoundary(): Long {
+internal fun Instant.databaseBoundary(): Long {
     val millis = toEpochMilliseconds()
     return if (this > millis.asInstant()) millis + 1 else millis
 }

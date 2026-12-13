@@ -77,7 +77,7 @@ internal fun StagingInboxScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SingleLineText(draft.merchant ?: draft.type.label(), style = LocalAppTypography.current.titleMd)
+                            SingleLineText((if (masked) null else draft.merchant) ?: draft.type.label(), style = LocalAppTypography.current.titleMd)
                             SingleLineText(draft.source.label(), style = LocalAppTypography.current.bodySm, color = colors.onSurfaceVariant)
                         }
                         Text(if (masked) "••••" else draft.amount.takeIf { it > 0 }?.formatIdr() ?: "Set amount",

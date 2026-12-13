@@ -58,7 +58,9 @@ internal fun shortcutSnapshot(settings: AppSettings, templates: List<Transaction
                 TransactionType.INCOME -> "arrow-down-left" to "#40A02B"
                 TransactionType.TRANSFER -> "arrows-left-right" to "#1E66F5"
             }
-            WidgetTemplateItem(template.id.toString(), details.name, details.type, details.amount, icon, color)
+            val name = if (settings.defaultPrivacyMask) details.type.name.lowercase().replaceFirstChar(Char::uppercase)
+                else details.name
+            WidgetTemplateItem(template.id.toString(), name, details.type, details.amount, icon, color)
         }
     return WidgetSnapshot(settings.themeMode, settings.defaultPrivacyMask, items, settings.accentTheme)
 }

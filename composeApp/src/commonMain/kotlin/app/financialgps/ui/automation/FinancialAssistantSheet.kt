@@ -46,6 +46,8 @@ internal fun FinancialAssistantSheet(
     session: AssistantSession,
     inbox: AutomationInboxState,
     prompts: List<String>,
+    masked: Boolean,
+    onMask: () -> Unit,
     onClose: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -96,7 +98,8 @@ internal fun FinancialAssistantSheet(
         }
     }
 
-    LaunchedEffect(recording, speech) {
+    LaunchedEffect(recording, speech, masked) {
+        if (masked) recording = false
         if (!recording || speech == null) return@LaunchedEffect
         val beforeRecording = input
         var submitted = false
@@ -136,6 +139,7 @@ internal fun FinancialAssistantSheet(
 
     AdaptiveSheetOrDialog(true, { if (!isBusy()) onClose() }, "Financial assistant", centeredWidth = 620.dp.takeIf { LocalAppWindowSizeClass.current.isWide }, fillDialogHeight = true) {
         ScreenHeader("Financial assistant") {
+            if (masked) TextButton(onMask) { Text("Show amounts") }
             HeaderButton(Res.drawable.ph_x, "Close", { if (!isBusy()) onClose() })
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +165,11 @@ internal fun FinancialAssistantSheet(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(session.lines) { index, line ->
                 val proposal = line.proposal
-                if (proposal == null) {
+                if (masked) {
+                    FinanceCard {
+                        Text(if (proposal == null) "Message hidden" else "Proposal hidden", style = typography.bodyMd)
+                    }
+                } else if (proposal == null) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = if (line.user) Alignment.CenterEnd else Alignment.CenterStart) {
                         Surface(color = if (line.user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = MaterialTheme.shapes.medium, modifier = Modifier.widthIn(max = 480.dp)) {
@@ -203,7 +211,7 @@ internal fun FinancialAssistantSheet(
         problem?.let { SetupError(it) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             prompts.forEach { prompt ->
-                SuggestionChip(onClick = { send(prompt) }, label = { Text(prompt) }, enabled = !busy && !recording)
+                SuggestionChip(onClick = { send(prompt) }, label = { Text(prompt) }, enabled = !busy && !recording && !masked)
             }
             if (inbox.drafts.isNotEmpty()) {
                 SuggestionChip(onClick = onOpenInbox, label = { Text("Review draf baru") }, enabled = !busy)
@@ -211,16 +219,16 @@ internal fun FinancialAssistantSheet(
         }
         Row(Modifier.fillMaxWidth().imePadding(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(input, { input = it.take(1000) }, Modifier.weight(1f).trackReceiptTextInput(),
-                placeholder = { Text(if (recording) "Mendengarkan…" else "Tanya atau catat") },
-                trailingIcon = if (speech == null) null else ({
+            OutlinedTextField(if (masked) "" else input, { input = it.take(1000) }, Modifier.weight(1f).trackReceiptTextInput(),
+                placeholder = { Text(if (masked) "Show amounts to use chat" else if (recording) "Mendengarkan…" else "Tanya atau catat") },
+                trailingIcon = if (speech == null || masked) null else ({
                     HeaderButton(Res.drawable.ph_microphone, if (recording) "Stop listening" else "Voice input", {
                         if (!isBusy()) {
                             if (recording) speechSession?.stop() else { problem = null; recording = true }
                         }
                     })
-                }), maxLines = 3, enabled = !busy)
-            FilledTonalButton({ send(input) }, enabled = !busy && !recording && input.isNotBlank()) { Text("Send") }
+                }), maxLines = 3, enabled = !busy && !masked)
+            FilledTonalButton({ send(input) }, enabled = !busy && !recording && !masked && input.isNotBlank()) { Text("Send") }
         }
     }
 }

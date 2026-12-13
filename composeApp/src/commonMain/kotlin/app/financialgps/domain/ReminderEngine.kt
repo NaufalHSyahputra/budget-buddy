@@ -30,6 +30,7 @@ internal data class ReminderTrigger(
     val assetId: String? = null,
     val recurringId: String? = null,
     val runRecurring: Boolean = false,
+    val briefingDate: LocalDate? = null,
 )
 
 internal data class BillReminder(
@@ -44,13 +45,15 @@ internal data class BillReminder(
 }
 
 internal object ReminderEngine {
-    fun depositTriggers(book: AssetBook, zone: TimeZone): List<ReminderTrigger> {
+    fun depositTriggers(book: AssetBook, zone: TimeZone, masked: Boolean = false): List<ReminderTrigger> {
         if (!book.investmentsEnabled || !book.preferences.maturityReminders) return emptyList()
         return book.holdings.mapNotNull { holding ->
             val maturity = holding.details.maturity ?: return@mapNotNull null
             if (!holding.active) return@mapNotNull null
             ReminderTrigger(at(maturity.plusDays(-3), 9, 0, zone), title = "Deposit matures in 3 days",
-                body = "${holding.details.name} matures on $maturity. Tap to review it.", assetId = holding.id)
+                body = if (masked) "Open BudgetBuddy to review the deposit."
+                    else "${holding.details.name} matures on $maturity. Tap to review it.",
+                assetId = holding.id)
         }
     }
     fun nextDue(today: LocalDate, dueDay: Int): LocalDate =
@@ -91,18 +94,19 @@ internal object ReminderEngine {
         return ReminderTrigger(at(day, settings.hour, settings.minute, zone))
     }
 
-    fun billTriggers(bills: List<BillReminder>, zone: TimeZone): List<ReminderTrigger> = bills.flatMap { bill ->
+    fun billTriggers(bills: List<BillReminder>, zone: TimeZone, masked: Boolean = false): List<ReminderTrigger> = bills.flatMap { bill ->
         val followingDue = bill.due.firstOfMonth().plus(1, DateTimeUnit.MONTH)
             .clampDay(checkNotNull(bill.account.details.dueDay))
-        candidates(bill, bill.due, bill.urgencySuppressed, zone) + candidates(bill, followingDue, false, zone)
+        candidates(bill, bill.due, bill.urgencySuppressed, zone, masked) + candidates(bill, followingDue, false, zone, masked)
     }
 
-    private fun candidates(bill: BillReminder, due: LocalDate, suppressUrgency: Boolean, zone: TimeZone): List<ReminderTrigger> {
+    private fun candidates(bill: BillReminder, due: LocalDate, suppressUrgency: Boolean, zone: TimeZone, masked: Boolean): List<ReminderTrigger> {
         val leads = listOf(bill.account.details.reminderDaysBefore, 1).distinct().filterNot { it == 1 && suppressUrgency }
         val date = "${due.day.toString().padStart(2, '0')} ${due.month.name.take(3).lowercase().replaceFirstChar(Char::uppercase)} ${due.year}"
         return leads.map { lead ->
             ReminderTrigger(at(due.plusDays(-lead), 9, 0, zone), bill.account.id,
-                "${bill.account.details.name} Bill Due Soon", "Unpaid balance: ${bill.amount.formatIdr()} · Due on $date")
+                if (masked) "Bill due soon" else "${bill.account.details.name} Bill Due Soon",
+                if (masked) "Payment due on $date" else "Unpaid balance: ${bill.amount.formatIdr()} · Due on $date")
         }
     }
 

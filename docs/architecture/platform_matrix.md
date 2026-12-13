@@ -2,7 +2,7 @@
 
 [Docs index](../INDEX.md)
 
-BudgetBuddy v2.0.0 shares its Compose UI, finance rules, and SQLDelight schema across Android, Desktop (JVM), Web (WasmJS), and iOS. The platform entry points supply the SQLite connection and any integrations available on that target.
+BudgetBuddy shares its Compose UI, finance rules, and SQLDelight schema across Android, Desktop (JVM), Web (WasmJS), and iOS. The platform entry points supply the SQLite connection and any integrations available on that target.
 
 | Capability | Android | Desktop (JVM) | Web (WasmJS) | iOS |
 | --- | --- | --- | --- | --- |
@@ -16,6 +16,7 @@ BudgetBuddy v2.0.0 shares its Compose UI, finance rules, and SQLDelight schema a
 | Quick actions, widgets, and shortcuts | Glance small and medium home-screen widgets, launcher shortcuts, and incoming receipt shares. The medium widget shows up to three pinned templates. | System tray actions where supported. The app also has a command palette and workspace shortcuts, including new expense and receipt paste. | Installed PWA shortcuts open an action through the launch URL. The app also has a command palette and workspace shortcuts. | No platform widgets, app shortcuts, or receipt share entry point. |
 | Reminders | AlarmManager schedules daily and credit reminders. Android notification permission applies where required. The app uses an inexact alarm when exact alarm access is unavailable. | The running app evaluates reminders and uses tray notifications where the system tray is available. | The open app evaluates reminders. Delivery requires permission and a visible tab. Browsers that require service worker notifications use that path. | No platform notification delivery. |
 | SQLite backup, restore, and CSV export | Android document pickers open backups and choose where to save SQLite or CSV files. | Swing file choosers handle restore and export. | A browser file picker imports backups. SQLite and CSV export as browser downloads. | The iOS document picker imports backups and exports temporary SQLite or CSV files to a user-selected location. |
+| Financial intelligence | Local insights, evidence, timeline, and opt-in scheduled briefings. | Local insights and evidence. Briefing notifications require a running app and a system tray. | Local, offline reports and timeline. The briefing remains available in the app. | Shared storage builds with the new schema. Platform-specific briefing delivery is outside v2.1 scope. |
 | Turso BYOD sync and pairing | Ktor OkHttp transport and Android Keystore-backed credential storage. Enter, paste, or share a connection key. Scan a QR code with the camera or select an existing QR image. | Ktor CIO transport and encrypted local credential files. Display a QR code or copy and paste a connection key. | Ktor JS transport and Web Crypto. IndexedDB holds the encryption key for credentials stored in local storage. Display a QR code or copy and paste a connection key. | No Turso sync or QR pairing integration. |
 
 Android can also display a pairing QR code. On Desktop and Web, use a connection key to join from that device. If optional field encryption is enabled, enter the passphrase separately on the receiving device. See [database schema and sync](database_schema_and_sync.md#how-turso-sync-works).

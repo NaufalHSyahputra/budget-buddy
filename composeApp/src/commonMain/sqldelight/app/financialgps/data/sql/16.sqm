@@ -1,0 +1,41 @@
+CREATE TABLE intelligence_preferences (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    anomalies_enabled INTEGER NOT NULL CHECK (anomalies_enabled IN (0, 1)),
+    history_weeks INTEGER NOT NULL CHECK (history_weeks BETWEEN 3 AND 12),
+    minimum_increase INTEGER NOT NULL CHECK (minimum_increase > 0),
+    minimum_percent INTEGER NOT NULL CHECK (minimum_percent BETWEEN 1 AND 1000),
+    personalization INTEGER NOT NULL CHECK (personalization IN (0, 1)),
+    briefing_enabled INTEGER NOT NULL CHECK (briefing_enabled IN (0, 1))
+);
+
+CREATE TABLE intelligence_decisions (
+    fingerprint TEXT NOT NULL PRIMARY KEY,
+    evidence_ids TEXT NOT NULL,
+    observed_amount INTEGER CHECK (observed_amount IS NULL OR observed_amount > 0)
+);
+
+CREATE TABLE intelligence_merchants (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL
+);
+
+CREATE TABLE intelligence_aliases (
+    alias TEXT NOT NULL,
+    merchant_id TEXT NOT NULL REFERENCES intelligence_merchants(id) ON DELETE CASCADE,
+    provenance TEXT NOT NULL CHECK (provenance = 'USER_CONFIRMED'),
+    confidence INTEGER NOT NULL CHECK (confidence = 100),
+    PRIMARY KEY (alias, merchant_id)
+);
+
+CREATE INDEX intelligence_aliases_merchant ON intelligence_aliases(merchant_id);
+
+CREATE TABLE intelligence_action_usage (
+    action TEXT NOT NULL PRIMARY KEY,
+    uses INTEGER NOT NULL CHECK (uses > 0)
+);
+
+CREATE TABLE intelligence_briefing_delivery (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    last_date TEXT NOT NULL
+);

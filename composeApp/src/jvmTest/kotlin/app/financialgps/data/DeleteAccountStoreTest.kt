@@ -125,6 +125,7 @@ class DeleteAccountStoreTest {
         store.assetRepository.create(AssetDetails("Pocket", AssetType.SAVINGS_POCKET, date), 15_000, null, wallet)
         FinanceSchema.open(store.path.toString()).use { db ->
             db.removeAccountDetailsSchema()
+            db.removeIntelligenceSchema()
             db.execSQL("PRAGMA user_version = 9")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
