@@ -25,6 +25,28 @@ class SQLiteSyncTest {
     }
 
     @Test
+    fun pausingSyncPreservesConnectionAndQueuesNewLocalWrites() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-sync-pause").toFile()
+        try {
+            val clock = TestClock(1_800_000_000_000)
+            val store = FinanceStore(folder.resolve("finance.db").path, clock)
+            val remote = MockHrana()
+            val sync = engine(store, remote, clock)
+            assertTrue(sync.connect(SyncSettingsInput("libsql://example.turso.io", "demo-token", false, "")))
+            store.featureFlags.setEnabled(FeatureFlag.SYNC, false)
+            store.createAccount(OpeningWallet(AccountDetails("Queued wallet", AccountGroup.CASH), 100_000))
+            assertFalse(sync.syncOnce())
+            assertTrue(remote.all("wallets").isEmpty())
+            assertEquals("example.turso.io", sync.state.value.host)
+            store.featureFlags.setEnabled(FeatureFlag.SYNC, true)
+            assertFalse(sync.syncOnce())
+            assertEquals(1, remote.all("wallets").size)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun javaCryptoAndStorageCipherConform() = runBlocking {
         verifySyncCrypto(JvmSyncCrypto)
     }

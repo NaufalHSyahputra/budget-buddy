@@ -6,6 +6,7 @@ import app.financialgps.sync.localSyncTriggers
 import kotlin.time.Clock
 import app.financialgps.data.sql.FinanceDatabase
 import app.financialgps.data.sql.FinanceQueries
+import app.financialgps.domain.FeatureFlag
 
 internal const val INITIAL_BALANCE_CATEGORY = 1L
 internal const val BALANCE_CORRECTION_CATEGORY = 2L
@@ -67,6 +68,7 @@ internal object FinanceSchema {
                         connection.execSQL("PRAGMA user_version = ${schema.version}")
                     }
                 }
+                preserveLegacyFeaturePolicy(FinanceDatabase(driver))
             }
         }
     }
@@ -87,10 +89,28 @@ internal object FinanceSchema {
             schema.create(driver).value
             triggers.forEach(connection::execSQL)
             seed(database)
+            // Set the policy during database creation, even if onboarding is interrupted.
+            database.financeQueries.putFeatureFlag(PLATFORM_FEATURE_DEFAULTS, objects.isEmpty().toSqlFlag())
             LocalSyncLedger.initialize(connection, now)
             if (legacyTheme != null) database.financeQueries.updateTheme(legacyTheme)
             connection.execSQL("PRAGMA application_id = $APPLICATION_ID")
             connection.execSQL("PRAGMA user_version = ${schema.version}")
+        }
+    }
+
+    private fun preserveLegacyFeaturePolicy(database: FinanceDatabase) {
+        val queries = database.financeQueries
+        if (queries.featureFlags().executeAsList().any { it.key == PLATFORM_FEATURE_DEFAULTS }) return
+        database.transaction {
+            val saved = queries.featureFlags().executeAsList().associate { it.key to it.is_enabled }
+            if (PLATFORM_FEATURE_DEFAULTS !in saved) {
+                queries.putFeatureFlag(PLATFORM_FEATURE_DEFAULTS, 0L)
+                // Legacy installations could save auto-refresh and later pause it by hiding Investments.
+                if (saved[FeatureFlag.INVESTMENTS.key] != 1L &&
+                    queries.assetPreferences().executeAsOneOrNull()?.auto_sync_gold_price == 1L) {
+                    queries.putFeatureFlag(GOLD_REFRESH_REQUIRES_CONFIRMATION, 1L)
+                }
+            }
         }
     }
 

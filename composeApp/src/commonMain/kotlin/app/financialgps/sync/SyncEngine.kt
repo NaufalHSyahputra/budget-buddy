@@ -2,6 +2,7 @@ package app.financialgps.sync
 
 import app.financialgps.data.FinanceStore
 import app.financialgps.data.storageDispatcher
+import app.financialgps.domain.FeatureFlag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.coroutineScope
@@ -13,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
-internal enum class SyncStatus { UNCONFIGURED, READY, SYNCING, SYNCED, OFFLINE, ATTENTION }
+internal enum class SyncStatus { UNCONFIGURED, READY, SYNCING, SYNCED, PAUSED, OFFLINE, ATTENTION }
 
 internal data class SyncUiState(
     val status: SyncStatus = SyncStatus.UNCONFIGURED,
@@ -26,6 +27,7 @@ internal data class SyncUiState(
         SyncStatus.UNCONFIGURED -> "Not configured"
         SyncStatus.READY -> "Connected"
         SyncStatus.SYNCING -> "Syncing…"
+        SyncStatus.PAUSED -> "Paused"
         SyncStatus.OFFLINE -> "Offline · Local mode"
         SyncStatus.ATTENTION -> "Attention needed"
         SyncStatus.SYNCED -> {
@@ -68,6 +70,7 @@ internal class SyncEngine(
             if (!initialized) {
                 try {
                     config = configStore.load()
+                    if (config != null) store.featureFlags.preserveConfiguredSync()
                     publish(if (config?.lastSyncEpoch != null) SyncStatus.SYNCED else SyncStatus.READY)
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -77,15 +80,26 @@ internal class SyncEngine(
                 initialized = true
             }
         }
-        launch { foreground.collect { requestSync() } }
-        launch { store.syncRevision.drop(1).debounce(3000L).collect { requestSync() } }
-        requestSync()
-        requests.collect {
-            for (wait in listOf(0L, 5000L, 15000L, 45000L)) {
-                if (wait > 0) delay(wait)
-                if (!syncOnce()) break
+        val configured = state.map { it.host != null }.distinctUntilChanged()
+        combine(configured, store.featureFlags.observe(FeatureFlag.SYNC)) { connected, enabled -> connected to enabled }
+            .distinctUntilChanged().collectLatest { (connected, enabled) ->
+                if (!connected) return@collectLatest
+                if (!enabled) {
+                    gate.withLock { if (config != null) publish(SyncStatus.PAUSED) }
+                    return@collectLatest
+                }
+                coroutineScope {
+                    launch { foreground.collect { requestSync() } }
+                    launch { store.syncRevision.drop(1).debounce(3000L).collect { requestSync() } }
+                    requestSync()
+                    requests.collect {
+                        for (wait in listOf(0L, 5000L, 15000L, 45000L)) {
+                            if (wait > 0) delay(wait)
+                            if (!syncOnce()) break
+                        }
+                    }
+                }
             }
-        }
     }
 
     suspend fun connect(input: SyncSettingsInput): Boolean = gate.withLock {
@@ -131,6 +145,7 @@ internal class SyncEngine(
             config = next
             bootstrapped = true
             initialized = true
+            store.featureFlags.setEnabled(FeatureFlag.SYNC, true)
             publish(SyncStatus.READY)
             requestSync()
             true
@@ -166,6 +181,10 @@ internal class SyncEngine(
 
     internal suspend fun syncOnce(): Boolean = gate.withLock {
         val current = config ?: return@withLock false
+        if (!store.featureFlags.isEnabled(FeatureFlag.SYNC)) {
+            publish(SyncStatus.PAUSED)
+            return@withLock false
+        }
         publish(SyncStatus.SYNCING)
         try {
             val identity = withContext(storageDispatcher) { store.syncIdentity() }

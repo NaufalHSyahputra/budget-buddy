@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import app.financialgps.domain.FeatureFlag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -22,9 +23,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun AutomationSettingsPane(state: AutomationInboxState, engine: AutomationIngestionEngine, openInbox: () -> Unit, openAssistant: () -> Unit) {
+internal fun AutomationSettingsPane(state: AutomationInboxState, engine: AutomationIngestionEngine,
+    openInbox: () -> Unit, openAssistant: () -> Unit, features: Map<FeatureFlag, Boolean>,
+) {
     val platform = LocalAutomationPlatform.current
-    val capture = platform.notificationCapture
+    fun enabled(flag: FeatureFlag) = features[flag] == true
+    val capture = if (enabled(FeatureFlag.NOTIFICATIONS)) platform.notificationCapture else null
     val settings = state.settings
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION")
@@ -34,10 +38,20 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
     var reveal by remember { mutableStateOf(false) }
     var disclosure by remember { mutableStateOf(false) }
     var addApp by remember { mutableStateOf(false) }
+    val installedApps by produceState(emptyList<InstalledAppInfo>(), capture, addApp) {
+        if (addApp && capture != null) value = capture.installedLaunchableApps()
+    }
+    val uriEnabled = enabled(FeatureFlag.URI_AUTOMATION)
+    LaunchedEffect(engine, uriEnabled) { if (uriEnabled) withContext(storageDispatcher) { engine.loadKey() } }
     var advanced by remember { mutableStateOf(false) }
     var workingPack by remember { mutableStateOf<ModelPack?>(null) }
     var packProgress by remember { mutableStateOf<Float?>(null) }
-    val packs = platform.models?.status?.collectAsState()?.value.orEmpty()
+    val qwenEnabled = enabled(FeatureFlag.QWEN)
+    val whisperEnabled = enabled(FeatureFlag.WHISPER)
+    val voiceEnabled = enabled(FeatureFlag.VOICE)
+    val assistantEnabled = enabled(FeatureFlag.ASSISTANT)
+    val models = if (qwenEnabled || whisperEnabled) platform.models else null
+    val packs = models?.status?.collectAsState()?.value.orEmpty()
     var amount by remember(settings.maxAmount) { mutableStateOf(settings.maxAmount.toString()) }
     var days by remember(settings.retentionDays) { mutableStateOf(settings.retentionDays.toString()) }
     var silence by remember(settings.silenceMillis) { mutableStateOf(settings.silenceMillis.toString()) }
@@ -77,12 +91,11 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
         }
     }
 
-    val models = platform.models
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        FinanceCard {
+        if (assistantEnabled || voiceEnabled || qwenEnabled || whisperEnabled) FinanceCard {
             Text("AI assistant & voice", style = LocalAppTypography.current.titleMd)
-            Button(openAssistant, modifier = Modifier.fillMaxWidth()) { Text("Open AI financial assistant") }
-            if (models != null && ModelPack.QWEN in models.supported) {
+            if (assistantEnabled) Button(openAssistant, modifier = Modifier.fillMaxWidth()) { Text("Open financial assistant") }
+            if (qwenEnabled && models != null && ModelPack.QWEN in models.supported) {
                 PackRow(
                     "On-device AI", "Download AI pack (1.1 GB)", ModelPack.QWEN,
                     packs[ModelPack.QWEN], workingPack, packProgress,
@@ -91,7 +104,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                     models.download(ModelPack.QWEN) { packProgress = it }
                 } }
             }
-            if (models != null && ModelPack.WHISPER in models.supported) {
+            if (whisperEnabled && models != null && ModelPack.WHISPER in models.supported) {
                 PickerRow("Speech engine", if (settings.voiceEngine == "WHISPER_LOCAL") "Offline Whisper" else "Automatic (system)",
                     listOf(0L to "Automatic (system)", 1L to "Offline Whisper"),
                     { choice -> change { engine.updateSettings { it.copy(voiceEngine = if (choice == 1L) "WHISPER_LOCAL" else "SYSTEM") } } },
@@ -103,7 +116,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                     }
                 }
             }
-            if (platform.speech(settings.voiceEngine) == null) {
+            if (voiceEnabled && platform.speech(settings.voiceEngine) == null) {
                 Text("Voice entry is unavailable on this device", style = LocalAppTypography.current.bodySm)
             }
         }
@@ -119,7 +132,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
             TextButton(openInbox) { Text("Draft Inbox · ${state.drafts.size} pending") }
             if (capture != null) {
                 Text("Monitored apps", style = LocalAppTypography.current.titleMd)
-                val installed = capture.installedLaunchableApps.associateBy(InstalledAppInfo::packageName)
+                val installed = installedApps.associateBy(InstalledAppInfo::packageName)
                 for ((packageName, app) in state.monitoredApps) {
                     val name = app.name.ifBlank { installed[packageName]?.label ?: monitoredFinancialApps[packageName] ?: packageName }
                     AutomationToggle(name, true, !busy) { change { engine.setMonitoredApp(packageName, false) } }
@@ -153,22 +166,24 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                 for ((merchant, trusted) in state.trustedMerchants) {
                     AutomationToggle(merchant, trusted, !busy) { change { engine.setMerchantTrust(merchant, it) } }
                 }
-                AutomationToggle("Auto-save one high-confidence voice entry", settings.voiceAutoConfirm, !busy) { enabled ->
+                if (voiceEnabled) AutomationToggle("Auto-save one high-confidence voice entry", settings.voiceAutoConfirm, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(voiceAutoConfirm = enabled) } }
                 }
 
-                Text("External automation shortcuts", style = LocalAppTypography.current.titleMd)
-                Text("Use the local key with MacroDroid, Tasker, or Apple Shortcuts. Keep it private.",
-                    style = LocalAppTypography.current.bodySm)
-                val key = settings.localKey
-                if (key != null) Text(if (reveal) key else "••••••••••••••••", style = LocalAppTypography.current.labelLg)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (key != null) {
-                        TextButton({ reveal = !reveal }) { Text(if (reveal) "Hide" else "Reveal") }
-                        TextButton({ clipboard.setText(AnnotatedString(key)) }) { Text("Copy") }
-                    }
-                    TextButton({ change { engine.key(regenerate = true) } }, enabled = !busy) {
-                        Text(if (key == null) "Generate key" else "Regenerate")
+                if (uriEnabled) {
+                    Text("External automation shortcuts", style = LocalAppTypography.current.titleMd)
+                    Text("Use the local key with MacroDroid, Tasker, or Apple Shortcuts. Keep it private.",
+                        style = LocalAppTypography.current.bodySm)
+                    val key = settings.localKey
+                    if (key != null) Text(if (reveal) key else "••••••••••••••••", style = LocalAppTypography.current.labelLg)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (key != null) {
+                            TextButton({ reveal = !reveal }) { Text(if (reveal) "Hide" else "Reveal") }
+                            TextButton({ clipboard.setText(AnnotatedString(key)) }) { Text("Copy") }
+                        }
+                        TextButton({ change { engine.key(regenerate = true) } }, enabled = !busy) {
+                            Text(if (key == null) "Generate key" else "Regenerate")
+                        }
                     }
                 }
                 Text("Retention & voice timing", style = LocalAppTypography.current.titleMd)
@@ -189,7 +204,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
     if (addApp && capture != null) {
-        MonitoredAppPicker(capture.installedLaunchableApps.filterNot { it.packageName in state.monitoredApps }, { addApp = false }) { app ->
+        MonitoredAppPicker(installedApps.filterNot { it.packageName in state.monitoredApps }, { addApp = false }) { app ->
             addApp = false
             change { engine.setMonitoredApp(app.packageName, true, appName = app.label) }
         }

@@ -88,13 +88,14 @@ internal fun WorkspaceNavigation(
     onPalette: () -> Unit,
     onTheme: () -> Unit,
     hasContextualAdd: Boolean = false,
+    destinations: List<WorkspaceDestination> = WorkspaceDestination.entries,
 ) {
     val expanded = size == AppWindowSizeClass.Expanded
     val hints = remember { RailHints() }.takeUnless { expanded }
     Box(Modifier.width(if (expanded) 240.dp else 76.dp).fillMaxHeight().zIndex(1f)
         .onGloballyPositioned { hints?.railTop = it.positionInRoot().y.roundToInt() }) {
         WorkspaceNavigationItems(expanded, selected, enabled, cycle, recurringCount,
-            onNavigate, onNew, onPalette, onTheme, hasContextualAdd, hints)
+            onNavigate, onNew, onPalette, onTheme, hasContextualAdd, hints, destinations)
         hints?.current?.let { hint -> RailTooltip(hint, hints.railTop) }
     }
 }
@@ -103,7 +104,7 @@ internal fun WorkspaceNavigation(
 private fun WorkspaceNavigationItems(
     expanded: Boolean, selected: WorkspaceDestination?, enabled: Boolean, cycle: String?, recurringCount: Int,
     onNavigate: (WorkspaceDestination) -> Unit, onNew: () -> Unit, onPalette: () -> Unit, onTheme: () -> Unit,
-    hasContextualAdd: Boolean, hints: RailHints?,
+    hasContextualAdd: Boolean, hints: RailHints?, destinations: List<WorkspaceDestination>,
 ) {
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
@@ -120,7 +121,7 @@ private fun WorkspaceNavigationItems(
             verticalArrangement = Arrangement.spacedBy(2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            WorkspaceDestination.entries.groupBy { it.section }.forEach { (section, destinations) ->
+            destinations.groupBy { it.section }.forEach { (section, destinations) ->
                 if (expanded) {
                     SingleLineText(section, Modifier.fillMaxWidth().padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
                         style = typography.labelSm, color = colors.onSurfaceVariant)

@@ -12,8 +12,8 @@ import kotlin.test.assertTrue
 class DashboardWidgetManagerTest {
     @Test
     fun releaseAndDefaultsAreStable() {
-        assertEquals("2.1.1", AppInfo.VERSION_NAME)
-        assertEquals(20, AppInfo.VERSION_CODE)
+        assertEquals("2.1.2", AppInfo.VERSION_NAME)
+        assertEquals(21, AppInfo.VERSION_CODE)
         val manager = DashboardWidgetManager(PreferencesRepository())
         assertEquals(listOf(STAGING_INBOX, MY_WALLETS, CREDIT_PAYLATER, UPCOMING_BILLS_MATURITIES, SAVINGS_GOALS,
             NEEDS_REVIEW, CATEGORY_BUDGETS, BORROW_LEND), manager.widgets.value.map { it.widget })

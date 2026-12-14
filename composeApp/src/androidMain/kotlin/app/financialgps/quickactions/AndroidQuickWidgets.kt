@@ -47,7 +47,10 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.financialgps.MainActivity
 import app.financialgps.R
+import app.financialgps.automation.AndroidFinanceStore
 import app.financialgps.domain.AccentTheme
+import app.financialgps.domain.FeatureFlag
+import app.financialgps.domain.MaskedIdr
 import app.financialgps.domain.ThemePreference
 import app.financialgps.domain.TransactionType
 import app.financialgps.ui.theme.AppColors
@@ -72,6 +75,7 @@ internal actual fun rememberShortcutSyncService(): ShortcutSyncService {
                         .put("type", item.type.name).put("amountLabel", item.amountLabel(snapshot.privacyMaskEnabled)))
                 }
                 val data = JSONObject().put("theme", snapshot.themeMode.key).put("accent", snapshot.accentTheme.key)
+                    .put("enabled", snapshot.widgetsEnabled)
                     .put("templates", templates).toString()
                 withContext(Dispatchers.IO) {
                     check(context.getSharedPreferences("quick-launcher", Context.MODE_PRIVATE).edit()
@@ -94,6 +98,7 @@ private data class LauncherView(
     val theme: ThemePreference = ThemePreference.SYSTEM,
     val accent: AccentTheme = AccentTheme.CLASSIC_PERIWINKLE,
     val templates: List<TemplateLabel> = emptyList(),
+    val enabled: Boolean = true,
 )
 
 private fun readWidget(value: String?): LauncherView {
@@ -106,7 +111,8 @@ private fun readWidget(value: String?): LauncherView {
             val id = item.optString("id").toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
             TemplateLabel(id, item.getString("name"), TransactionType.valueOf(item.getString("type")), item.optString("amountLabel"))
         }
-        LauncherView(ThemePreference.fromKey(json.optString("theme")), AccentTheme.fromKey(json.optString("accent")), labels)
+        LauncherView(ThemePreference.fromKey(json.optString("theme")), AccentTheme.fromKey(json.optString("accent")),
+            labels, json.optBoolean("enabled", true))
     }.getOrDefault(LauncherView())
 }
 
@@ -124,11 +130,26 @@ private class MediumQuickActionWidget : GlanceAppWidget() {
 
 private suspend fun GlanceAppWidget.provideQuickWidget(context: Context, medium: Boolean) {
     val fallback = context.getSharedPreferences("quick-launcher", Context.MODE_PRIVATE).getString(SNAPSHOT_KEY, null)
+    val policy = withContext(Dispatchers.IO) {
+        runCatching {
+            val store = AndroidFinanceStore.open(context.applicationContext)
+            val flags = store.featureFlags.flagsState.value
+            WidgetPolicy(flags.getValue(FeatureFlag.WIDGETS), flags.getValue(FeatureFlag.OCR),
+                store.settings.value.defaultPrivacyMask)
+        }.getOrDefault(WidgetPolicy(enabled = false, scan = false, mask = true))
+    }
     provideContent {
         val preferences = currentState<Preferences>()
-        WidgetContent(context, readWidget(preferences[snapshotKey] ?: fallback), medium)
+        val cached = readWidget(preferences[snapshotKey] ?: fallback)
+        val templates = if (policy.mask) cached.templates.map {
+            it.copy(name = it.type.name.lowercase().replaceFirstChar(Char::uppercase),
+                amount = it.amount.takeIf(String::isEmpty) ?: MaskedIdr)
+        } else cached.templates
+        WidgetContent(context, cached.copy(enabled = policy.enabled, templates = templates), medium, policy.scan)
     }
 }
+
+private data class WidgetPolicy(val enabled: Boolean, val scan: Boolean, val mask: Boolean)
 
 class SmallQuickActionReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = SmallQuickActionWidget()
@@ -157,18 +178,23 @@ private class WidgetPalette(private val theme: ThemePreference, accent: AccentTh
 }
 
 @Composable
-private fun WidgetContent(context: Context, model: LauncherView, medium: Boolean) {
+private fun WidgetContent(context: Context, model: LauncherView, medium: Boolean, showScan: Boolean) {
     val palette = remember(model.theme, model.accent) { WidgetPalette(model.theme, model.accent) }
     val surface = palette.color(AppColors::surface)
     val card = palette.color(AppColors::surfaceContainer)
     val text = palette.color(AppColors::onSurface)
     Column(GlanceModifier.fillMaxSize().background(surface).cornerRadius(16.dp).padding(8.dp)) {
+        if (!model.enabled) {
+            Text("Widgets are off", style = TextStyle(color = text, fontSize = 12.sp))
+            return@Column
+        }
         if (medium) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Image(ImageProvider(R.drawable.budgetbuddy_widget_icon), null, GlanceModifier.size(20.dp))
                 Spacer(GlanceModifier.width(4.dp))
                 Text(context.getString(R.string.app_name), GlanceModifier.defaultWeight(), TextStyle(color = text, fontWeight = FontWeight.Bold, fontSize = 12.sp), maxLines = 1)
-                ActionTile(context, Tile.SCAN, palette.color(Tile.SCAN.ink), card, GlanceModifier.width(60.dp).height(25.dp))
+                if (showScan) ActionTile(context, Tile.SCAN, palette.color(Tile.SCAN.ink), card,
+                    GlanceModifier.width(60.dp).height(25.dp))
             }
             Spacer(GlanceModifier.height(4.dp))
             Row(GlanceModifier.fillMaxWidth()) {
@@ -201,7 +227,7 @@ private fun WidgetContent(context: Context, model: LauncherView, medium: Boolean
                 }
             }
         } else {
-            Tile.entries.chunked(2).forEachIndexed { index, tiles ->
+            Tile.entries.filter { showScan || it != Tile.SCAN }.chunked(2).forEachIndexed { index, tiles ->
                 if (index != 0) Spacer(GlanceModifier.height(8.dp))
                 Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
                     tiles.forEachIndexed { column, tile ->

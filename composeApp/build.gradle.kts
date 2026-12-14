@@ -132,6 +132,8 @@ sqldelight {
 android {
     namespace = "app.financialgps"
     compileSdk = 36
+    // Match the NDK used to build the optional JNI libraries so AGP can strip them.
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "app.financialgps"

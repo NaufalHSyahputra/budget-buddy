@@ -26,7 +26,8 @@ fun MainViewController(): UIViewController = FinancialGpsViewController()
 
 @OptIn(ExperimentalForeignApi::class)
 private class FinancialGpsViewController : UIViewController(nibName = null, bundle = null) {
-    private val settings = FinanceStore(settingsDatabasePath())
+    private val settings = FinanceStore(settingsDatabasePath(), automationKeys = app.financialgps.data.InMemoryAutomationKeys(),
+        featurePlatform = app.financialgps.domain.FeaturePlatform.IOS)
     private var colors = LatteColors
 
     override fun preferredStatusBarStyle(): UIStatusBarStyle =

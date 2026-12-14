@@ -7,12 +7,49 @@ enum class FeatureFlag(
     val defaultEnabled: Boolean,
     val title: String,
     val description: String,
-    val iconKey: String,
+    private val workspaceDefault: Boolean = defaultEnabled,
+    internal val legacyEnabled: Boolean = true,
 ) {
     INVESTMENTS(
         "feature_investments_enabled", false, "Investments",
-        "Track time deposits (Deposito Blu/Jago), gold, and unit-based assets.", "ph-trend-up",
+        "Manage time deposits, gold, and other holdings.", workspaceDefault = true, legacyEnabled = false,
     ),
+    OCR("feature_ocr_enabled", true, "Scan receipts", "Review transactions from receipts."),
+    SYNC("feature_sync_enabled", false, "Turso sync", "Sync with your configured database."),
+    WIDGETS("feature_widgets_enabled", true, "Home screen widgets", "Use BudgetBuddy shortcuts on the launcher."),
+    BUDGETS("feature_budgets_enabled", true, "Budgets", "Manage category limits and added budgets."),
+    DEBT("feature_debt_enabled", true, "Debt management", "Track money borrowed and lent."),
+    SAVINGS("feature_savings_enabled", true, "Savings goals", "Manage savings pockets and targets."),
+    RECURRING("feature_recurring_enabled", true, "Recurring transactions", "Manage scheduled entries."),
+    REPORTS("feature_reports_enabled", true, "Reports", "Review spending and financial position."),
+    MERCHANTS("feature_merchants_enabled", false, "Merchant management", "Review merchant names and aliases.", true),
+    ASSISTANT("feature_assistant_enabled", true, "Financial assistant", "Ask about your ledger and review proposals."),
+    QWEN("feature_qwen_enabled", false, "Local Qwen", "Suggestions require a bundled runtime and a downloaded pack."),
+    NOTIFICATIONS("feature_notification_capture_enabled", false, "Notification automation", "Capture from authorized apps."),
+    VOICE("feature_voice_enabled", false, "Voice input", "Draft transactions from speech.", true),
+    URI_AUTOMATION("feature_uri_automation_enabled", false, "URI automation", "Accept supported automation links.", true),
+    WHISPER("feature_whisper_enabled", false, "Local Whisper", "Transcription requires a bundled runtime and a downloaded pack."),
+    INTELLIGENCE("feature_intelligence_enabled", false, "Financial intelligence", "Review insights and briefings.", true),
+    TIMELINE("feature_timeline_enabled", false, "Financial timeline", "Review posted and planned activity.", true),
+    INBOX("feature_inbox_enabled", false, "Draft inbox", "Browse captured drafts. Pending drafts always stay reachable.", true),
+    STATEMENT_IMPORT("feature_statement_import_enabled", false, "Bank statement import", "Review entries from bank statements.", true),
+
+    ;
+
+    internal fun recommended(platform: FeaturePlatform): Boolean =
+        if (platform == FeaturePlatform.DESKTOP || platform == FeaturePlatform.WEB) workspaceDefault else defaultEnabled
+}
+
+internal enum class FeaturePlatform {
+    ANDROID, DESKTOP, WEB, IOS;
+
+    fun supports(flag: FeatureFlag): Boolean = when (flag) {
+        FeatureFlag.WIDGETS, FeatureFlag.NOTIFICATIONS -> this == ANDROID
+        FeatureFlag.QWEN, FeatureFlag.WHISPER -> this == ANDROID || this == DESKTOP
+        FeatureFlag.OCR, FeatureFlag.SYNC, FeatureFlag.VOICE, FeatureFlag.URI_AUTOMATION,
+        FeatureFlag.STATEMENT_IMPORT -> this != IOS
+        else -> true
+    }
 }
 
 internal interface FeatureDisableGuard {
@@ -24,6 +61,9 @@ internal interface FeatureFlagManager {
     val flagsState: StateFlow<Map<FeatureFlag, Boolean>>
     fun observe(flag: FeatureFlag): StateFlow<Boolean>
     fun isEnabled(flag: FeatureFlag): Boolean
+    fun supports(flag: FeatureFlag): Boolean
+    fun recommendedDefaults(): Map<FeatureFlag, Boolean>
     fun disableWarning(flag: FeatureFlag): String?
     suspend fun setEnabled(flag: FeatureFlag, enabled: Boolean)
+    suspend fun applyRecommendedDefaults()
 }

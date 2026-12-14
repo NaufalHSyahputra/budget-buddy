@@ -1,6 +1,7 @@
 package app.financialgps.automation
 
 import app.financialgps.data.FinanceStore
+import app.financialgps.domain.FeatureFlag
 import app.financialgps.quickactions.DesktopLaunchers
 import java.io.File
 import java.io.IOException
@@ -14,9 +15,10 @@ import org.apache.pdfbox.text.PDFTextStripper
 
 internal fun desktopAutomation(store: FinanceStore, launchers: DesktopLaunchers): AutomationPlatform {
     val models = NativeModels(File(store.path.parent.toString(), "automation-models"), canDownload = { true },
-        usableMemory = { minimum -> desktopAvailableMemory() >= minimum })
+        usableMemory = { minimum -> desktopAvailableMemory() >= minimum },
+        enabled = { store.featureFlags.isEnabled(if (it == ModelPack.QWEN) FeatureFlag.QWEN else FeatureFlag.WHISPER) })
     return AutomationPlatform(
-        whisper = models.whisper?.let { offlineSpeech(it, ::openDesktopPcm) },
+        whisper = offlineSpeech(models.whisper, ::openDesktopPcm),
         localSlm = models.slm,
         importStatement = launchers::pickStatement,
         extractPdf = { bytes ->
@@ -25,7 +27,7 @@ internal fun desktopAutomation(store: FinanceStore, launchers: DesktopLaunchers)
                     .getText(pdf).take(200_000)
             }
         },
-        models = models.controls,
+        modelControls = { models.controls },
     )
 }
 

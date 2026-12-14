@@ -20,10 +20,26 @@ class MoreHubTest {
     private val food = Category(4, "Food", CategoryType.EXPENSE, "emerald", "fork-knife", false, 0)
     private val budget = StoredBudget(7, Budget(food.id, BudgetSchedule.Repeated(today, CycleFrequency.MONTHLY), BudgetTerms(150_000)), now, now)
 
-    private fun state(preferences: AppSettings = settings, masked: Boolean = false, investments: Boolean = false): MoreHubUiState {
-        val book = AssetBook(flags = mapOf(FeatureFlag.INVESTMENTS to investments))
-        val snapshot = FinanceSnapshot(listOf(cash, credit), listOf(food), emptyList(), listOf(budget), emptyList(), assetBook = book)
+    private fun state(preferences: AppSettings = settings, masked: Boolean = false, investments: Boolean = false,
+        featureChoices: Map<FeatureFlag, Boolean> = emptyMap(), pending: Int = 0,
+    ): MoreHubUiState {
+        val book = AssetBook(flags = mapOf(FeatureFlag.INVESTMENTS to investments) + featureChoices)
+        val snapshot = FinanceSnapshot(listOf(cash, credit), listOf(food), emptyList(), listOf(budget), emptyList(),
+            assetBook = book, pendingStagingCount = pending)
         return moreHubUiState(FinanceScreenData(snapshot, preferences, today, TimeZone.UTC), preferences, masked)
+    }
+
+    @Test
+    fun hiddenFeaturesLeaveCoreToolsAndPendingDraftRecoveryReachable() {
+        val off = mapOf(FeatureFlag.BUDGETS to false, FeatureFlag.ASSISTANT to false, FeatureFlag.INBOX to false)
+        fun destinations(pending: Int) =
+            state(featureChoices = off, pending = pending).groups.flatMap { it.items }.map { it.destination }
+        assertFalse(MoreDestination.BUDGETS in destinations(0))
+        assertFalse(MoreDestination.ASSISTANT in destinations(0))
+        assertFalse(MoreDestination.AUTOMATION_INBOX in destinations(0))
+        assertTrue(MoreDestination.AUTOMATION_INBOX in destinations(1))
+        assertTrue(MoreDestination.CATEGORIES in destinations(0))
+        assertTrue(MoreDestination.BACKUP in destinations(0))
     }
 
     @Test
@@ -48,8 +64,8 @@ class MoreHubTest {
         assertEquals("Daily 20:30", rows.getValue(MoreDestination.REMINDERS).summary)
         assertEquals("Off", state(settings.copy(dailyReminder = DailyReminderSettings(enabled = false)))
             .groups[2].items.first { it.destination == MoreDestination.REMINDERS }.summary)
-        assertEquals("2.1.1", AppInfo.VERSION_NAME)
-        assertEquals("v2.1.1 · Works offline", rows.getValue(MoreDestination.ABOUT).summary)
+        assertEquals("2.1.2", AppInfo.VERSION_NAME)
+        assertEquals("v2.1.2 · Works offline", rows.getValue(MoreDestination.ABOUT).summary)
         assertEquals(SettingsSection.CYCLE_AND_HOME, MoreDestination.CYCLE.settings)
         assertEquals(SettingsSection.APPEARANCE, MoreDestination.APPEARANCE.settings)
         assertEquals(SettingsSection.REMINDERS, MoreDestination.REMINDERS.settings)

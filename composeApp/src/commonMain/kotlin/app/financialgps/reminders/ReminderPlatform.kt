@@ -112,7 +112,10 @@ internal fun nextBriefing(now: Instant, zone: TimeZone, last: LocalDate?): Remin
 internal fun scheduledReminders(store: FinanceStore, now: Instant, zone: TimeZone, supportsBriefing: Boolean): List<ReminderTrigger> {
     val preferences = store.settings.value
     val regular = reminderTriggers(store.snapshot(), preferences, now, zone)
-    return if (supportsBriefing && preferences.onboardingCompleted && store.intelligenceLocal.preferences().briefingEnabled)
+    return if (supportsBriefing && preferences.onboardingCompleted &&
+        (store.featureFlags.isEnabled(app.financialgps.domain.FeatureFlag.INTELLIGENCE) ||
+            store.featureFlags.isEnabled(app.financialgps.domain.FeatureFlag.TIMELINE)) &&
+        store.intelligenceLocal.preferences().briefingEnabled)
         regular + nextBriefing(now, zone, store.intelligenceLocal.lastBriefing()) else regular
 }
 

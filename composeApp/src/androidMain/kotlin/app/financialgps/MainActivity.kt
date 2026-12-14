@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
 import app.financialgps.data.FinanceStore
+import app.financialgps.domain.FeatureFlag
 import app.financialgps.automation.AndroidFinanceStore
 import app.financialgps.automation.LocalAutomationPlatform
 import app.financialgps.automation.rememberAndroidAutomation
@@ -86,6 +87,15 @@ class MainActivity : ComponentActivity() {
             val launchState = quickLaunch
             launchState.viewModelScope.launch {
                 try {
+                    val allowed = withContext(Dispatchers.IO) {
+                        val flags = AndroidFinanceStore.open(applicationContext).featureFlags
+                        flags.isEnabled(FeatureFlag.OCR) ||
+                            (intent.type == "application/pdf" && flags.isEnabled(FeatureFlag.STATEMENT_IMPORT))
+                    }
+                    if (!allowed) {
+                        launchState.inbox.unavailable()
+                        return@launch
+                    }
                     val bytes = readReceiptUri(resolver, uri)
                     if (intent.type == "application/pdf") launchState.inbox.document("shared.pdf", bytes, shared = true)
                     else launchState.inbox.receipt(bytes, shared = true)

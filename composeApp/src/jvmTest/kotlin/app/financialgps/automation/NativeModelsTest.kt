@@ -23,6 +23,16 @@ class NativeModelsTest {
     private val sha = MessageDigest.getInstance("SHA-256").digest(valid).joinToString("") { "%02x".format(it) }
 
     @Test
+    fun constructingAdaptersDoesNotProbeTheNativeLibraries() = withFolder { root ->
+        val runtime = FakeRuntime()
+        val models = models(root, runtime)
+        assertFalse(models.slm.isSupported)
+        assertEquals(0, runtime.supportProbes)
+        assertEquals(setOf(ModelPack.QWEN), models.controls.supported)
+        assertEquals(1, runtime.supportProbes)
+    }
+
+    @Test
     fun nativeGreedyDecodingEnforcesGrammarThroughEndOfGeneration() {
         val model = System.getenv("BUDGETBUDDY_NATIVE_TEST_MODEL")
         assumeTrue("Set BUDGETBUDDY_NATIVE_TEST_MODEL to run the JNI grammar test", model != null)
@@ -188,7 +198,13 @@ class NativeModelsTest {
     }
 
     private class FakeRuntime : NativeModelRuntime {
-        override val supported = setOf(ModelPack.QWEN)
+        var supportProbes = 0
+            private set
+        override val supported: Set<ModelPack>
+            get() {
+                supportProbes++
+                return setOf(ModelPack.QWEN)
+            }
         var loads = 0
             private set
         var frees = 0

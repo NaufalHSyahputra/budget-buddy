@@ -25,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.financialgps.data.FinanceStore
 import app.financialgps.data.monitoredFinancialApps
+import app.financialgps.domain.FeatureFlag
 import app.financialgps.sync.AndroidSyncSecrets
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
@@ -50,7 +51,9 @@ class FinancialNotificationListener : NotificationListenerService() {
         if (pkg == packageName) return
         scope.launch {
             try {
-                val automation = AndroidFinanceStore.open(applicationContext).automation
+                val store = AndroidFinanceStore.open(applicationContext)
+                if (!store.featureFlags.isEnabled(FeatureFlag.NOTIFICATIONS)) return@launch
+                val automation = store.automation
                 if (!automation.isMonitoring(pkg)) return@launch
                 val extras = notification.notification.extras
                 val text = listOfNotNull(
@@ -109,12 +112,12 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
         context.lifecycle.addObserver(observer)
         onDispose { context.lifecycle.removeObserver(observer) }
     }
-    val capture = remember(context, refresh) {
+    val capture = remember(context, refresh) { lazy {
         val power = context.getSystemService(PowerManager::class.java)
         val controls = NotificationCaptureControls(
             hasAccess = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context),
             batteryRestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == false || power?.isPowerSaveMode == true,
-            installedLaunchableApps = context.packageManager
+            installedLaunchableApps = { withContext(Dispatchers.IO) { context.packageManager
                 .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
                 .mapNotNull { info ->
                     val appId = info.activityInfo.packageName
@@ -123,7 +126,7 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
                         appId in monitoredFinancialApps)
                 }
                 .distinctBy(InstalledAppInfo::packageName)
-                .sortedBy { it.label.lowercase() },
+                .sortedBy { it.label.lowercase() } } },
             openAccessSettings = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             openBatterySettings = {
                 runCatching {
@@ -133,11 +136,11 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
             },
         )
         controls
-    }
+    } }
     val models = remember(context) { androidNativeModels(context.applicationContext) }
-    return AutomationPlatform(systemSpeech = speech, localSlm = models.slm, notificationCapture = capture,
-        whisper = models.whisper?.let { whisper -> remember(speech, whisper) { androidWhisperSpeech(speech.requestPermission, whisper) } },
-        models = models.controls, extractPdf = { readAndroidPdf(context, it) })
+    val whisper = remember(speech, models) { androidWhisperSpeech(speech.requestPermission, models.whisper) }
+    return AutomationPlatform(systemSpeech = speech, localSlm = models.slm, notificationControls = { capture.value },
+        whisper = whisper, modelControls = { models.controls }, extractPdf = { readAndroidPdf(context, it) })
 }
 
 private class AndroidSystemSpeech(val context: Context, val requestPermission: suspend () -> Boolean) : SpeechToTextEngine {
