@@ -273,6 +273,8 @@ class IntelligenceStoreTest {
 
         assertFalse(store.intelligenceLocal.claimBriefing(today))
         store.intelligenceLocal.save(IntelligencePreferences(briefingEnabled = true))
+        assertTrue(scheduledReminders(store, now, TimeZone.UTC, true).none { it.briefingDate != null })
+        kotlinx.coroutines.runBlocking { store.featureFlags.setEnabled(FeatureFlag.TIMELINE, true) }
         assertEquals(today, scheduledReminders(store, now, TimeZone.UTC, true).single { it.briefingDate != null }.briefingDate)
         val workers = Executors.newFixedThreadPool(4)
         try {

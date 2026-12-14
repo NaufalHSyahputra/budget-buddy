@@ -46,7 +46,7 @@ internal data class InstalledAppInfo(val packageName: String, val label: String,
 internal data class NotificationCaptureControls(
     val hasAccess: Boolean,
     val batteryRestricted: Boolean,
-    val installedLaunchableApps: List<InstalledAppInfo>,
+    val installedLaunchableApps: suspend () -> List<InstalledAppInfo>,
     val openAccessSettings: () -> Unit,
     val openBatterySettings: () -> Unit,
 )
@@ -55,11 +55,13 @@ internal class AutomationPlatform(
     val systemSpeech: SpeechToTextEngine? = null,
     val whisper: SpeechToTextEngine? = null,
     val localSlm: LocalSlmEngine = NoOpLocalSlmEngine,
-    val notificationCapture: NotificationCaptureControls? = null,
+    private val notificationControls: () -> NotificationCaptureControls? = { null },
     val importStatement: (() -> Unit)? = null,
     val extractPdf: (suspend (ByteArray) -> String)? = null,
-    val models: ModelPackControls? = null,
+    private val modelControls: () -> ModelPackControls? = { null },
 ) {
+    val notificationCapture get() = notificationControls()
+    val models get() = modelControls()
     fun speech(selected: String): SpeechToTextEngine? {
         val system = systemSpeech?.takeIf { it.available }
         val offline = whisper?.takeIf { it.available }

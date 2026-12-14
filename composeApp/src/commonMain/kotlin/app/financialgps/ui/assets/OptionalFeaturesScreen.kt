@@ -32,11 +32,8 @@ import app.financialgps.data.storageDispatcher
 import app.financialgps.domain.AssetPreferences
 import app.financialgps.domain.DEFAULT_GOLD_PRICE_ENDPOINT
 import app.financialgps.domain.FeatureFlag
-import app.financialgps.resources.Res
-import app.financialgps.resources.ph_trend_up
 import app.financialgps.ui.components.FieldLabel
 import app.financialgps.ui.components.FinanceCard
-import app.financialgps.ui.components.PastelIconBubble
 import app.financialgps.ui.components.ScreenHeader
 import app.financialgps.ui.components.SecondaryAction
 import app.financialgps.ui.components.SingleLineText
@@ -46,11 +43,9 @@ import app.financialgps.ui.theme.AppShapes
 import app.financialgps.ui.theme.AppSpacing
 import app.financialgps.ui.theme.LocalAppColors
 import app.financialgps.ui.theme.LocalAppTypography
-import app.financialgps.ui.theme.PresetColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.painterResource
 
 @Composable
 internal fun OptionalFeaturesScreen(
@@ -60,6 +55,8 @@ internal fun OptionalFeaturesScreen(
     onBack: () -> Unit,
     onNotice: (String) -> Unit,
     onRequestPermission: () -> Unit,
+    hasHoldings: Boolean = false,
+    showHeader: Boolean = true,
 ) {
     val manager = store.featureFlags
     val flags by manager.flagsState.collectAsState()
@@ -67,6 +64,7 @@ internal fun OptionalFeaturesScreen(
     val typography = LocalAppTypography.current
     val scope = rememberCoroutineScope()
     var warning by remember { mutableStateOf<Pair<FeatureFlag, String>?>(null) }
+    var confirmDefaults by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var endpoint by remember(preferences.baseUrl) { mutableStateOf(preferences.baseUrl) }
@@ -88,29 +86,26 @@ internal fun OptionalFeaturesScreen(
         }
     }
 
-    fun preference(transform: (AssetPreferences) -> AssetPreferences) = change {
-        withContext(storageDispatcher) { store.assetRepository.updatePreferences(transform) }
+    fun preference(confirmAutoSync: Boolean = false, transform: (AssetPreferences) -> AssetPreferences) = change {
+        withContext(storageDispatcher) { store.assetRepository.updatePreferences(confirmAutoSync, transform) }
     }
 
 
-    ScreenHeader("Optional Features", onBack)
-    Text("Turn on extra tools when you need them. Turning a feature off keeps its saved data on this device.",
+    if (showHeader) ScreenHeader("Manage features", onBack)
+    Text("Choose the tools available on this installation. Saved records and existing obligations stay in your ledger.",
         style = typography.bodySm, color = colors.onSurfaceVariant)
     FinanceCard(Modifier.fillMaxWidth(), padding = AppSpacing.md, spacing = 0.dp) {
-        FeatureFlag.entries.forEach { flag ->
+        FeatureFlag.entries.filter(manager::supports).forEach { flag ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 64.dp)
                     .background(if (flag == highlight) colors.primaryContainer else colors.surfaceContainer, AppShapes.md)
                     .padding(AppSpacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm), verticalAlignment = Alignment.CenterVertically,
             ) {
-                PastelIconBubble(painterResource(when (flag) {
-                    FeatureFlag.INVESTMENTS -> Res.drawable.ph_trend_up
-                }), PresetColor.MAUVE, size = 40.dp)
                 Column(Modifier.weight(1f)) {
                     SingleLineText(flag.title, style = typography.labelLg)
                     Text(flag.description, style = typography.bodySm, color = colors.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        overflow = TextOverflow.Clip)
                 }
                 Switch(flags.getValue(flag), onCheckedChange = { enabled ->
                     change {
@@ -118,8 +113,6 @@ internal fun OptionalFeaturesScreen(
                         if (message != null) warning = flag to message
                         else {
                             manager.setEnabled(flag, enabled)
-                            if (enabled && flag == FeatureFlag.INVESTMENTS && preferences.maturityReminders) onRequestPermission()
-                            if (!enabled) onNotice("${flag.title} hidden")
                         }
                     }
                 }, enabled = !pending, modifier = Modifier.semantics { contentDescription = flag.title },
@@ -127,10 +120,15 @@ internal fun OptionalFeaturesScreen(
             }
         }
     }
-    if (flags.getValue(FeatureFlag.INVESTMENTS)) {
+    SecondaryAction("Review recommended defaults", { confirmDefaults = true }, enabled = !pending)
+    if (flags.getValue(FeatureFlag.INVESTMENTS) || preferences.autoSync || hasHoldings) {
         FinanceCard(Modifier.fillMaxWidth(), padding = AppSpacing.md) {
             SingleLineText("Investment Settings", style = typography.titleMd)
-            AssetSwitch("Auto-sync gold prices", preferences.autoSync, !pending) { value -> preference { it.copy(autoSync = value) } }
+            AssetSwitch("Auto-sync gold prices", preferences.automaticRefreshEnabled, !pending) { value ->
+                preference(confirmAutoSync = true) { it.copy(autoSync = value) }
+            }
+            if (preferences.refreshRequiresConfirmation)
+                Text("Price refresh was paused before the update. Turn it on to resume.", style = typography.bodySm)
             Text("Fetch prices once a day for gold sources you use.", style = typography.bodySm, color = colors.onSurfaceVariant)
             AssetSwitch("Deposit maturity reminders", preferences.maturityReminders, !pending) { value ->
                 preference { it.copy(maturityReminders = value) }
@@ -149,6 +147,35 @@ internal fun OptionalFeaturesScreen(
         }
     }
     error?.let { SetupError(it) }
+
+    if (confirmDefaults) {
+        RegisterWorkspaceModal({ if (!pending) confirmDefaults = false })
+        AlertDialog(
+            onDismissRequest = { if (!pending) confirmDefaults = false },
+            title = { Text("Recommended defaults") },
+            text = {
+                val changes = manager.recommendedDefaults().filter { (flag, value) -> flags[flag] != value }
+                val on = changes.filterValues { it }.keys.joinToString { it.title }
+                val off = changes.filterValues { !it }.keys.joinToString { it.title }
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                    Text("This changes local feature choices. Your sync choice and saved configuration are preserved.")
+                    if (on.isNotEmpty()) Text("Turn on $on")
+                    if (off.isNotEmpty()) Text("Turn off $off")
+                    if (changes.isEmpty()) Text("This installation already uses the recommended choices.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !pending, onClick = {
+                    change {
+                        manager.applyRecommendedDefaults()
+                        confirmDefaults = false
+                        onNotice("Recommended defaults applied")
+                    }
+                }) { Text("Apply") }
+            },
+            dismissButton = { TextButton({ confirmDefaults = false }, enabled = !pending) { Text("Cancel") } },
+        )
+    }
 
     warning?.let { (flag, message) ->
         RegisterWorkspaceModal({ if (!pending) warning = null })

@@ -1,5 +1,6 @@
 package app.financialgps.automation
 
+import app.financialgps.domain.FeatureFlag
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
@@ -27,6 +28,11 @@ internal fun androidNativeModels(context: Context): NativeModels = models ?: syn
             val memory = ActivityManager.MemoryInfo()
             activity?.getMemoryInfo(memory)
             power?.isPowerSaveMode != true && memory.availMem >= minimum
+        },
+        enabled = { pack ->
+            AndroidFinanceStore.open(context).featureFlags.isEnabled(
+                if (pack == ModelPack.QWEN) FeatureFlag.QWEN else FeatureFlag.WHISPER,
+            )
         },
     ).also { models = it }
 }

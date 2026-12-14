@@ -46,7 +46,7 @@ internal data class BillReminder(
 
 internal object ReminderEngine {
     fun depositTriggers(book: AssetBook, zone: TimeZone, masked: Boolean = false): List<ReminderTrigger> {
-        if (!book.investmentsEnabled || !book.preferences.maturityReminders) return emptyList()
+        if (!book.preferences.maturityReminders) return emptyList()
         return book.holdings.mapNotNull { holding ->
             val maturity = holding.details.maturity ?: return@mapNotNull null
             if (!holding.active) return@mapNotNull null

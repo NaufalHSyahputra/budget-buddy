@@ -50,7 +50,7 @@ class AssetStoreTest {
         assertEquals(10_000_000L, net(store))
         runBlocking { manager.setEnabled(flag, false) }
         assertFalse(runBlocking { manager.observe(flag).first() })
-        assertEquals(5_000_000L, net(store))
+        assertEquals(10_000_000L, net(store))
         val reopened = FinanceStore(store.path.toString(), clock)
         assertFalse(reopened.featureFlags.isEnabled(flag))
         assertEquals(id, reopened.snapshot().assetBook.holdings.single().id)
@@ -163,12 +163,45 @@ class AssetStoreTest {
             assertEquals(8_400_000L, net(store))
             store.featureFlags.setEnabled(FeatureFlag.INVESTMENTS, false)
             assertEquals(GoldRefreshResult.SKIPPED, sync.refresh(GoldSource.PEGADAIAN))
+            clock.at += 24.hours
+            online = true
+            assertEquals(GoldRefreshResult.UPDATED, sync.refresh(GoldSource.PEGADAIAN, manual = false))
+            assertEquals(3, requests)
         }
         assertTrue(store.snapshot().assetBook.events.any { it.kind == AssetEventKind.REVALUE })
         val reopened = FinanceStore(store.path.toString(), clock)
         assertEquals(2_200_000L, reopened.snapshot().assetBook.quotes[GoldSource.PEGADAIAN]?.buyback)
     }
 
+
+    @Test
+    fun legacyHiddenInvestmentsKeepSavedPricePreferenceWithoutStartingNetworkWork() = withStore { store, clock ->
+        val wallet = store.createAccount(OpeningWallet(AccountDetails("Wallet", AccountGroup.CASH), 8_000_000))
+        runBlocking { store.featureFlags.setEnabled(FeatureFlag.INVESTMENTS, true) }
+        store.assetRepository.create(AssetDetails("Gold", AssetType.UNIT_ASSET, clock.today(),
+            unit = UnitLabel.GRAM, source = GoldSource.PEGADAIAN), 4_000_000, 2_000_000, wallet)
+        store.assetRepository.updatePreferences { it.copy(autoSync = true) }
+        FinanceSchema.open(store.path.toString()).use { db ->
+            db.execSQL("DELETE FROM feature_flags")
+        }
+        val upgraded = FinanceStore(store.path.toString(), clock)
+        assertTrue(upgraded.snapshot().assetBook.preferences.autoSync)
+        var requests = 0
+        val refresh = GoldPriceSyncService(upgraded, clock) {
+            requests++
+            """{"data":[{"weight":1,"weightUnit":"gr","sellPrice":2600000,"buybackPrice":2200000}]}"""
+        }
+        runBlocking {
+            assertEquals(GoldRefreshResult.SKIPPED, refresh.refresh(GoldSource.PEGADAIAN, manual = false))
+            upgraded.featureFlags.setEnabled(FeatureFlag.INVESTMENTS, true)
+            assertEquals(GoldRefreshResult.SKIPPED, refresh.refresh(GoldSource.PEGADAIAN, manual = false))
+        }
+        assertEquals(0, requests)
+        val reopened = FinanceStore(store.path.toString(), clock)
+        assertFalse(reopened.snapshot().assetBook.preferences.automaticRefreshEnabled)
+        reopened.assetRepository.updatePreferences(confirmAutoSync = true) { it.copy(autoSync = true) }
+        assertTrue(reopened.snapshot().assetBook.preferences.automaticRefreshEnabled)
+    }
 
     @Test
     fun manualRefreshUsesDatedProviderHistoryAndPreservesNewerCachedQuotes() = withStore { store, clock ->

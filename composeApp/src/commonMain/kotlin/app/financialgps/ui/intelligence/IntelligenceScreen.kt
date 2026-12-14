@@ -1,5 +1,6 @@
 package app.financialgps.ui.intelligence
 
+import app.financialgps.domain.FeatureFlag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,7 +28,11 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 private enum class BriefingPeriod(val label: String) { DAY("Day"), WEEK("Week"), MONTH("Month") }
-private enum class IntelligenceSection(val label: String) { OVERVIEW("Overview"), TIMELINE("Timeline"), MERCHANTS("Merchants") }
+internal enum class IntelligenceSection(val label: String, val feature: FeatureFlag) {
+    OVERVIEW("Overview", FeatureFlag.INTELLIGENCE),
+    TIMELINE("Timeline", FeatureFlag.TIMELINE),
+    MERCHANTS("Merchants", FeatureFlag.MERCHANTS),
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -36,6 +41,7 @@ internal fun IntelligenceScreen(
     today: LocalDate,
     zone: TimeZone,
     masked: Boolean,
+    initialSection: IntelligenceSection = IntelligenceSection.OVERVIEW,
     canNotify: Boolean,
     onRequestPermission: () -> Unit,
     onBack: () -> Unit,
@@ -44,15 +50,18 @@ internal fun IntelligenceScreen(
     onTransaction: (LedgerEntry) -> Unit,
 ) {
     var range by remember { mutableStateOf(BriefingPeriod.WEEK) }
-    var section by remember { mutableStateOf(IntelligenceSection.OVERVIEW) }
+    val flags by store.featureFlags.flagsState.collectAsState()
+    val available = IntelligenceSection.entries.filter { flags[it.feature] == true }
+    var requestedSection by remember(initialSection) { mutableStateOf(initialSection) }
+    val section = requestedSection.takeIf { it in available } ?: available.firstOrNull() ?: return
     var settings by remember { mutableStateOf(false) }
     val revision by store.revision.collectAsState()
-    var showingEvidence by remember(store, revision, today, zone, range) { mutableStateOf<List<Long>?>(null) }
+    var showingEvidence by remember(store, revision, today, zone, range, section) { mutableStateOf<List<Long>?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val result = key(store, revision, today, zone, range, retry) {
+    val result = key(store, revision, today, zone, range, section, retry) {
         produceState<Result<IntelligenceOverview>?>(null) {
             try {
                 value = Result.success(withContext(storageDispatcher) {
@@ -61,7 +70,10 @@ internal fun IntelligenceScreen(
                         BriefingPeriod.WEEK -> today.plusDays(-today.dayOfWeek.ordinal)
                         BriefingPeriod.MONTH -> LocalDate(today.year, today.month, 1)
                     }
-                    store.intelligence.overview(IntelligencePeriod(DateRange(start, today), today, zone))
+                    store.intelligence.overview(IntelligencePeriod(DateRange(start, today), today, zone),
+                        includeTimeline = section == IntelligenceSection.TIMELINE,
+                        includeAnomalies = section == IntelligenceSection.OVERVIEW,
+                        includeSubscriptions = section == IntelligenceSection.MERCHANTS)
                 })
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -89,7 +101,11 @@ internal fun IntelligenceScreen(
         }
     }
 
-    ScreenHeader("Financial intelligence", onBack) {
+    ScreenHeader(when (section) {
+        IntelligenceSection.OVERVIEW -> "Financial intelligence"
+        IntelligenceSection.TIMELINE -> "Financial timeline"
+        IntelligenceSection.MERCHANTS -> "Merchants"
+    }, onBack) {
         TextButton(onMask) { Text(if (masked) "Show amounts" else "Hide amounts") }
     }
     error?.let { SetupError(it) }
@@ -102,10 +118,11 @@ internal fun IntelligenceScreen(
         return
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IntelligenceSection.entries.forEach {
-            ChoiceChip(it.label, section == it, !busy) { section = it }
+        if (available.size > 1) available.forEach {
+            ChoiceChip(it.label, section == it, !busy) { requestedSection = it }
         }
-        TextButton({ settings = true }, enabled = !busy) { Text("Preferences") }
+        if (section == IntelligenceSection.OVERVIEW || section == IntelligenceSection.TIMELINE)
+            TextButton({ settings = true }, enabled = !busy) { Text("Preferences") }
     }
     if (section != IntelligenceSection.MERCHANTS) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

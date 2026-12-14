@@ -43,7 +43,7 @@ internal data class HomeWorkspaceActions(
 @Composable
 internal fun ExecutiveStrip(
     data: FinanceScreenData, masked: Boolean, onMaskedChange: (Boolean) -> Unit,
-    showSavingsRate: Boolean, celebrating: Boolean, onReports: () -> Unit, actions: HomeWorkspaceActions,
+    showSavingsRate: Boolean, celebrating: Boolean, onReports: (() -> Unit)?, actions: HomeWorkspaceActions,
 ) {
     val kpis = data.dashboard.executive
     val colors = LocalAppColors.current
@@ -87,7 +87,7 @@ internal fun ExecutiveStrip(
             if (showSavingsRate && !masked) data.dashboard.savingsRate?.let {
                 SingleLineText("$it% savings rate", style = type.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
             }
-            WorkspaceLink("View cashflow report", onReports)
+            onReports?.let { WorkspaceLink("View cashflow report", it) }
         }
         FinanceCard(Modifier.weight(1f).heightIn(min = 252.dp), padding = 12.dp, spacing = 8.dp) {
             Text("Net Available Balance", style = type.titleMd, maxLines = 2)

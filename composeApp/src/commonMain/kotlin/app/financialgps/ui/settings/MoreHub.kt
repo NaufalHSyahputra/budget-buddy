@@ -21,6 +21,7 @@ import app.financialgps.ui.theme.*
 import org.jetbrains.compose.resources.DrawableResource
 
 internal enum class SettingsSection(val title: String, val icon: DrawableResource) {
+    FEATURES("Manage features", Res.drawable.ph_squares_four),
     AUTOMATION("Automation & AI", Res.drawable.ph_tray_arrow_down),
     CYCLE_AND_HOME("Payday Cycle & Budget Rules", Res.drawable.ph_calendar_blank),
     APPEARANCE("Appearance & Theme", Res.drawable.ph_circle_half),
@@ -35,6 +36,7 @@ internal enum class MoreDestination(
     val title: String, val icon: DrawableResource, val settings: SettingsSection? = null,
 ) {
     WALLETS("Wallets", Res.drawable.ph_wallet),
+    REPORTS("Reports", Res.drawable.ph_chart_pie_slice),
     BUDGETS("Budgets", Res.drawable.ph_chart_pie_slice),
     RECURRING("Recurring", Res.drawable.ph_arrows_clockwise),
     SAVINGS("Savings", Res.drawable.ph_piggy_bank),
@@ -43,13 +45,17 @@ internal enum class MoreDestination(
     TEMPLATES("Pinned Templates", Res.drawable.ph_push_pin),
     RULES("Auto-Categorize Rules", Res.drawable.ph_sparkle),
     INTELLIGENCE("Financial intelligence", Res.drawable.ph_trend_up),
+    TIMELINE("Financial timeline", Res.drawable.ph_calendar_blank),
+    MERCHANTS("Merchants", Res.drawable.ph_tag),
     ASSISTANT("Financial assistant", Res.drawable.ph_wallet),
     AUTOMATION_INBOX("Draft Inbox", Res.drawable.ph_tray_arrow_down),
     AUTOMATION(SettingsSection.AUTOMATION.title, SettingsSection.AUTOMATION.icon, SettingsSection.AUTOMATION),
     INVESTMENTS("Investments", Res.drawable.ph_trend_up),
+    FEATURES(SettingsSection.FEATURES.title, SettingsSection.FEATURES.icon, SettingsSection.FEATURES),
     APPEARANCE(SettingsSection.APPEARANCE.title, SettingsSection.APPEARANCE.icon, SettingsSection.APPEARANCE),
     CYCLE(SettingsSection.CYCLE_AND_HOME.title, SettingsSection.CYCLE_AND_HOME.icon, SettingsSection.CYCLE_AND_HOME),
     REMINDERS(SettingsSection.REMINDERS.title, SettingsSection.REMINDERS.icon, SettingsSection.REMINDERS),
+    WIDGETS("Home screen widgets", Res.drawable.ph_squares_four),
     PRIVACY(SettingsSection.PRIVACY.title, SettingsSection.PRIVACY.icon, SettingsSection.PRIVACY),
     CLOUD_SYNC(SettingsSection.CLOUD_SYNC.title, SettingsSection.CLOUD_SYNC.icon, SettingsSection.CLOUD_SYNC),
     BACKUP(SettingsSection.BACKUP_AND_DATA.title, SettingsSection.BACKUP_AND_DATA.icon, SettingsSection.BACKUP_AND_DATA),
@@ -61,7 +67,9 @@ internal data class MoreHubItem(val destination: MoreDestination, val summary: S
 internal data class MoreHubGroup(val title: String, val items: List<MoreHubItem>)
 internal data class MoreHubUiState(val groups: List<MoreHubGroup>)
 
-internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, masked: Boolean, syncLabel: String? = "Not configured"): MoreHubUiState {
+internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, masked: Boolean,
+    syncLabel: String? = "Not configured", simpleFinance: Boolean = false,
+): MoreHubUiState {
     val snapshot = data.snapshot
     val assets = snapshot.assetBook
     val activeBudgets = data.budgets.filter { it.progress.lifecycle == BudgetLifecycle.ACTIVE }
@@ -75,7 +83,7 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
     }
     fun amount(value: Long) = if (masked) MaskedIdr else value.formatIdr()
     fun item(destination: MoreDestination, summary: String? = null) = MoreHubItem(destination, summary)
-    return MoreHubUiState(listOf(
+    val groups = listOf(
         MoreHubGroup("Finance & Plans", listOf(
             item(MoreDestination.WALLETS, amount(totalCashBalance(snapshot.accounts))),
             item(MoreDestination.BUDGETS, budgetPace),
@@ -86,6 +94,8 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
         )),
         MoreHubGroup("Automation & Organization", buildList {
             add(item(MoreDestination.INTELLIGENCE))
+            if (assets.flags[FeatureFlag.TIMELINE] == true) add(item(MoreDestination.TIMELINE))
+            if (assets.flags[FeatureFlag.MERCHANTS] == true) add(item(MoreDestination.MERCHANTS))
             add(item(MoreDestination.ASSISTANT))
             add(item(MoreDestination.AUTOMATION, "Capture and review transactions"))
             add(item(MoreDestination.AUTOMATION_INBOX, snapshot.pendingStagingCount.takeIf { it > 0 }?.let { "$it pending" }))
@@ -95,6 +105,7 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
             if (assets.investmentsEnabled) add(item(MoreDestination.INVESTMENTS, amount(assets.total(AssetGroup.INVESTMENT))))
         }),
         MoreHubGroup("App Settings", listOf(
+            item(MoreDestination.FEATURES),
             item(MoreDestination.APPEARANCE, "${settings.themeMode.label} · ${settings.accentTheme.displayName}"),
             item(MoreDestination.CYCLE, "${ordinal(settings.paydayDay)} · ${settings.weekendAdjustment.label()}"),
             item(MoreDestination.REMINDERS, buildList {
@@ -109,12 +120,42 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
             item(MoreDestination.EXPORT),
             item(MoreDestination.ABOUT, "v${AppInfo.VERSION_NAME} · Works offline"),
         )),
-    ))
+    )
+    val visible = groups.map { group ->
+        group.copy(items = group.items.filter { item ->
+            when (item.destination) {
+                MoreDestination.BUDGETS -> assets.flags[FeatureFlag.BUDGETS] != false
+                MoreDestination.RECURRING -> assets.flags[FeatureFlag.RECURRING] != false
+                MoreDestination.SAVINGS -> assets.flags[FeatureFlag.SAVINGS] != false
+                MoreDestination.DEBTS -> assets.flags[FeatureFlag.DEBT] != false
+                MoreDestination.INTELLIGENCE -> assets.flags[FeatureFlag.INTELLIGENCE] != false
+                MoreDestination.ASSISTANT -> assets.flags[FeatureFlag.ASSISTANT] != false
+                MoreDestination.AUTOMATION_INBOX -> assets.flags[FeatureFlag.INBOX] != false || snapshot.pendingStagingCount > 0
+                else -> true
+            }
+        })
+    }
+    if (!simpleFinance) return MoreHubUiState(visible.filter { it.items.isNotEmpty() })
+    val byDestination = visible.flatMap { it.items }.associateBy { it.destination }
+    fun group(title: String, vararg destinations: MoreDestination) =
+        MoreHubGroup(title, destinations.mapNotNull(byDestination::get))
+    return MoreHubUiState(listOf(
+        MoreHubGroup("Finance tools", visible.first().items.filterNot { it.destination == MoreDestination.WALLETS } +
+            listOfNotNull(item(MoreDestination.REPORTS).takeIf { assets.flags[FeatureFlag.REPORTS] != false })),
+        visible[1].copy(title = "Organization and automation"),
+        group("General", MoreDestination.APPEARANCE, MoreDestination.CYCLE, MoreDestination.FEATURES),
+        group("Privacy and security", MoreDestination.PRIVACY),
+        group("Notifications and widgets", MoreDestination.REMINDERS).let {
+            it.copy(items = it.items + item(MoreDestination.WIDGETS))
+        },
+        group("Sync and backup", MoreDestination.CLOUD_SYNC, MoreDestination.BACKUP, MoreDestination.EXPORT),
+        group("About", MoreDestination.ABOUT),
+    ).filter { it.items.isNotEmpty() })
 }
 
 @Composable
-internal fun MoreHub(state: MoreHubUiState, enabled: Boolean, onOpen: (MoreDestination) -> Unit) {
-    ScreenHeader("More")
+internal fun MoreHub(state: MoreHubUiState, enabled: Boolean, simpleFinance: Boolean = false, onOpen: (MoreDestination) -> Unit) {
+    ScreenHeader(if (simpleFinance) "Manage" else "More")
     for (group in state.groups) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SingleLineText(group.title, Modifier.padding(horizontal = 4.dp), style = LocalAppTypography.current.titleMd)

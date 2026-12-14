@@ -109,7 +109,7 @@ internal fun AssetsScreen(
     ScreenHeader(holding?.details?.name ?: if (savings) "Savings" else "Investments", onBack) {
         if (holding?.active == true) SecondaryAction("Edit", { onEdit(holding) })
     }
-    if (group == AssetGroup.INVESTMENT && !book.investmentsEnabled) {
+    if (group == AssetGroup.INVESTMENT && !book.investmentsEnabled && holding == null) {
         SingleLineText("Investments are hidden", style = type.bodyMd)
         return
     }

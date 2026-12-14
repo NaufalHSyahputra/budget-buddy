@@ -39,6 +39,7 @@ import app.financialgps.domain.ReminderEngine
 import app.financialgps.domain.TemplateDetails
 import app.financialgps.resources.Res
 import app.financialgps.resources.ph_push_pin
+import app.financialgps.resources.ph_scan
 import app.financialgps.resources.ph_sliders_horizontal
 import app.financialgps.resources.ph_warning_circle
 import app.financialgps.resources.ph_wallet
@@ -48,6 +49,7 @@ import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.HeaderButton
 import app.financialgps.ui.components.PrivacyAmountText
 import app.financialgps.ui.components.PrivacyToggle
+import app.financialgps.ui.components.PrimaryButton
 import app.financialgps.ui.components.SecondaryAction
 import app.financialgps.ui.components.SectionHeading
 import app.financialgps.ui.components.SingleLineText
@@ -75,8 +77,11 @@ internal fun HomeLanding(
     masked: Boolean,
     onMaskedChange: (Boolean) -> Unit,
     onCustomize: () -> Unit,
-    onAssistant: () -> Unit = {},
-    onReports: () -> Unit,
+    onAssistant: (() -> Unit)?,
+    onScan: (() -> Unit)?,
+    onReports: (() -> Unit)?,
+    simpleFinance: Boolean,
+    syncStatus: String? = null,
     onTemplate: (TemplateDetails) -> Unit,
     onTransactions: () -> Unit,
     onEntry: (LedgerEntry) -> Unit,
@@ -100,7 +105,15 @@ internal fun HomeLanding(
         SecondaryAction("Customize", onCustomize, icon = Res.drawable.ph_sliders_horizontal)
     }
 
-    SecondaryAction("Financial assistant", onAssistant, icon = Res.drawable.ph_wallet)
+    syncStatus?.let { SingleLineText(it, style = typography.labelSm, color = colors.onSurfaceVariant) }
+    if (simpleFinance) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+            PrimaryButton("Add transaction", onLog, Modifier.weight(1f))
+            onScan?.let { scan -> SecondaryAction("Scan receipt", scan, Modifier.weight(1f), icon = Res.drawable.ph_scan) }
+        }
+    } else if (onAssistant != null) {
+        SecondaryAction("Financial assistant", onAssistant, icon = Res.drawable.ph_wallet)
+    }
 
     if (workspace == null) HomeHero(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports)
     else ExecutiveStrip(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports, workspace)
@@ -175,7 +188,7 @@ internal fun FinanceScreenData.homeMascotMood(masked: Boolean, celebrating: Bool
 @Composable
 private fun HomeHero(
     data: FinanceScreenData, masked: Boolean, onMaskedChange: (Boolean) -> Unit,
-    showSavingsRate: Boolean, celebrating: Boolean, onReports: () -> Unit,
+    showSavingsRate: Boolean, celebrating: Boolean, onReports: (() -> Unit)?,
 ) {
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
@@ -218,7 +231,8 @@ private fun HomeHero(
         }
         Row(
             Modifier.fillMaxWidth().clip(AppShapes.standard).background(colors.surfaceContainerLow)
-                .clickable(role = Role.Button, onClickLabel = "Open Reports Overview", onClick = onReports)
+                .then(if (onReports != null) Modifier.clickable(role = Role.Button,
+                    onClickLabel = "Open Reports Overview", onClick = onReports) else Modifier)
                 .heightIn(min = 44.dp).padding(AppSpacing.md),
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,

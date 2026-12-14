@@ -35,7 +35,7 @@ class DashboardMetricsTest {
     }
 
     @Test
-    fun upcomingMergesOverdueAndNextThirtyDaysWithFeatureGatedMaturities() {
+    fun upcomingMergesOverdueAndNextThirtyDaysEvenWhenInvestmentManagementIsHidden() {
         val credit = wallet(1, AccountGroup.CREDIT_CARD, -25_000, due = 30)
         val bill = LedgerEntry(8, TransactionDetails(TransactionType.EXPENSE, 25_000, credit.id, categoryId = 4,
             transactionAt = LocalDate(2026, 11, 2).atStartOfDayIn(zone)))
@@ -57,7 +57,7 @@ class DashboardMetricsTest {
             shown.map { it.kind })
         assertEquals(25_000L, shown[1].amount)
         assertEquals(8_000L, shown.last().amount)
-        assertEquals(shown.filter { it.kind != UpcomingKind.DEPOSIT },
+        assertEquals(shown,
             DashboardMetrics.upcoming(listOf(credit), listOf(bill), loans, book.copy(flags = emptyMap()), today, zone))
     }
 

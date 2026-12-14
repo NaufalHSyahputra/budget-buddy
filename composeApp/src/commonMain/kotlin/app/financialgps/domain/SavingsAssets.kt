@@ -53,7 +53,10 @@ internal data class AssetPreferences(
     val autoSync: Boolean = false,
     val baseUrl: String = DEFAULT_GOLD_PRICE_ENDPOINT,
     val maturityReminders: Boolean = true,
-)
+    val refreshRequiresConfirmation: Boolean = false,
+) {
+    val automaticRefreshEnabled get() = autoSync && !refreshRequiresConfirmation
+}
 
 internal data class AssetDetails(
     val name: String,
@@ -126,7 +129,8 @@ internal data class AssetBook(
 ) {
     val investmentsEnabled get() = flags[FeatureFlag.INVESTMENTS] ?: FeatureFlag.INVESTMENTS.defaultEnabled
     val visible get() = holdings.filter { it.active && (it.group == AssetGroup.SAVINGS || investmentsEnabled) }
-    fun total(group: AssetGroup) = visible.filter { it.group == group }.fold(0L) { sum, asset -> addIdr(sum, asset.value(quotes)) }
+    fun total(group: AssetGroup) = holdings.asSequence().filter { it.active && it.group == group }
+        .fold(0L) { sum, asset -> addIdr(sum, asset.value(quotes)) }
 }
 
 internal data class DepositInterest(val gross: Long, val withholding: Long) {

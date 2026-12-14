@@ -32,6 +32,7 @@ import app.financialgps.resources.ph_chart_pie_slice
 import app.financialgps.resources.ph_squares_four
 import app.financialgps.resources.ph_house
 import app.financialgps.resources.ph_plus
+import app.financialgps.resources.ph_wallet
 import app.financialgps.resources.ph_list_bullets
 import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.theme.AppShapes
@@ -44,15 +45,18 @@ internal enum class MainTab(val label: String, val icon: DrawableResource) {
     HOME("Home", Res.drawable.ph_house),
     TRANSACTIONS("Transaction", Res.drawable.ph_list_bullets),
     REPORTS("Reports", Res.drawable.ph_chart_pie_slice),
+    WALLETS("Wallets", Res.drawable.ph_wallet),
     MORE("More", Res.drawable.ph_squares_four),
 }
 
 internal val compactNavigationSlots = listOf(MainTab.HOME, MainTab.TRANSACTIONS, null, MainTab.REPORTS, MainTab.MORE)
+internal val simpleFinanceNavigationSlots = listOf(MainTab.HOME, MainTab.TRANSACTIONS, null, MainTab.WALLETS, MainTab.MORE)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun NavigationBar(
-    selected: MainTab, onTab: (MainTab) -> Unit, onAdd: () -> Unit, enabled: Boolean, onVoice: () -> Unit,
+    selected: MainTab, onTab: (MainTab) -> Unit, onAdd: () -> Unit, enabled: Boolean, onVoice: (() -> Unit)?,
+    simpleFinance: Boolean = false, showReports: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     val colors = LocalAppColors.current
@@ -62,16 +66,27 @@ internal fun NavigationBar(
             Modifier.fillMaxWidth().selectableGroup().padding(horizontal = AppSpacing.xs, vertical = AppSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            compactNavigationSlots.forEach { tab ->
-                if (tab != null) NavigationTab(tab, selected, onTab, enabled, Modifier.weight(1f))
+            val slots = if (simpleFinance) simpleFinanceNavigationSlots else compactNavigationSlots
+            slots.filter { showReports || it != MainTab.REPORTS }.forEach { tab ->
+                if (tab != null) {
+                    val label = when {
+                        simpleFinance && tab == MainTab.MORE -> "Manage"
+                        simpleFinance && tab == MainTab.TRANSACTIONS -> "Transactions"
+                        else -> tab.label
+                    }
+                    val active = if (simpleFinance && selected == MainTab.REPORTS) MainTab.MORE else selected
+                    NavigationTab(tab, label, active, onTab, enabled, Modifier.weight(1f))
+                }
                 else {
                     Box(Modifier.width(60.dp), contentAlignment = Alignment.Center) {
                         Surface(
                             modifier = Modifier.offset(y = (-8).dp).size(48.dp).combinedClickable(
                                 enabled = enabled, role = androidx.compose.ui.semantics.Role.Button,
-                                onClick = onAdd, onLongClickLabel = "Voice entry", onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onVoice()
+                                onClick = onAdd, onLongClickLabel = "Voice entry", onLongClick = onVoice?.let { voice ->
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        voice()
+                                    }
                                 },
                             ),
                             shape = AppShapes.pill, color = colors.primary,
@@ -90,7 +105,7 @@ internal fun NavigationBar(
 }
 
 @Composable
-private fun NavigationTab(tab: MainTab, selected: MainTab, onTab: (MainTab) -> Unit, enabled: Boolean, modifier: Modifier) {
+private fun NavigationTab(tab: MainTab, label: String, selected: MainTab, onTab: (MainTab) -> Unit, enabled: Boolean, modifier: Modifier) {
     val colors = LocalAppColors.current
     val tint = if (tab == selected) colors.primary else colors.onSurfaceVariant
     Column(
@@ -100,6 +115,6 @@ private fun NavigationTab(tab: MainTab, selected: MainTab, onTab: (MainTab) -> U
         verticalArrangement = Arrangement.spacedBy(AppSpacing.xs, Alignment.CenterVertically),
     ) {
         FinanceIcon(tab.icon, 20.dp, tint)
-        SingleLineText(tab.label, color = tint, style = LocalAppTypography.current.labelSm, textAlign = TextAlign.Center)
+        SingleLineText(label, color = tint, style = LocalAppTypography.current.labelSm, textAlign = TextAlign.Center)
     }
 }

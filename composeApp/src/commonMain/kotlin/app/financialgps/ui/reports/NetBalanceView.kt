@@ -117,9 +117,9 @@ internal fun NetBalanceView(
                     PositionRow(asset.details.name, asset.value(book.quotes), masked) { onAsset(asset) }
                 }
             }
-            if (book.investmentsEnabled) {
+            if (book.investmentsEnabled || balance.investmentsTotal != 0L) {
                 PositionAccordion("Investments", Res.drawable.ph_trend_up, PresetColor.MAUVE, balance.investmentsTotal, masked) {
-                    val holdings = book.visible.filter { it.group == AssetGroup.INVESTMENT }
+                    val holdings = book.holdings.filter { it.active && it.group == AssetGroup.INVESTMENT }
                     if (holdings.isEmpty()) PositionEmpty("No active investments")
                     holdings.forEach { asset ->
                         PositionRow(asset.details.name, asset.value(book.quotes), masked) { onAsset(asset) }

@@ -87,7 +87,7 @@ internal fun intelligenceSummary(snapshot: FinanceSnapshot, period: Intelligence
     }
     return IntelligenceSummary(period, spending, budgets,
         NetBalanceCalculator.calculate(snapshot.accounts.filterNot(Account::isArchived), snapshot.debts, snapshot.assetBook)
-            .takeIf { snapshot.accounts.isNotEmpty() || snapshot.debts.isNotEmpty() || snapshot.assetBook.visible.isNotEmpty() },
+            .takeIf { snapshot.accounts.isNotEmpty() || snapshot.debts.isNotEmpty() || snapshot.assetBook.holdings.any { it.active } },
         Insight(Money(subtractIdr(income, expenses)), included.map(LedgerEntry::id)).takeIf { included.isNotEmpty() })
 }
 

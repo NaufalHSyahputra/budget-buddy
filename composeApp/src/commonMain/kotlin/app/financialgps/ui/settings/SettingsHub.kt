@@ -183,7 +183,7 @@ internal fun SettingsPane(
     }
 
     when (section) {
-        SettingsSection.AUTOMATION -> Unit
+        SettingsSection.AUTOMATION, SettingsSection.FEATURES -> Unit
         SettingsSection.CYCLE_AND_HOME -> {
             SettingsGroup("Financial Cycle") {
                 SettingsRow(

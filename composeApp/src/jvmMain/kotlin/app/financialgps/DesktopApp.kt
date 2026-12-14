@@ -102,7 +102,8 @@ private fun androidx.compose.ui.window.ApplicationScope.DesktopWindow(
             value = withContext(Dispatchers.IO) { runCatching {
                 val database = File(desktopDatabasePath())
                 FinanceStore(database.absolutePath,
-                    automationKeys = DesktopSyncSecrets(database.parentFile.resolve("automation-vault").toPath()))
+                    automationKeys = DesktopSyncSecrets(database.parentFile.resolve("automation-vault").toPath()),
+                    featurePlatform = app.financialgps.domain.FeaturePlatform.DESKTOP)
             } }
         }
         val focus = remember { ReceiptTextInputFocus() }

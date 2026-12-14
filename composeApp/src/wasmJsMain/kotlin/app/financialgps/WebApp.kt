@@ -33,7 +33,8 @@ fun main() {
         ready = {
             runCatching {
                 loadBrowserDatabase()
-                val store = FinanceStore(BROWSER_DATABASE, automationKeys = BrowserAutomationSecrets)
+                val store = FinanceStore(BROWSER_DATABASE, automationKeys = BrowserAutomationSecrets,
+                    featurePlatform = app.financialgps.domain.FeaturePlatform.WEB)
                 val inbox = AppLaunchInbox()
                 AppDeepLinkRouter.parse(launchQuery())?.takeUnless { it is app.financialgps.quickactions.AppRoute.Automation ||
                     it == app.financialgps.quickactions.AppRoute.Voice }?.let { inbox.route(it, ::clearLaunchQuery) }

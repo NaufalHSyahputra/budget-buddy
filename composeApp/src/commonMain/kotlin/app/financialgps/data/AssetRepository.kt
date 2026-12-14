@@ -33,7 +33,7 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalUuidApi::class)
 internal class AssetRepository(private val store: FinanceStore, private val clock: Clock) {
     private fun FinanceQueries.requireAvailable(type: AssetType) {
-        if (type.group == AssetGroup.INVESTMENT) check(readFeatureFlags().getValue(FeatureFlag.INVESTMENTS))
+        if (type.group == AssetGroup.INVESTMENT) check(store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS))
     }
 
     fun create(
@@ -165,8 +165,13 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
             if (rollover) 0L else current.principal, profit = interest, profitAffectsWallet = !compound)
     }
 
-    fun updatePreferences(transform: (AssetPreferences) -> AssetPreferences) = store.write {
-        savePreferences(transform(readAssetPreferences()))
+    fun updatePreferences(confirmAutoSync: Boolean = false, transform: (AssetPreferences) -> AssetPreferences) = store.write {
+        val current = readAssetPreferences()
+        val updated = transform(current)
+        savePreferences(updated)
+        if (current.refreshRequiresConfirmation && (confirmAutoSync || !updated.autoSync)) {
+            putFeatureFlag(GOLD_REFRESH_REQUIRES_CONFIRMATION, 0L)
+        }
     }
 
     private fun FinanceQueries.savePreferences(settings: AssetPreferences) {
@@ -179,7 +184,8 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
 
     fun cachePrices(price: GoldPrice, endpoint: String, manual: Boolean = true) = store.write {
         val preferences = readAssetPreferences()
-        require(readFeatureFlags().getValue(FeatureFlag.INVESTMENTS) && preferences.baseUrl == endpoint && (manual || preferences.autoSync))
+        val allowed = if (manual) store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS) else preferences.automaticRefreshEnabled
+        require(allowed && preferences.baseUrl == endpoint)
         val before = readGoldPrices()
         val cached = before[price.source]
         if (cached != null && (cached.date > price.date || cached.fetchedAt > price.fetchedAt)) return@write

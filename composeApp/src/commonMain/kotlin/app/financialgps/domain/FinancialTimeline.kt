@@ -66,7 +66,8 @@ internal fun financialTimeline(snapshot: FinanceSnapshot, period: IntelligencePe
                 Money(debt.remaining), plannedStatus(due, today),
                 if (debt.direction == DebtDirection.BORROW) TimelineKind.BILL else TimelineKind.INCOME))
         }
-        for (asset in snapshot.assetBook.visible) {
+        for (asset in snapshot.assetBook.holdings) {
+            if (!asset.active) continue
             val maturity = asset.details.maturity ?: continue
             if (maturity <= horizon) add(TimelineEvent("maturity:${asset.id}", maturity, asset.details.name,
                 Money(asset.principal), plannedStatus(maturity, today), TimelineKind.SAVINGS))

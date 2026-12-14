@@ -156,9 +156,7 @@ internal object NetBalanceCalculator {
                 add(Event(debt.updatedAt, Long.MAX_VALUE, debt = debt.id to -(debt.principal - debt.repaid)))
             }
             book.events.forEach { event ->
-                if (event.group == AssetGroup.SAVINGS || book.investmentsEnabled) {
-                    add(Event(event.at, event.id, asset = event.group to event.valueDelta))
-                }
+                add(Event(event.at, event.id, asset = event.group to event.valueDelta))
             }
         }.sortedWith(compareByDescending<Event> { it.at }.thenByDescending { it.order })
     }

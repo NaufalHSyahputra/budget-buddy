@@ -59,12 +59,12 @@ internal object DashboardMetrics {
             val type = if (debt.direction == DebtDirection.BORROW) UpcomingKind.BORROW else UpcomingKind.LEND
             DashboardUpcoming(debt.id, type, debt.counterparty, date, debt.remaining)
         }
-        val maturities = if (book.investmentsEnabled) book.holdings.mapNotNull { asset ->
+        val maturities = book.holdings.mapNotNull { asset ->
             val maturity = asset.details.maturity
             if (asset.active && asset.details.type == AssetType.TIME_DEPOSIT && maturity != null) {
                 DashboardUpcoming(asset.id, UpcomingKind.DEPOSIT, asset.details.name, maturity, asset.principal)
             } else null
-        } else emptyList()
+        }
         val recurringBills = recurring.filter { includeAllRecurring || it.series.type == TransactionType.EXPENSE }.map { (series, item) ->
             DashboardUpcoming(item.id, UpcomingKind.RECURRING, series.title, item.date, item.expected, series.walletId)
         }

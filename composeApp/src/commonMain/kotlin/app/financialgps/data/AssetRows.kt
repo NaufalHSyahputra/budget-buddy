@@ -12,6 +12,7 @@ import app.financialgps.domain.AssetGroup
 import app.financialgps.domain.AssetPreferences
 import app.financialgps.domain.AssetType
 import app.financialgps.domain.FeatureFlag
+import app.financialgps.domain.FeaturePlatform
 import app.financialgps.domain.GoldPrice
 import app.financialgps.domain.GoldSource
 import app.financialgps.domain.LedgerEntry
@@ -20,13 +21,11 @@ import app.financialgps.domain.UnitLabel
 import kotlinx.datetime.LocalDate
 import kotlin.time.Instant
 
-internal fun FinanceQueries.readFeatureFlags(): Map<FeatureFlag, Boolean> {
-    val saved = featureFlags().executeAsList().associate { it.key to (it.is_enabled != 0L) }
-    return FeatureFlag.entries.associateWith { saved[it.key] ?: it.defaultEnabled }
-}
-
 internal fun FinanceQueries.readAssetPreferences() = assetPreferences().executeAsOneOrNull()?.let {
-    AssetPreferences(it.auto_sync_gold_price != 0L, it.gold_price_base_url, it.maturity_reminders != 0L)
+    AssetPreferences(it.auto_sync_gold_price != 0L, it.gold_price_base_url, it.maturity_reminders != 0L,
+        it.auto_sync_gold_price != 0L && featureFlags().executeAsList().any {
+            flag -> flag.key == GOLD_REFRESH_REQUIRES_CONFIRMATION && flag.is_enabled == 1L
+        })
 } ?: AssetPreferences()
 
 internal fun FinanceQueries.readGoldPrices() = goldPrices().executeAsList().mapNotNull(Gold_price_cache::toQuote)
@@ -55,10 +54,10 @@ internal fun AssetEvents.toEvent() = AssetEvent(
     profit_affects_wallet != 0L, Instant.fromEpochMilliseconds(event_at),
 )
 
-internal fun FinanceQueries.readAssetBook(): AssetBook {
+internal fun FinanceQueries.readAssetBook(flags: Map<FeatureFlag, Boolean> = emptyMap()): AssetBook {
     val holdings = assets().executeAsList().map(Savings_investment_accounts::toHolding)
     val ids = holdings.mapTo(mutableSetOf()) { it.id }
-    return AssetBook(readFeatureFlags(), holdings,
+    return AssetBook(flags, holdings,
         assetEvents().executeAsList().filter { it.asset_id in ids }.map(AssetEvents::toEvent), readGoldPrices(), readAssetPreferences())
 }
 

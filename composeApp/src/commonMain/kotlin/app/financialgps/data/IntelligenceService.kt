@@ -26,18 +26,22 @@ internal class IntelligenceService(private val store: FinanceStore) {
         return summarize(revision, snapshot, period)
     }
 
-    fun overview(period: IntelligencePeriod): IntelligenceOverview {
+    fun overview(period: IntelligencePeriod, includeTimeline: Boolean = true,
+        includeAnomalies: Boolean = true, includeSubscriptions: Boolean = true,
+    ): IntelligenceOverview {
         val (revision, snapshot, local) = withDatabaseLock {
             val snapshot = store.intelligenceSnapshot(period)
             Triple(store.revision.value, snapshot, store.intelligenceLocal.state(snapshot.pendingStagingCount))
         }
         val recurring = snapshot.recurringSeries.activeMerchantKeys()
-        return IntelligenceOverview(summarize(revision, snapshot, period), financialTimeline(snapshot, period), local,
-            spendingAnomalies(snapshot.ledger, snapshot.categories, local.merchants,
-                period.asOf, period.zone, local.preferences, recurring).filterNot { it.fingerprint in local.dismissed },
-            subscriptions(snapshot.ledger, snapshot.categories, local.merchants,
+        val briefing = if (includeTimeline) financialTimeline(snapshot, period)
+            else FinancialBriefing(emptyList(), snapshot.pendingStagingCount, emptyList())
+        val anomalies = if (includeAnomalies) spendingAnomalies(snapshot.ledger, snapshot.categories, local.merchants,
+            period.asOf, period.zone, local.preferences, recurring).filterNot { it.fingerprint in local.dismissed } else emptyList()
+        val candidates = if (includeSubscriptions) subscriptions(snapshot.ledger, snapshot.categories, local.merchants,
                 period.asOf, period.zone, recurring, snapshot.activeIntelligenceWallets())
-                .filterNot { it.isSuppressedBy(local.dismissed[it.fingerprint]) },
+                .filterNot { it.isSuppressedBy(local.dismissed[it.fingerprint]) } else emptyList()
+        return IntelligenceOverview(summarize(revision, snapshot, period), briefing, local, anomalies, candidates,
             snapshot.ledger.associateBy(LedgerEntry::id))
     }
 
@@ -67,7 +71,7 @@ internal fun FinanceStore.intelligenceSnapshot(period: IntelligencePeriod): Fina
     val start = minOf(dates.start, asOf.plusDays(-365), budgetStart, added.mapNotNull { it.draft.start }.minOrNull() ?: asOf)
     val ledgerRange = DateRange(start, asOf).inTimeZone(zone)
     val history = dates.inTimeZone(zone)
-    val assetBook = readAssetBook()
+    val assetBook = readAssetBook(featureFlags.flagsState.value)
     val ledger = ledgerEntries(intelligenceTransactions(ledgerRange.start.databaseBoundary(),
         ledgerRange.endExclusive.databaseBoundary()).executeAsList(), assetBook.events)
     val olderBudgetIds = added.filter { it.draft.start == null }.map { it.id }

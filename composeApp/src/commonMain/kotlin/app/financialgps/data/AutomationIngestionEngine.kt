@@ -81,7 +81,6 @@ internal class AutomationIngestionEngine(
             val settings = automationSettings()
             pruneStagingTransactions(clock.now().toEpochMilliseconds() - settings.retentionDays * RECURRING_WINDOW_MS)
         }
-        loadKey()
     }
 
     suspend fun key(regenerate: Boolean = false): String = keyLock.withLock {

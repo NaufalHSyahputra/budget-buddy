@@ -136,7 +136,7 @@ internal fun TransactionEntryDialogs(
     receiptPlatform: ReceiptPlatform,
     onClose: () -> Unit,
     onDetailed: (EntryRequest) -> Unit,
-    onVoice: () -> Unit,
+    onVoice: (() -> Unit)?,
     onBuildRule: (TransactionDetails) -> Unit,
     onMakeRecurring: (LedgerEntry) -> Unit,
     onEditParent: (Long) -> Unit,

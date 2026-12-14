@@ -32,6 +32,7 @@ import app.financialgps.domain.MissingCategorySuggestion
 import app.financialgps.domain.SmartCategorizationEngine
 import app.financialgps.domain.TemplateDetails
 import app.financialgps.domain.ThemePreference
+import app.financialgps.domain.FeaturePlatform
 import app.financialgps.domain.TransactionDetails
 import app.financialgps.domain.TransactionTemplate
 import app.financialgps.domain.TransactionType
@@ -67,6 +68,7 @@ class FinanceStore internal constructor(
     databasePath: String,
     automationKeys: SyncSecretStorage,
     private val clock: Clock = Clock.System,
+    internal val featurePlatform: FeaturePlatform = FeaturePlatform.ANDROID,
 ) {
     constructor(databasePath: String, clock: Clock = Clock.System) :
         this(databasePath, InMemoryAutomationKeys(), clock)
@@ -107,7 +109,7 @@ class FinanceStore internal constructor(
     internal val automation = AutomationIngestionEngine(this, clock, automationKeys)
 
     internal fun snapshot(): FinanceSnapshot = read {
-        val assetBook = readAssetBook()
+        val assetBook = readAssetBook(featureFlags.flagsState.value)
         FinanceSnapshot(
             accounts().executeAsList().map(Accounts::toDomain),
             categories().executeAsList().map(Categories::toDomain),

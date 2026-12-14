@@ -4,6 +4,7 @@ import app.financialgps.data.FinanceStore
 import app.financialgps.data.storageDispatcher
 import app.financialgps.domain.AccentTheme
 import app.financialgps.domain.AppSettings
+import app.financialgps.domain.FeatureFlag
 import app.financialgps.domain.MaskedIdr
 import app.financialgps.domain.ThemePreference
 import app.financialgps.domain.TransactionTemplate
@@ -11,7 +12,10 @@ import app.financialgps.domain.TransactionType
 import app.financialgps.domain.formatIdr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -35,6 +39,7 @@ internal data class WidgetSnapshot(
     val privacyMaskEnabled: Boolean = false,
     val pinnedTemplates: List<WidgetTemplateItem> = emptyList(),
     val accentTheme: AccentTheme = AccentTheme.CLASSIC_PERIWINKLE,
+    val widgetsEnabled: Boolean = true,
 )
 
 internal interface ShortcutSyncService {
@@ -71,15 +76,23 @@ internal suspend fun ShortcutSyncService.observe(store: FinanceStore) {
         .map { AppSettings(themeMode = it.themeMode, accentTheme = it.accentTheme,
             defaultPrivacyMask = it.defaultPrivacyMask, onboardingCompleted = it.onboardingCompleted) }
         .distinctUntilChanged()
-    combine(settings, store.templateRevision) { settings, _ ->
-        settings to withContext(storageDispatcher) { store.listTemplates() }
-    }.collect { (settings, templates) ->
+    suspend fun push(snapshot: WidgetSnapshot) {
         try {
-            pushSnapshot(shortcutSnapshot(settings, templates))
+            pushSnapshot(snapshot)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // A launcher can be unavailable independently of the app and its SQLite data.
         }
+    }
+    suspend fun observeTemplates(scanAvailability: Flow<Boolean> = flowOf(true)) {
+        combine(settings, store.templateRevision, scanAvailability) { current, _, _ ->
+            shortcutSnapshot(current, withContext(storageDispatcher) { store.listTemplates() })
+        }.collect(::push)
+    }
+    if (!store.featureFlags.supports(FeatureFlag.WIDGETS)) observeTemplates()
+    else store.featureFlags.observe(FeatureFlag.WIDGETS).collectLatest { enabled ->
+        if (enabled) observeTemplates(store.featureFlags.observe(FeatureFlag.OCR))
+        else push(WidgetSnapshot(privacyMaskEnabled = true, widgetsEnabled = false))
     }
 }
