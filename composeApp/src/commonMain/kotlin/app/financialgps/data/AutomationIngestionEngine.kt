@@ -341,13 +341,19 @@ internal class AutomationIngestionEngine(
                 (amounts.size > 1 && !hasTransferFee)
         } else false
 
-        val (ruleDraft, trustedMerchant) = categorize(
+        val (categorized, trustedMerchant) = categorize(
             if (uncertainVoice) resolved.copy(hash = hash, amount = 0, adminFee = 0)
             else resolved.copy(hash = hash), directory, zone,
         )
+        val ruleDraft = if (source == AutomationSource.NOTIFICATION) {
+            val alertNote = resolved.note
+            categorized.copy(note = categorized.note?.takeUnless { it == alertNote }
+                ?.let { text -> if (alertNote == null) text else text.removePrefix("$alertNote · ") })
+        } else categorized
         val recurring = recurringMatch(ruleDraft, zone)
         val reason = validation ?: ruleDraft.reviewReason ?: when {
             uncertainVoice -> "Check the spoken amount"
+            source == AutomationSource.NOTIFICATION && ruleDraft.tier == ClassifierTier.LOCAL_SLM -> "Check the suggested wallet and transaction type"
             repeated -> "Similar capture needs review"
             statement != null || !payload.autoPost || !uri -> null
             !ruleDraft.isComplete(directory) -> "Review the wallet, category, and amount"
@@ -362,31 +368,27 @@ internal class AutomationIngestionEngine(
         val at = candidate.eventAt.toEpochMilliseconds()
         val nearby = stagingTransactionsAround(at - TRANSFER_WINDOW_MS, at + TRANSFER_WINDOW_MS)
             .executeAsList().map(Staging_transactions::toDraft)
-        val similarCaptures = similarCrossSourceCaptures(candidate, nearby)
-        val candidateReferences = if (similarCaptures.isEmpty()) emptySet() else candidate.transactionReferences()
-        val possibleDuplicates = similarCaptures.mapNotNull { previous ->
-            val previousReferences = previous.transactionReferences()
-            val sharedReference = candidateReferences.any { it in previousReferences }
-            if (candidateReferences.isNotEmpty() && previousReferences.isNotEmpty() && !sharedReference) null
-            else previous to sharedReference
-        }
-        val hasDuplicate = possibleDuplicates.count { it.second } == 1
-        val pairs = if (!structured && statement == null && reason == null && recurring == null && possibleDuplicates.isEmpty()) nearby.asSequence()
-            .filter { it.status == StagingStatus.PENDING && it.reviewReason == null && it.occurrence == null && !it.source.isStructured }
+        val evidence = candidate.notificationEvidence(payload.notificationKey)
+        val possibleDuplicates = similarCrossSourceCaptures(evidence, nearby)
+        val recurringAlreadyPaid = recurring?.occurrence?.status == OccurrenceStatus.PAID
+        val hasPossibleDuplicate = duplicateEvidence(evidence, nearby, recurring).isNotEmpty()
+        val pairable = reason == null || reason == notificationTransferReview
+        val pairs = if (!structured && statement == null && pairable && recurring == null && !hasPossibleDuplicate) nearby.asSequence()
+            .filter { it.status == StagingStatus.PENDING && (it.reviewReason == null || it.reviewReason == notificationTransferReview) &&
+                it.occurrence == null && !it.source.isStructured }
             .mapNotNull { previous -> transferPair(candidate, previous, directory)?.let { previous to it } }
             .toList() else emptyList()
         val pair = pairs.singleOrNull()
         val (reviewReason, draftsRequiringReview) = when {
-            !hasDuplicate && possibleDuplicates.isNotEmpty() -> "Possible duplicate from another source" to possibleDuplicates.map { it.first }
+            hasPossibleDuplicate -> possibleDuplicateReason to possibleDuplicates
             pairs.size > 1 -> "Multiple possible transfer matches" to pairs.map { it.first }
             else -> null to emptyList()
         }
 
-        val final = if (reviewReason == null) pair?.second ?: candidate
-            else candidate.copy(reviewReason = reason ?: reviewReason, confidence = 0.0)
+        val final = if (reviewReason == null) (pair?.second?.copy(reviewReason = null) ?: candidate).notificationEvidence(payload.notificationKey)
+            else evidence.copy(reviewReason = reason ?: reviewReason, confidence = 0.0)
         val duplicateReason = when {
-            recurring?.occurrence?.status == OccurrenceStatus.PAID -> "Already recorded by recurring schedule"
-            hasDuplicate -> "Already captured from another source"
+            recurringAlreadyPaid && !candidate.isPaymentCapture -> "Already recorded by recurring schedule"
             else -> null
         }
         val decision = decideAutomationPosting(
@@ -443,32 +445,59 @@ internal class AutomationIngestionEngine(
 
     fun confirm(id: String, zone: TimeZone = TimeZone.currentSystemDefault()): Boolean = store.write {
         val draft = stagingTransaction(id).executeAsOneOrNull()?.toDraft() ?: return@write false
+        if (draft.isUnclassifiedRefund()) return@write false
         require(draft.isComplete(directory())) { "Complete this draft before confirming" }
-        confirm(draft, clock.now(), zone)
+        val recurring = recurringMatch(draft, zone)
+        if (duplicateEvidence(draft, recurring = recurring).isNotEmpty()) {
+            markStagingForReview(possibleDuplicateReason, draft.id)
+            return@write false
+        }
+        if (draft.source == AutomationSource.NOTIFICATION && draft.reviewReason != null) return@write false
+        confirm(draft, clock.now(), zone, recurring)
     }
 
-    fun confirmEdited(id: String, details: TransactionDetails, person: String?, lent: Long, zone: TimeZone): Boolean = store.write {
+    fun reviewDuplicates(id: String, zone: TimeZone): Set<String> = store.read {
+        val draft = stagingTransaction(id).executeAsOneOrNull()?.toDraft() ?: return@read emptySet()
+        duplicateEvidence(draft, recurring = if (draft.isPaymentCapture) recurringMatch(draft, zone) else null)
+    }
+
+    fun confirmEdited(id: String, details: TransactionDetails, person: String?, lent: Long, zone: TimeZone,
+        reviewedDuplicates: Set<String> = emptySet(),
+    ): Boolean = store.write {
         val old = stagingTransaction(id).executeAsOneOrNull()?.toDraft() ?: return@write false
+        if (old.isUnclassifiedRefund()) return@write false
         val draft = old.copy(type = DraftType.valueOf(details.type.name), amount = details.amount, adminFee = details.adminFee,
             from = details.accountId.takeUnless { details.type == TransactionType.INCOME },
             to = if (details.type == TransactionType.INCOME) details.accountId else details.toAccountId,
-            category = details.categoryId, merchant = details.title ?: old.merchant, note = details.note,
+            category = details.categoryId, merchant = details.title, note = details.note,
             person = person, lent = lent, eventAt = details.transactionAt, budget = details.addedBudgetId,
             excludeFromBudget = details.excludeFromBudget || old.excludeFromBudget)
         require(draft.isComplete(directory())) { "Complete this draft before confirming" }
         update(draft)
-        confirm(draft, clock.now(), zone)
+        val recurring = recurringMatch(draft, zone)
+        if (!reviewedDuplicates.containsAll(duplicateEvidence(draft, recurring = recurring))) {
+            markStagingForReview(possibleDuplicateReason, draft.id)
+            return@write false
+        }
+        confirm(draft, clock.now(), zone, recurring)
     }
 
     fun approveAll(zone: TimeZone = TimeZone.currentSystemDefault()): Int = store.write {
         val drafts = pendingStagingTransactions().executeAsList().map(Staging_transactions::toDraft)
         val now = clock.now()
-        drafts.count { draft -> draft.confidence >= 0.85 && draft.isComplete(directory()) && confirm(draft, now, zone) }
+        val directory = directory()
+        drafts.count { draft -> !draft.isPaymentCapture && draft.reviewReason == null &&
+            draft.confidence >= 0.85 && draft.isComplete(directory) && confirm(draft, now, zone) }
     }
 
-    private fun FinanceQueries.confirm(draft: StagingDraft, now: Instant, zone: TimeZone): Boolean {
-        val match = recurringMatch(draft, zone)
+    private fun FinanceQueries.confirm(draft: StagingDraft, now: Instant, zone: TimeZone,
+        match: RecurringItem? = recurringMatch(draft, zone),
+    ): Boolean {
         if (match?.occurrence?.status == OccurrenceStatus.PAID) {
+            if (draft.isPaymentCapture) {
+                post(draft.copy(occurrence = null), now, zone, StagingStatus.CONFIRMED)
+                return true
+            }
             dismiss(draft.id, "Already recorded by recurring schedule")
             return false
         }
@@ -478,6 +507,7 @@ internal class AutomationIngestionEngine(
 
     private fun FinanceQueries.post(draft: StagingDraft, now: Instant, zone: TimeZone, status: StagingStatus) {
         val userConfirmed = status == StagingStatus.CONFIRMED
+        require(userConfirmed || draft.source != AutomationSource.NOTIFICATION)
         val transaction = when (draft.type) {
             DraftType.DEBT -> with(store) {
                 createDebt(checkNotNull(draft.direction), checkNotNull(draft.person), draft.amount, checkNotNull(draft.wallet),
@@ -651,6 +681,36 @@ internal class AutomationIngestionEngine(
         return recurringCollision(draft, items, zone, ledger::get)
     }
 
+    private fun FinanceQueries.duplicateEvidence(draft: StagingDraft, nearby: List<StagingDraft>? = null,
+        recurring: RecurringItem? = null,
+    ): Set<String> {
+        if (!draft.isPaymentCapture || draft.amount <= 0 || draft.wallet == null) return emptySet()
+        val at = draft.eventAt.toEpochMilliseconds()
+        val start = at - TRANSFER_WINDOW_MS
+        val end = at + TRANSFER_WINDOW_MS
+        val captures = nearby ?: stagingTransactionsAround(start, end).executeAsList().map(Staging_transactions::toDraft)
+        val references = draft.transactionReferences()
+        return buildSet {
+            if (recurring?.occurrence?.status == OccurrenceStatus.PAID) add("occurrence:${recurring.occurrence.id}")
+            for (match in similarCrossSourceCaptures(draft, captures)) add("draft:${match.id}")
+            val merchant = merchantKey(draft.merchant)
+            if (merchant != null || draft.type == DraftType.TRANSFER) {
+                val conflicting = if (references.isEmpty()) emptySet() else stagingTransactionsAround(start, end).executeAsList()
+                    .mapNotNull { row ->
+                        val prior = row.toDraft().transactionReferences()
+                        row.posted_tx_id?.takeIf { prior.isNotEmpty() && prior.none(references::contains) }
+                    }.toSet()
+                for (row in automationLedgerAround(start, end).executeAsList()) if (
+                    row.amount == draft.amount && row.type == draft.type.name && row.account_id == draft.wallet &&
+                    row.to_account_id == draft.to.takeIf { draft.type == DraftType.TRANSFER } &&
+                    row.admin_fee == (draft.adminFee.takeIf { draft.type == DraftType.TRANSFER } ?: 0L) &&
+                    (draft.type == DraftType.TRANSFER || merchant in listOfNotNull(merchantKey(row.title), merchantKey(row.raw_merchant))) &&
+                    (conflicting.isEmpty() || automationTransactionIdentity(row.id).executeAsOneOrNull() !in conflicting)
+                ) add("ledger:${row.id}")
+            }
+        }
+    }
+
     private fun FinanceQueries.insert(draft: StagingDraft) = with(draft) {
         insertStagingTransaction(id, source.name, sourceApp, raw, hash, type.name, amount, adminFee, from, to, pocket,
             category, excludeFromBudget.flag(), direction?.name, person, lent, merchant, note, confidence, tier.name,
@@ -682,13 +742,39 @@ internal class AutomationIngestionEngine(
 
 private val AutomationSource.isStructured get() = this == AutomationSource.URI_TX || this == AutomationSource.URI_TEMPLATE
 
+private const val possibleDuplicateReason = "Possible duplicate payment. Compare before saving."
+
+private val StagingDraft.isPaymentCapture get() = source == AutomationSource.NOTIFICATION ||
+    source == AutomationSource.OCR_SHARE && sourceApp != "statement"
+
+private val savedNotificationKey = Regex("""(?m)^notification-key-sha256 ([a-f0-9]{64})$""")
+
+private fun StagingDraft.notificationEvidence(notificationKey: String?): StagingDraft {
+    if (source != AutomationSource.NOTIFICATION) return this
+    val keyHash = notificationKey?.encodeUtf8()?.sha256()?.hex()
+    val references = transactionReferences().take(5)
+    return copy(raw = buildString {
+        if (keyHash != null) appendLine("notification-key-sha256 $keyHash")
+        for (reference in references) appendLine("reference-sha256 $reference")
+    }.trimEnd())
+}
+
 private fun similarCrossSourceCaptures(candidate: StagingDraft, others: List<StagingDraft>): List<StagingDraft> {
-    val key = merchantKey(candidate.merchant) ?: return emptyList()
-    if (candidate.source !in setOf(AutomationSource.NOTIFICATION, AutomationSource.OCR_SHARE)) return emptyList()
+    if (!candidate.isPaymentCapture || candidate.amount <= 0 || candidate.wallet == null) return emptyList()
+    val merchant = merchantKey(candidate.merchant)
+    val references = candidate.transactionReferences()
+    val notificationKey = savedNotificationKey.find(candidate.raw)?.groupValues?.get(1)
     return others.filter {
-        it.source != candidate.source && it.source in setOf(AutomationSource.NOTIFICATION, AutomationSource.OCR_SHARE) &&
-            candidate.amount > 0 && candidate.amount == it.amount && candidate.adminFee == it.adminFee && candidate.type == it.type &&
-            candidate.wallet != null && candidate.wallet == it.wallet && candidate.to == it.to && key == merchantKey(it.merchant)
+        if (it.id == candidate.id || !it.isPaymentCapture || candidate.amount != it.amount || candidate.adminFee != it.adminFee ||
+            candidate.type != it.type) return@filter false
+        val previousReferences = it.transactionReferences()
+        val sharedReference = references.any { reference -> reference in previousReferences }
+        if (references.isNotEmpty() && previousReferences.isNotEmpty() && !sharedReference) return@filter false
+        val newSource = it.source != candidate.source || it.sourceApp != candidate.sourceApp
+        val sameNotificationKey = notificationKey != null && it.sourceApp == candidate.sourceApp &&
+            notificationKey == savedNotificationKey.find(it.raw)?.groupValues?.get(1)
+        sharedReference || sameNotificationKey || (newSource && candidate.wallet == it.wallet && candidate.to == it.to &&
+            merchant != null && merchant == merchantKey(it.merchant))
     }
 }
 

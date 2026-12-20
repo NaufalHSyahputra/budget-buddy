@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import app.financialgps.automation.*
 import app.financialgps.data.AutomationInboxState
 import app.financialgps.domain.DebtDirection
+import app.financialgps.domain.TransactionType
 import app.financialgps.resources.*
 import app.financialgps.ui.components.*
 import app.financialgps.ui.navigation.KeyboardAction
@@ -18,6 +19,8 @@ import app.financialgps.ui.navigation.workspaceRow
 import app.financialgps.ui.navigation.workspaceSelectionId
 import app.financialgps.ui.theme.LocalAppTypography
 import app.financialgps.ui.theme.tabularNumerals
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 @Composable
 internal fun AutomationBanner(count: Int, open: () -> Unit) {
@@ -28,7 +31,7 @@ internal fun AutomationBanner(count: Int, open: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FinanceIcon(Res.drawable.ph_tray_arrow_down, 24.dp, colors.primary)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SingleLineText("Automation Inbox", style = LocalAppTypography.current.titleMd)
+            SingleLineText("Review drafts", style = LocalAppTypography.current.titleMd)
                 SingleLineText(if (count == 1) "1 draft to review" else "$count drafts to review",
                     style = LocalAppTypography.current.bodySm, color = colors.onSurfaceVariant)
             }
@@ -42,32 +45,31 @@ internal fun AutomationBanner(count: Int, open: () -> Unit) {
 internal fun StagingInboxScreen(
     state: AutomationInboxState, busy: Boolean, masked: Boolean,
     onSettings: () -> Unit, onConfirm: (StagingDraft) -> Unit, onEdit: (StagingDraft) -> Unit,
-    onDismiss: (StagingDraft) -> Unit, onUpdate: (StagingDraft) -> Unit, onApproveAll: () -> Unit,
+    onDismiss: (StagingDraft) -> Unit, onUpdate: (StagingDraft) -> Unit, zone: TimeZone,
 ) {
     val drafts = state.drafts
     val directory = state.directory
     val ids = drafts.map(StagingDraft::id)
     var selected by remember { mutableStateOf<String?>(null) }
     val focused = drafts.firstOrNull { it.id == selected }
+    fun canEdit(draft: StagingDraft) = !masked && !draft.isUnclassifiedRefund()
+    fun canConfirm(draft: StagingDraft) = canEdit(draft) && draft.isComplete(directory) &&
+        (draft.source != AutomationSource.NOTIFICATION && draft.source != AutomationSource.OCR_SHARE || draft.reviewReason == null)
     WorkspaceKeyboardActions { action ->
         when (action) {
             KeyboardAction.PREVIOUS_ROW, KeyboardAction.NEXT_ROW -> {
                 selected = workspaceSelectionId(ids, selected, if (action == KeyboardAction.NEXT_ROW) 1 else -1)
                 selected != null
             }
-            KeyboardAction.EDIT -> focused?.let { if (!busy) onEdit(it); true } ?: false
+            KeyboardAction.EDIT -> focused?.let { if (!busy && canEdit(it)) onEdit(it); true } ?: false
             KeyboardAction.DELETE_ROW -> focused?.let { if (!busy) onDismiss(it); true } ?: false
-            KeyboardAction.CONFIRM_ROW -> focused?.takeIf { it.isComplete(directory) }?.let { if (!busy) onConfirm(it); true } ?: false
+            KeyboardAction.CONFIRM_ROW -> focused?.takeIf(::canConfirm)?.let { if (!busy) onConfirm(it); true } ?: false
             else -> false
         }
     }
     if (drafts.isEmpty()) {
         MascotEmptyState(MascotEmptyContext.AUTOMATION, onAction = onSettings, enabled = !busy)
         return
-    }
-    val ready = drafts.count { it.confidence >= 0.85 && it.isComplete(directory) }
-    if (ready > 0) {
-        PrimaryButton("Approve All ($ready)", onApproveAll, enabled = !busy)
     }
     for (draft in drafts) {
         key(draft.id) {
@@ -78,20 +80,25 @@ internal fun StagingInboxScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             SingleLineText((if (masked) null else draft.merchant) ?: draft.type.label(), style = LocalAppTypography.current.titleMd)
-                            SingleLineText(draft.source.label(), style = LocalAppTypography.current.bodySm, color = colors.onSurfaceVariant)
+                            val source = if (draft.source == AutomationSource.NOTIFICATION) draft.sourceApp?.let { pkg ->
+                                state.monitoredApps[pkg]?.name?.takeIf(String::isNotBlank) ?: pkg
+                            } else draft.source.label()
+                            val context = if (masked) draft.source.label() else listOfNotNull(source, draft.type.label(),
+                                draft.eventAt.toLocalDateTime(zone).date.toString()).joinToString(" · ")
+                            SingleLineText(context, style = LocalAppTypography.current.bodySm, color = colors.onSurfaceVariant)
                         }
                         if (masked || draft.amount > 0) PrivacyAmountText(draft.amount, masked)
                         else Text("Set amount", style = LocalAppTypography.current.labelLg.tabularNumerals())
                     }
-                    draft.reviewReason?.let { reason ->
+                    (if (draft.isUnclassifiedRefund()) "Refund needs separate reconciliation" else draft.reviewReason)?.let { reason ->
                         Text(if (masked) "Needs review" else reason, style = LocalAppTypography.current.bodySm,
                             color = colors.onSurfaceVariant)
                     }
-                    if (!masked) DraftChoices(draft, directory, !busy, onUpdate)
+                    if (canEdit(draft)) DraftChoices(draft, directory, !busy, onUpdate)
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         TextButton({ onDismiss(draft) }, enabled = !busy) { Text("Dismiss") }
-                        TextButton({ onEdit(draft) }, enabled = !busy) { Text("Edit") }
-                        Button({ onConfirm(draft) }, enabled = !busy && draft.isComplete(directory)) { Text("Confirm") }
+                        TextButton({ onEdit(draft) }, enabled = !busy && canEdit(draft)) { Text("Edit") }
+                        Button({ onConfirm(draft) }, enabled = !busy && canConfirm(draft)) { Text("Confirm") }
                     }
                 }
             }
@@ -135,6 +142,20 @@ internal fun EditIncompleteDraft(
     AdaptiveSheetOrDialog(true, close, "Edit draft") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(updated.type.label(), style = LocalAppTypography.current.titleMd)
+            if (updated.ledgerType != null) {
+                PickerRow("Transaction type", updated.type.label(), TransactionType.entries.map {
+                    it.ordinal.toLong() to DraftType.valueOf(it.name).label()
+                },
+                    { choice ->
+                        val type = DraftType.valueOf(TransactionType.entries[choice.toInt()].name)
+                        if (type != updated.type) {
+                            val wallet = updated.wallet
+                            updated = updated.copy(type = type, from = wallet.takeUnless { type == DraftType.INCOME },
+                                to = wallet.takeIf { type == DraftType.INCOME }, category = null)
+                            fee = "0"
+                        }
+                    }, !busy)
+            }
             OutlinedTextField(amount, { amount = it.filter(Char::isDigit).take(19) }, Modifier.fillMaxWidth(),
                 label = { Text("Amount (Rp)") }, singleLine = true, enabled = !busy)
             if (updated.type == DraftType.TRANSFER) {

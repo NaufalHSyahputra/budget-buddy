@@ -11,8 +11,8 @@ class SafeToSpendCalculatorTest {
 
     @Test
     fun releaseMetadataAndDailyAllowanceUseExactIntegerDivision() {
-        assertEquals("2.1.2", AppInfo.VERSION_NAME)
-        assertEquals(21, AppInfo.VERSION_CODE)
+        assertEquals("2.1.3", AppInfo.VERSION_NAME)
+        assertEquals(22, AppInfo.VERSION_CODE)
         val budget = budget(300_000, 100_000)
         val regular = series(20_003, today)
         val installment = series(100_000, payday.plusDays(-1)).copy(installment = InstallmentProgress(1_200_000, 12))

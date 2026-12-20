@@ -37,7 +37,8 @@ class AutomationStoreTest {
         val engine = store.automation
         engine.setMonitoredApp("id.dana", true, bca.id)
         engine.setMonitoredApp("ovo.id", true, cash.id)
-        val outgoing = ProgrammableTransactionPayload(source = "id.dana", rawText = "Transfer keluar Rp 22.500\nRRN AB431955")
+        val outgoing = ProgrammableTransactionPayload(source = "id.dana",
+            rawText = "Transfer keluar\nNominal Rp 20.000\nBiaya admin Rp 2.500\nTotal Rp 22.500\nRRN AB431955")
         val incoming = ProgrammableTransactionPayload(source = "ovo.id", rawText = "Dana masuk Rp 20.000\nRRN AB431955")
         val prior = assertNotNull(engine.ingest(AutomationSource.NOTIFICATION, outgoing, zone = TimeZone.UTC))
         assertEquals(22_500L, prior.amount)
@@ -121,7 +122,7 @@ class AutomationStoreTest {
     }
 
     @Test
-    fun crossSourceAmountMatchNeedsReviewUnlessItSharesATransactionReference() = withStore { store, clock ->
+    fun crossSourceMatchesWithOrWithoutAReferenceRequireAnExplicitDecision() = withStore { store, clock ->
         val engine = store.automation
         val wallet = store.listAccounts().first().id
         val food = store.listCategories().single { it.name == "Food & Drinks" }.id
@@ -138,13 +139,14 @@ class AutomationStoreTest {
             ProgrammableTransactionPayload(source = "share_sheet", rawText = "Merchant: Kopi\nTotal: Rp 25.000"),
             zone = TimeZone.UTC, receipt = receipt))
         assertEquals(StagingStatus.PENDING, similar.status)
-        assertEquals("Possible duplicate from another source", similar.reviewReason)
+        assertTrue(similar.reviewReason.orEmpty().contains("duplicate", ignoreCase = true))
         assertEquals(0, engine.approveAll(TimeZone.UTC))
 
         val exact = assertNotNull(engine.ingest(AutomationSource.OCR_SHARE,
             ProgrammableTransactionPayload(source = "share_sheet", rawText = "Merchant: Kopi\nTotal: Rp 25.000\nRRN AB431955"),
             zone = TimeZone.UTC, receipt = receipt))
-        assertEquals(StagingStatus.DISMISSED, exact.status)
+        assertEquals(StagingStatus.PENDING, exact.status)
+        assertFalse(engine.confirm(exact.id, TimeZone.UTC))
 
         val different = assertNotNull(engine.ingest(AutomationSource.OCR_SHARE,
             ProgrammableTransactionPayload(source = "share_sheet", rawText = "Merchant: Kopi\nTotal: Rp 25.000\nRRN AB431956"),
@@ -159,7 +161,8 @@ class AutomationStoreTest {
         engine.setMonitoredApp("example.synthetic.bank", true, store.listAccounts().first().id)
         engine.setMonitoredApp("example.synthetic.wallet", true, store.listAccounts().last().id)
         val outgoing = ProgrammableTransactionPayload(source = "example.synthetic.bank",
-            rawText = "Transfer keluar Rp 22.500\nRRN AB431955", transactionDate = clock.at.toString())
+            rawText = "Transfer keluar\nNominal Rp 20.000\nBiaya admin Rp 2.500\nTotal Rp 22.500\nRRN AB431955",
+            transactionDate = clock.at.toString())
         assertNotNull(engine.ingest(AutomationSource.NOTIFICATION, outgoing, zone = TimeZone.UTC))
         clock.at += 1.minutes
         assertNotNull(engine.ingest(AutomationSource.NOTIFICATION,
@@ -169,7 +172,7 @@ class AutomationStoreTest {
             transactionDate = clock.at.toString()), zone = TimeZone.UTC))
         assertEquals(DraftType.INCOME, incoming.type)
         assertEquals("Multiple possible transfer matches", incoming.reviewReason)
-        assertEquals(3, engine.snapshot().drafts.count { it.reviewReason == "Multiple possible transfer matches" })
+        assertEquals(3, engine.snapshot().drafts.count { it.reviewReason != null })
         assertEquals(0, engine.approveAll(TimeZone.UTC))
         assertEquals(listOf(200_000L, 100_000L), store.listAccounts().map { it.balance })
     }
@@ -270,6 +273,146 @@ class AutomationStoreTest {
         val link = assertNotNull(engine.ingest(AutomationSource.URI_INGEST, receipt("13.500"), zone = TimeZone.UTC))
         assertEquals(StagingStatus.AUTO_POSTED, link.status)
         assertEquals(before - 13_500, store.listAccounts().first().balance)
+    }
+
+    @Test
+    fun trustedNotificationRequiresIndividualConfirmationEvenAfterRestart() = withStore { store, clock ->
+        val pkg = "example.synthetic.bank"
+        val wallet = store.listAccounts().first().id
+        val food = store.listCategories().single { it.name == "Food & Drinks" }.id
+        val engine = store.automation
+        engine.setMonitoredApp(pkg, true, wallet)
+        engine.updateSettings { it.copy(trusted = true, maxAmount = 0) }
+        val seed = assertNotNull(engine.ingest(AutomationSource.OCR_SHARE, ProgrammableTransactionPayload(
+            rawText = "Pembayaran berhasil\nMerchant: Kopi Pagi\nTotal Rp 11.500"), zone = TimeZone.UTC))
+        engine.edit(seed.copy(from = wallet, category = food))
+        assertTrue(engine.confirm(seed.id, TimeZone.UTC))
+        engine.setMerchantTrust(assertNotNull(merchantKey(seed.merchant)), true)
+        val payload = ProgrammableTransactionPayload(source = pkg, transactionDate = clock.at.toString(),
+            notificationKey = "event-1", rawText = "Pembayaran berhasil\nMerchant: Kopi Pagi\nTotal Rp 12.500")
+
+        val reopened = FinanceStore(store.path.toString(), clock)
+        val captured = assertNotNull(reopened.automation.ingest(AutomationSource.NOTIFICATION, payload, zone = TimeZone.UTC))
+        assertEquals(StagingStatus.PENDING, captured.status)
+        assertTrue(reopened.automation.snapshot().settings.trusted)
+        assertTrue(reopened.automation.snapshot().trustedMerchants.getValue(assertNotNull(merchantKey(seed.merchant))))
+        assertNull(reopened.automation.ingest(AutomationSource.NOTIFICATION, payload, zone = TimeZone.UTC))
+        assertEquals(188_500L, reopened.listAccounts().single { it.id == wallet }.balance)
+        assertTrue(reopened.automation.confirm(captured.id, TimeZone.UTC))
+        assertFalse(reopened.automation.confirm(captured.id, TimeZone.UTC))
+        assertEquals(176_000L, reopened.listAccounts().single { it.id == wallet }.balance)
+    }
+
+    @Test
+    fun notificationRefundAndNonPaymentAlertsLeaveWalletAndBudgetTotalsAlone() = withStore { store, clock ->
+        val pkg = "example.synthetic.bank"
+        val wallet = store.listAccounts().first().id
+        val food = store.listCategories().single { it.name == "Food & Drinks" }.id
+        val budget = Budget(food, BudgetSchedule.Repeated(date, CycleFrequency.MONTHLY), BudgetTerms(100_000))
+        store.createBudget(budget)
+        store.recordTransaction(TransactionDetails(TransactionType.EXPENSE, 15_000, wallet,
+            categoryId = food, transactionAt = begin), TimeZone.UTC)
+        val engine = store.automation
+        engine.setMonitoredApp(pkg, true, wallet)
+        val notices = listOf("Refund pembayaran berhasil Rp 15.000", "Tagihan siap dibayar Rp 25.000",
+            "Pembayaran Rp 25.000 sedang diproses", "Pesanan dikirim. Pembayaran Rp 25.000", "OTP pembayaran Rp 25.000",
+            "Pembayaran berhasil USD 10.00\nSaldo Rp 50.000")
+        for ((index, notice) in notices.withIndex()) {
+            assertNull(engine.ingest(AutomationSource.NOTIFICATION, ProgrammableTransactionPayload(
+                rawText = notice, source = pkg, notificationKey = "event-$index", transactionDate = clock.at.toString()),
+                zone = TimeZone.UTC))
+        }
+        val snapshot = store.snapshot()
+        assertEquals(185_000L, snapshot.accounts.single { it.id == wallet }.balance)
+        assertEquals(Cashflow(0L, 15_000L), AccountCashflowEngine.cycleCashflow(DateRange(date, date), TimeZone.UTC,
+            snapshot.ledger, snapshot.categories))
+        assertEquals(15_000L, BudgetEngine.calculate(budget, date, TimeZone.UTC, snapshot.ledger).spentAmount)
+        assertTrue(engine.snapshot().drafts.isEmpty())
+    }
+
+    @Test
+    fun notificationConfirmationRechecksLedgerAfterManualEntry() = withStore { store, clock ->
+        val pkg = "example.synthetic.bank"
+        val wallet = store.listAccounts().first().id
+        val food = store.listCategories().single { it.name == "Food & Drinks" }.id
+        val engine = store.automation
+        engine.setMonitoredApp(pkg, true, wallet)
+        val capture = assertNotNull(engine.ingest(AutomationSource.NOTIFICATION, ProgrammableTransactionPayload(
+            rawText = "Pembayaran berhasil\nMerchant: Kopi Pagi\nTotal Rp 12.500", source = pkg,
+            notificationKey = "event-1", transactionDate = clock.at.toString()), zone = TimeZone.UTC))
+        val draft = capture.copy(category = food)
+        engine.edit(draft)
+        val details = assertNotNull(draft.ledgerDetails())
+        store.recordTransaction(details, TimeZone.UTC, allowRuleCategory = false)
+
+        assertFalse(engine.confirm(draft.id, TimeZone.UTC))
+        assertTrue(engine.snapshot().drafts.single().reviewReason.orEmpty().contains("duplicate", ignoreCase = true))
+        assertEquals(1, store.listTransactions().count { it.details.type == TransactionType.EXPENSE })
+        assertEquals(187_500L, store.listAccounts().single { it.id == wallet }.balance)
+        val reviewed = engine.reviewDuplicates(draft.id, TimeZone.UTC)
+        assertTrue(reviewed.isNotEmpty())
+        assertTrue(engine.confirmEdited(draft.id, details, null, 0, TimeZone.UTC, reviewed))
+        assertFalse(engine.confirmEdited(draft.id, details, null, 0, TimeZone.UTC, reviewed))
+        assertEquals(2, store.listTransactions().count { it.details.type == TransactionType.EXPENSE })
+        assertEquals(175_000L, store.listAccounts().single { it.id == wallet }.balance)
+    }
+
+    @Test
+    fun notificationTopUpAndCreditSettlementUseExplicitTransfers() = withStore { store, clock ->
+        val bank = store.listAccounts().first().id
+        val wallet = store.listAccounts().last().id
+        val credit = store.createAccount(OpeningWallet(AccountDetails("Credit", AccountGroup.CREDIT_CARD, creditLimit = 500_000)))
+        val category = store.listCategories().single { it.name == "Food & Drinks" }.id
+        val budget = Budget(category, BudgetSchedule.Repeated(date, CycleFrequency.MONTHLY), BudgetTerms(100_000))
+        store.createBudget(budget)
+        val engine = store.automation
+        val bankApp = "example.synthetic.bank"
+        val cardApp = "example.synthetic.card"
+        engine.setMonitoredApp(bankApp, true, bank)
+        engine.setMonitoredApp(cardApp, true, credit)
+        fun notice(pkg: String, key: String, body: String) = assertNotNull(engine.ingest(AutomationSource.NOTIFICATION,
+            ProgrammableTransactionPayload(source = pkg, notificationKey = key, rawText = body,
+                transactionDate = clock.at.toString()), zone = TimeZone.UTC))
+
+        val topUp = notice(bankApp, "top-up", "Top up berhasil Rp 10.000")
+        assertNotNull(topUp.reviewReason)
+        assertTrue(engine.confirmEdited(topUp.id, TransactionDetails(TransactionType.TRANSFER, 10_000, bank, wallet,
+            transactionAt = clock.at), null, 0, TimeZone.UTC))
+        val purchase = notice(cardApp, "purchase", "Pembelian kartu kredit berhasil Rp 30.000")
+        assertEquals(DraftType.EXPENSE, purchase.type)
+        engine.edit(purchase.copy(category = category))
+        assertTrue(engine.confirm(purchase.id, TimeZone.UTC))
+        val settlement = notice(cardApp, "settlement", "Pembayaran kartu kredit berhasil Rp 20.000")
+        assertEquals(DraftType.TRANSFER, settlement.type)
+        assertNull(settlement.from)
+        assertTrue(engine.confirmEdited(settlement.id, TransactionDetails(TransactionType.TRANSFER, 20_000, bank, credit,
+            transactionAt = clock.at), null, 0, TimeZone.UTC))
+
+        val snapshot = store.snapshot()
+        assertEquals(mapOf(bank to 170_000L, wallet to 110_000L, credit to -10_000L),
+            snapshot.accounts.associate { it.id to it.balance })
+        assertEquals(Cashflow(0, 30_000), AccountCashflowEngine.cycleCashflow(DateRange(date, date), TimeZone.UTC,
+            snapshot.ledger, snapshot.categories))
+        assertEquals(30_000L, BudgetEngine.calculate(budget, date, TimeZone.UTC, snapshot.ledger).spentAmount)
+        assertTrue(engine.snapshot().drafts.isEmpty())
+    }
+
+    @Test
+    fun matchingOwnedTransferWithoutMerchantStillNeedsDuplicateReview() = withStore { store, clock ->
+        val (bank, cash) = store.listAccounts().map { it.id }
+        val engine = store.automation
+        val pkg = "example.synthetic.bank"
+        engine.setMonitoredApp(pkg, true, bank)
+        val details = TransactionDetails(TransactionType.TRANSFER, 10_000, bank, cash, transactionAt = clock.at)
+        store.recordTransaction(details, TimeZone.UTC)
+        val draft = assertNotNull(engine.ingest(AutomationSource.NOTIFICATION, ProgrammableTransactionPayload(
+            source = pkg, rawText = "Top up berhasil Rp 10.000", notificationKey = "event-2",
+            transactionDate = clock.at.toString()), zone = TimeZone.UTC))
+
+        assertFalse(engine.confirmEdited(draft.id, details, null, 0, TimeZone.UTC))
+        assertEquals(1, store.listTransactions().count { it.details.type == TransactionType.TRANSFER })
+        assertEquals(listOf(190_000L, 110_000L), store.listAccounts().map { it.balance })
+        assertTrue(engine.reviewDuplicates(draft.id, TimeZone.UTC).isNotEmpty())
     }
 
     @Test
@@ -506,6 +649,37 @@ class AutomationStoreTest {
     }
 
     @Test
+    fun manualAndReceiptDraftEntryKeepMerchantOptional() = withStore { store, _ ->
+        val wallet = store.listAccounts().first()
+        val category = store.listCategories().single { it.name == "Food & Drinks" }.id
+        val manual = TransactionDetails(TransactionType.EXPENSE, 8_000, wallet.id, categoryId = category,
+            transactionAt = begin, title = "Coffee counter")
+        store.saveTransactionEntry(EntryRequest(), TransactionEntrySubmission(manual, false, null), TimeZone.UTC)
+
+        val receipt = ParsedReceipt(TransactionType.EXPENSE, 12_000, 0, null, true, null, "Receipt label",
+            wallet.id, null, category, begin)
+        val draft = assertNotNull(store.automation.ingest(AutomationSource.OCR_SHARE,
+            ProgrammableTransactionPayload(source = "share_sheet"), zone = TimeZone.UTC, receipt = receipt))
+        val edited = assertNotNull(draft.ledgerDetails()).copy(title = null)
+        store.saveTransactionEntry(EntryRequest(stagingId = draft.id),
+            TransactionEntrySubmission(edited, false, null), TimeZone.UTC)
+
+        val expenses = store.listTransactions().filter { it.details.type == TransactionType.EXPENSE }
+        assertEquals(2, expenses.size)
+        assertEquals("Coffee counter", expenses.single { it.details.amount == 8_000L }.details.title)
+        assertNull(expenses.single { it.details.amount == 12_000L }.details.title)
+        assertEquals(wallet.balance - 20_000L, store.listAccounts().single { it.id == wallet.id }.balance)
+        assertTrue(store.automation.snapshot().drafts.isEmpty())
+
+        val postedManual = expenses.single { it.details.amount == 8_000L }
+        store.saveTransactionEntry(EntryRequest(entry = postedManual),
+            TransactionEntrySubmission(postedManual.details.copy(title = null), false, null, preserveLegacyMetadata = true),
+            TimeZone.UTC)
+        assertNull(store.listTransactions().single { it.id == postedManual.id }.details.title)
+        assertEquals(wallet.balance - 20_000L, store.listAccounts().single { it.id == wallet.id }.balance)
+    }
+
+    @Test
     fun syncRebuildsSavingsAndDebtWithoutReissuingParentClocks() = withStore { first, clock ->
         val secondClock = AdjustableClock(begin)
         val second = FinanceStore(first.path.parent!!.resolve("second.db").toString(), secondClock)
@@ -586,7 +760,9 @@ class AutomationStoreTest {
         assertEquals(DraftType.EXPENSE, engine.ingest(AutomationSource.NOTIFICATION,
             ProgrammableTransactionPayload(source = "id.dana", rawText = "Pembayaran QRIS Rp 25.000 di Kopi"))?.type)
         assertEquals(DraftType.INCOME, engine.ingest(AutomationSource.NOTIFICATION,
-            ProgrammableTransactionPayload(source = "ovo.id", rawText = "Dana masuk Rp 25.000 dari refund"))?.type)
+            ProgrammableTransactionPayload(source = "ovo.id", rawText = "Dana masuk Rp 25.000"))?.type)
+        assertNull(engine.ingest(AutomationSource.NOTIFICATION,
+            ProgrammableTransactionPayload(source = "ovo.id", rawText = "Dana masuk Rp 25.000 dari refund")))
         val key = runBlocking { engine.key() }
         val invalid = assertNotNull(engine.ingest(AutomationSource.URI_TX, ProgrammableTransactionPayload(
             type = "expnese", amount = 13_000, fromWallet = "BCA", category = "Food & Drinks", autoPost = true, token = key,

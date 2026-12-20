@@ -3,8 +3,8 @@ package app.financialgps.ui.reports
 import app.financialgps.ui.components.WalletPickerBadge
 import app.financialgps.ui.components.SelectionRow
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -26,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +84,31 @@ internal data class ReportsSelection(
     val breakdown: TransactionType = TransactionType.EXPENSE,
 )
 
+@Composable
+internal fun ReportPeriodPresets(window: ReportWindow, onSelect: (ReportPreset) -> Unit) {
+    val style = LocalAppTypography.current.labelSm.tabularNumerals()
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val spacing = AppSpacing.xs
+    val minWidth = with(density) {
+        ReportPreset.entries.maxOf { measurer.measure(it.label, style, maxLines = 1).size.width }.toDp() + spacing * 2
+    }.coerceAtLeast(AppSpacing.minimumTouchTarget)
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val columns = ((maxWidth + spacing) / (minWidth + spacing)).toInt().coerceIn(1, ReportPreset.entries.size)
+        Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+            for (presets in ReportPreset.entries.chunked(columns)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    for (preset in presets) {
+                        val active = window.preset == preset && (preset != ReportPreset.LAST_CYCLE || window.cyclesBack == 1)
+                        ChoiceChip(preset.label, active, enabled = true, minWidth = 48.dp, horizontalPadding = spacing,
+                            modifier = Modifier.weight(1f), wrapLabel = true) { onSelect(preset) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private sealed interface ReportContent {
     data class Overview(val cashflow: ReportCashflow) : ReportContent
     data class Balance(val position: NetBalanceReport) : ReportContent
@@ -106,18 +134,9 @@ internal fun ColumnScope.ReportsScreen(
     val colors = LocalAppColors.current
     ScreenHeader("Reports & Analysis") { PrivacyToggle(masked, onMask) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
-        ) {
-            ReportPreset.entries.forEach { preset ->
-                val active = selection.window.preset == preset &&
-                    (preset != ReportPreset.LAST_CYCLE || selection.window.cyclesBack == 1)
-                ChoiceChip(preset.label, active, enabled = true, minWidth = 48.dp, horizontalPadding = AppSpacing.xs) {
-                    if (preset == ReportPreset.CUSTOM) calendar = true
-                    else onSelect(selection.copy(window = ReportWindow(preset)))
-                }
-            }
+        ReportPeriodPresets(selection.window) { preset ->
+            if (preset == ReportPreset.CUSTOM) calendar = true
+            else onSelect(selection.copy(window = ReportWindow(preset)))
         }
         Row(
             Modifier.fillMaxWidth().background(colors.primaryContainer, AppShapes.md),

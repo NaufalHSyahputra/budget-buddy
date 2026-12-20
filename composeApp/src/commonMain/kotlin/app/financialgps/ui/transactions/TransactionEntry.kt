@@ -1,12 +1,17 @@
 package app.financialgps.ui.transactions
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import app.financialgps.data.FinanceStore
+import app.financialgps.data.isOrdinaryLedgerEntry
 import app.financialgps.domain.CategoryRuleDraft
 import app.financialgps.domain.InstallmentDraft
 import app.financialgps.domain.LedgerEntry
@@ -14,10 +19,12 @@ import app.financialgps.domain.MissingCategorySuggestion
 import app.financialgps.domain.TemplateDetails
 import app.financialgps.domain.TransactionDetails
 import app.financialgps.domain.TransactionType
+import app.financialgps.domain.formatIdr
 import app.financialgps.quickactions.AppLaunchEvent
 import app.financialgps.receipts.ReceiptLoadingSheet
 import app.financialgps.receipts.ReceiptPlatform
 import app.financialgps.receipts.ReceiptReview
+import app.financialgps.ui.components.WalletTextField
 import app.financialgps.ui.debts.ExpenseSplit
 import app.financialgps.ui.debts.NewLoan
 import app.financialgps.ui.navigation.FinanceScreenData
@@ -41,6 +48,7 @@ internal data class EntryRequest(
     val prefill: TransactionDetails? = null,
     val useDetailed: Boolean = false,
     val stagingId: String? = null,
+    val reviewedDuplicates: Set<String> = emptySet(),
     val initialSplit: ExpenseSplit? = null,
     val onSaved: (() -> Unit)? = null,
 )
@@ -101,6 +109,39 @@ internal data class TransactionEntrySubmission(
     val preserveLegacyMetadata: Boolean = false,
 )
 
+internal data class EntrySaveFeedback(val minimumRevision: Long, val walletId: Long) {
+    fun onSnapshot(revision: Long, balance: Long?): EntrySavedSnackbar? =
+        if (revision < minimumRevision) null else EntrySavedSnackbar(balance)
+}
+
+internal data class EntrySavedSnackbar(private val balance: Long?) : SnackbarVisuals {
+    override val message = "Transaction saved"
+    override val actionLabel: String? = null
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Short
+
+    fun displayMessage(masked: Boolean): String = if (masked || balance == null) message
+        else "$message · Wallet balance ${balance.formatIdr()}"
+}
+
+internal fun FinanceScreenData.recentEntry(
+    type: TransactionType? = null, wallet: Long? = null, category: Long? = null,
+): LedgerEntry? = snapshot.ledger.asSequence().filter { row ->
+    val details = row.details
+    val assignedCategory = categories[details.categoryId]
+    accounts[details.accountId]?.isArchived == false && isOrdinaryLedgerEntry(row, assignedCategory) &&
+        (type == null || details.type == type) && (wallet == null || details.accountId == wallet) &&
+        (category == null || details.categoryId == category) &&
+        (details.type == TransactionType.TRANSFER || assignedCategory?.let { !it.isHidden && it.type.name == details.type.name } == true)
+}.maxWithOrNull(compareBy(LedgerEntry::createdAt, LedgerEntry::id))
+
+internal fun FinanceScreenData.canUseTemplate(template: TemplateDetails): Boolean =
+    accounts[template.accountId]?.isArchived == false &&
+        (template.toAccountId == null || accounts[template.toAccountId]?.isArchived == false) &&
+        (template.categoryId == null || categories[template.categoryId]?.let {
+            !it.isHidden && it.type.name == template.type.name
+        } == true)
+
 internal class DraftNotPendingException : IllegalStateException("Draft is no longer pending")
 
 internal fun FinanceStore.saveTransactionEntry(
@@ -112,18 +153,25 @@ internal fun FinanceStore.saveTransactionEntry(
     val externalAccount = request.receipt?.parsed?.externalAccountKey
     when {
         request.stagingId != null -> {
-            if (!automation.confirmEdited(request.stagingId, details, split?.person, split?.amount ?: 0L, zone)) {
+            if (!automation.confirmEdited(request.stagingId, details, split?.person, split?.amount ?: 0L, zone,
+                    request.reviewedDuplicates)) {
                 throw DraftNotPendingException()
             }
         }
         request.entry != null -> editTransaction(
             request.entry.id, details, preserveLegacyMetadata = submission.preserveLegacyMetadata,
-            changeAddedBudget = true, zone = zone,
+            changeAddedBudget = true, zone = zone, changeTitle = true,
         )
         installment != null -> installments.create(details, installment, zone, allowRuleCategory)
         split != null -> splitExpense(details, split.person, split.amount, externalAccount, allowRuleCategory, zone)
         else -> recordTransaction(details, zone, externalAccount, allowRuleCategory)
     }
+}
+
+@Composable
+internal fun MerchantPayeeField(value: String, onChange: (String) -> Unit, enabled: Boolean) {
+    WalletTextField(value, onChange, "Merchant/Payee (optional)", Modifier.fillMaxWidth(),
+        placeholder = "Merchant/Payee (optional)", enabled = enabled)
 }
 
 @Composable

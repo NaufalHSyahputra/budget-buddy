@@ -25,6 +25,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import app.financialgps.data.RuleApplyScope
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +52,9 @@ import kotlinx.coroutines.withContext
 import app.financialgps.domain.UserCategoryRule
 import app.financialgps.domain.categoryDisplayName
 import app.financialgps.domain.formatIdr
+import app.financialgps.resources.Res
+import app.financialgps.resources.ph_dots_three_outline
+import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.LocalInsideFinanceCard
 import app.financialgps.ui.components.PrimaryButton
 import app.financialgps.ui.components.ScreenHeader
@@ -128,7 +132,9 @@ internal fun ColumnScope.CategoryRulesScreen(
     var menu by remember { mutableStateOf(false) }
     ScreenHeader("Auto-Categorize Rules", onBack) {
         Box {
-            TextButton(onClick = { menu = true }, enabled = !busy) { Text("Actions") }
+            IconButton(onClick = { menu = true }, enabled = !busy) {
+                FinanceIcon(Res.drawable.ph_dots_three_outline, 18.dp, LocalAppColors.current.onSurfaceVariant, "Rule actions")
+            }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Scan Past Transactions") }, onClick = {
                     menu = false
@@ -155,7 +161,7 @@ internal fun ColumnScope.CategoryRulesScreen(
     ) {
         if (tab == RulesTab.MINE) {
             if (rules.userRules.isEmpty()) item {
-                MascotEmptyState(MascotEmptyContext.RULES, onAction = { onOpenEditor(RuleEditorRequest()) }, enabled = !busy)
+                MascotEmptyState(MascotEmptyContext.RULES)
             }
             itemsIndexed(ordered, key = { _, rule -> rule.id }) { index, rule ->
                 val draft = rule.draft

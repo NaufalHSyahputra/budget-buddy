@@ -15,9 +15,10 @@ internal data class TransferRoute(val from: Long?, val to: Long?) {
             preferredTo: Long? = null,
         ): TransferRoute {
             val destination = preferredTo?.takeIf { it in walletIds }
+            if (preferredFrom != null && preferredFrom !in walletIds) return TransferRoute(null, destination)
             val source = preferredFrom?.takeIf { it in walletIds && it != destination }
                 ?: walletIds.firstOrNull { it != destination }
-            return TransferRoute(source, destination ?: walletIds.firstOrNull { it != source })
+            return TransferRoute(source, if (preferredTo == null) walletIds.firstOrNull { it != source } else destination)
         }
     }
 }

@@ -1,6 +1,7 @@
 package app.financialgps.quickactions
 
 import app.financialgps.domain.AppSettings
+import app.financialgps.domain.FeatureFlag
 import app.financialgps.domain.TemplateDetails
 import app.financialgps.domain.ThemePreference
 import app.financialgps.domain.TransactionTemplate
@@ -9,11 +10,32 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QuickActionsTest {
+    @Test
+    fun taggedWidgetLaunchesRecheckFeatureAvailabilityWhenDelivered() {
+        val inbox = AppLaunchInbox()
+        inbox.widgetRoute(AppRoute.New(QuickEntryType.EXPENSE))
+        val delivery = inbox.pending.value.single()
+        val expense = assertIs<AppLaunchEvent.Route>(delivery.event)
+        assertFalse(expense.available(receiptSupported = true) { false })
+        assertTrue(expense.available(receiptSupported = false) { it == FeatureFlag.WIDGETS })
+        assertFalse(inbox.take(delivery, onboardingCompleted = false))
+        assertTrue(inbox.take(delivery, onboardingCompleted = true))
+        assertFalse(inbox.take(delivery, onboardingCompleted = true))
+
+        inbox.widgetRoute(AppRoute.Scan)
+        val scan = assertIs<AppLaunchEvent.Route>(inbox.pending.value.single().event)
+        assertFalse(scan.available(receiptSupported = false) { it == FeatureFlag.WIDGETS })
+        assertTrue(scan.available(receiptSupported = true) { it == FeatureFlag.WIDGETS })
+        val normal = AppLaunchEvent.Route(AppRoute.New(QuickEntryType.INCOME), onTaken = null)
+        assertTrue(normal.available(receiptSupported = false) { false })
+    }
+
     @Test
     fun resolvesSupportedUriAndQueryRoutes() {
         QuickEntryType.entries.forEach { type ->

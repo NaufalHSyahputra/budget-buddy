@@ -51,6 +51,7 @@ class FinancialNotificationListener : NotificationListenerService() {
         if (pkg == packageName) return
         scope.launch {
             try {
+                if (packageName !in NotificationManagerCompat.getEnabledListenerPackages(this@FinancialNotificationListener)) return@launch
                 val store = AndroidFinanceStore.open(applicationContext)
                 if (!store.featureFlags.isEnabled(FeatureFlag.NOTIFICATIONS)) return@launch
                 val automation = store.automation
@@ -74,6 +75,11 @@ class FinancialNotificationListener : NotificationListenerService() {
                 Log.w("BudgetBuddyCapture", "INGESTION_FAILED")
             }
         }
+    }
+
+    override fun onListenerDisconnected() {
+        scope.coroutineContext.cancelChildren()
+        super.onListenerDisconnected()
     }
 
     override fun onDestroy() {

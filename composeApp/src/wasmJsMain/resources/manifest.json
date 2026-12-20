@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "BudgetBuddy",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "short_name": "BudgetBuddy",
   "share_target": {
     "action": "./share",

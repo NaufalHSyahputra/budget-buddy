@@ -81,7 +81,7 @@ internal fun RecurringScreen(
     SegmentedPillRow(RecurringTab.entries, tab, { tab = it }, RecurringTab::label, groupLabel = "Recurring types")
     SectionHeading(tab.title)
     if (regular.isEmpty() && installmentContent == null) {
-        MascotEmptyState(MascotEmptyContext.RECURRING, onAction = onAdd, enabled = !busy)
+        MascotEmptyState(MascotEmptyContext.RECURRING)
     } else if (plans.isEmpty()) {
         SingleLineText(if (tab == RecurringTab.INACTIVE) "Paused and inactive series appear here." else "No recurring entries in this tab.",
             style = typography.bodySm, color = colors.onSurfaceVariant)

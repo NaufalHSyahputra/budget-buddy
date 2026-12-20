@@ -122,7 +122,7 @@ internal fun ColumnScope.RecurringWorkspace(
                 }
             }
             if (plans.isEmpty() && installmentContent == null) {
-                MascotEmptyState(MascotEmptyContext.RECURRING, onAction = onAdd, enabled = !busy)
+                MascotEmptyState(MascotEmptyContext.RECURRING)
             } else if (visible.isEmpty()) {
                 SingleLineText("No ${filter.label.lowercase()} to show", style = type.bodySm, color = colors.onSurfaceVariant)
             }

@@ -176,6 +176,9 @@ import app.financialgps.ui.theme.AppSpacing
 import app.financialgps.ui.theme.LocalAppColors
 import app.financialgps.ui.theme.PresetColor
 import app.financialgps.ui.transactions.EntryRequest
+import app.financialgps.ui.transactions.EntrySaveFeedback
+import app.financialgps.ui.transactions.EntrySavedSnackbar
+import app.financialgps.ui.transactions.canUseTemplate
 import app.financialgps.ui.transactions.TransactionEntryDialogs
 import app.financialgps.ui.transactions.TransactionEntryState
 import app.financialgps.ui.transactions.DraftNotPendingException
@@ -216,6 +219,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 private sealed interface Page {
@@ -333,10 +337,11 @@ private fun MainShellContent(
         }
     }
     val dismissedReminders = remember(today) { mutableStateListOf<String>() }
-    val result by produceState<Result<FinanceScreenData>?>(null, store, revision, settings.paydayRule, today, zone) {
+    var dismissedReturnFor by remember(store) { mutableStateOf<LocalDate?>(null) }
+    val result by produceState<Result<Pair<Long, FinanceScreenData>>?>(null, store, revision, settings.paydayRule, today, zone) {
         value = withContext(storageDispatcher) {
             try {
-                Result.success(FinanceScreenData(store.snapshot(), settings, today, zone))
+                Result.success(revision to FinanceScreenData(store.snapshot(), settings, today, zone))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -344,7 +349,8 @@ private fun MainShellContent(
             }
         }
     }
-    val data = result?.getOrNull()
+    val snapshot = result?.getOrNull()
+    val data = snapshot?.second
     val automationPlatform = LocalAutomationPlatform.current
     val assistantSession by remember(store) { lazy { AssistantSession() } }
     val assistantEngine by remember(store, automationPlatform.localSlm, zone) {
@@ -360,6 +366,7 @@ private fun MainShellContent(
         automationOverlay is AutomationInboxOverlay.Draft
     val automationState = if (observingAutomation) rememberAutomationInboxState(store.automation).value else null
     var masked by remember(settings.defaultPrivacyMask) { mutableStateOf(settings.defaultPrivacyMask) }
+    var entrySaveFeedback by remember(store) { mutableStateOf<EntrySaveFeedback?>(null) }
     val widgetConfigs by store.dashboardWidgets.widgets.collectAsState()
     val showHeroSavingsRate by store.dashboardWidgets.showHeroSavingsRate.collectAsState()
     var customizingHome by remember { mutableStateOf(false) }
@@ -401,6 +408,16 @@ private fun MainShellContent(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(entrySaveFeedback, result) {
+        val pendingFeedback = entrySaveFeedback ?: return@LaunchedEffect
+        val feedback = snapshot?.let { (snapshotRevision, screen) ->
+            pendingFeedback.onSnapshot(snapshotRevision, screen.accounts[pendingFeedback.walletId]?.balance)
+        } ?: EntrySavedSnackbar(null).takeIf { result?.isFailure == true }
+        if (feedback != null) {
+            entrySaveFeedback = null
+            scope.launch { snackbar.showSnackbar(feedback) }
+        }
+    }
     val homeScroll = rememberScrollState()
     val moreScroll = rememberScrollState()
     val homeState = rememberSaveableStateHolder()
@@ -505,7 +522,17 @@ private fun MainShellContent(
     fun reviewStaging(draft: StagingDraft) {
         val details = draft.ledgerDetails()
         if (details != null && draft.lent == 0L) {
-            showEntry(EntryRequest(prefill = details, useDetailed = true, stagingId = draft.id))
+            scope.launch {
+                try {
+                    val duplicates = withContext(storageDispatcher) { store.automation.reviewDuplicates(draft.id, zone) }
+                    showEntry(EntryRequest(prefill = details, useDetailed = true, stagingId = draft.id,
+                        reviewedDuplicates = duplicates))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    snackbar.showSnackbar("Couldn't open the draft for review")
+                }
+            }
         } else automationOverlay = AutomationInboxOverlay.Draft(draft)
     }
 
@@ -607,12 +634,7 @@ private fun MainShellContent(
             launchInbox?.take(delivery, settings.onboardingCompleted) != true) return@LaunchedEffect
         val launch = delivery.event
         val disabled = when (launch) {
-            is AppLaunchEvent.Route -> when (launch.destination) {
-                AppRoute.Scan -> !receiptPlatform.supported
-                AppRoute.Voice -> !enabled(FeatureFlag.VOICE)
-                is AppRoute.Automation -> !enabled(FeatureFlag.URI_AUTOMATION)
-                else -> false
-            }
+            is AppLaunchEvent.Route -> !launch.available(receiptPlatform.supported, ::enabled)
             is AppLaunchEvent.Receipt, is AppLaunchEvent.ImageUnavailable -> !receiptPlatform.supported
             is AppLaunchEvent.Document -> !enabled(FeatureFlag.STATEMENT_IMPORT) &&
                 (!receiptPlatform.supported || !launch.shared || !launch.name.endsWith(".pdf", ignoreCase = true))
@@ -631,9 +653,14 @@ private fun MainShellContent(
                     startInDebt = route.type.transactionType == null,
                 ))
                 is AppRoute.Template -> {
-                    val template = screen.snapshot.templates.firstOrNull { it.id == route.id }
+                    val template = screen.snapshot.templates.firstOrNull { it.id == route.id && screen.canUseTemplate(it.details) }
+                    if (launch.fromWidget && masked) {
+                        select(MainTab.HOME)
+                        scope.launch { snackbar.showSnackbar("Open the template inside BudgetBuddy to review its details") }
+                        return@LaunchedEffect
+                    }
                     showEntry(EntryRequest(template = template?.details))
-                    if (template == null) scope.launch { snackbar.showSnackbar("Template no longer exists") }
+                    if (template == null) scope.launch { snackbar.showSnackbar("Template unavailable. Enter the transaction manually.") }
                 }
                 AppRoute.Voice -> openVoice()
                 is AppRoute.Automation -> dispatchAutomation(route.source, route.payload)
@@ -781,7 +808,7 @@ private fun MainShellContent(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: DraftNotPendingException) {
-                error = "This draft is no longer pending. Close the editor and check the Draft Inbox."
+                error = "This draft changed. Close the editor and check the Draft Inbox."
             } catch (_: Exception) {
                 error = message
             } finally {
@@ -1278,20 +1305,18 @@ private fun MainShellContent(
                                     }
                                     error?.let { SetupError(it) }
                                     automationState?.let { state ->
-                                        StagingInboxScreen(state, saving, masked,
+                                        StagingInboxScreen(state, saving, masked, zone = zone,
                                             onSettings = { open(Page.Settings(SettingsSection.AUTOMATION)) },
                                             onConfirm = { draft -> changeWithResult("Couldn’t confirm the draft. Check its details and try again.", {
                                                 store.automation.confirm(draft.id, zone)
                                             }) { posted ->
-                                                val message = if (posted) "Draft confirmed" else "This draft is no longer pending"
-                                                scope.launch { snackbar.showSnackbar(message) }
+                                                val wallet = draft.ledgerDetails()?.toAccountId ?: draft.wallet
+                                                if (posted && wallet != null) entrySaveFeedback = EntrySaveFeedback(store.revision.value, wallet)
+                                                else scope.launch { snackbar.showSnackbar(if (posted) "Draft confirmed" else "Check the current draft in the Inbox") }
                                             } },
                                             onEdit = ::reviewStaging,
                                             onDismiss = { draft -> change("Couldn’t dismiss the draft", { store.automation.dismiss(draft.id) }) },
                                             onUpdate = { draft -> change("Couldn’t update the draft", { store.automation.edit(draft) }) },
-                                            onApproveAll = { changeWithResult("Couldn’t approve the drafts", { store.automation.approveAll(zone) }) { count ->
-                                                scope.launch { snackbar.showSnackbar("$count drafts posted") }
-                                            } },
                                         )
                                     }
                                 }
@@ -1602,6 +1627,8 @@ private fun MainShellContent(
                                             eveningReminder = settings.dailyReminder.takeIf { reminders.fallbackBanner },
                                             onLog = { showEntry(EntryRequest()) },
                                             dismissedReminders = dismissedReminders,
+                                            dismissedReturnFor = dismissedReturnFor,
+                                            onDismissReturn = { dismissedReturnFor = it },
                                         )
                                     }
                                     MainTab.TRANSACTIONS -> {
@@ -1712,7 +1739,8 @@ private fun MainShellContent(
                         SingleLineText(label, style = LocalAppTypography.current.labelMd)
                     } }
                 }) {
-                    Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val message = (data.visuals as? EntrySavedSnackbar)?.displayMessage(masked) ?: data.visuals.message
+                    Text(message, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -2006,6 +2034,7 @@ private fun MainShellContent(
                 }) { milestone ->
                     if (!submission.keepOpen) transactionEntry.close()
                     done()
+                    entrySaveFeedback = EntrySaveFeedback(store.revision.value, details.toAccountId ?: details.accountId)
                     request.onSaved?.invoke()
                     offerRuleForSimilar(request.entry, details)
                     if (milestone) celebrate()

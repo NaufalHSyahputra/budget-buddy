@@ -202,20 +202,21 @@ internal fun SettingsPane(
                 }
                 ActiveCycleBanner(data.cycle, adjustment)
             }
+        }
 
+        SettingsSection.APPEARANCE -> {
+            AppearanceSettings(
+                settings,
+                onTheme = { theme -> saveSettings { it.copy(themeMode = theme) } },
+                onAccent = { accent -> saveSettings { it.copy(accentTheme = accent) } },
+                enabled = !busy,
+            )
             SettingsGroup("Home Layout") {
                 SettingsRow("Customize Home", Res.drawable.ph_sliders_horizontal, enabled = !busy, onClick = onCustomizeHome, preset = PresetColor.TEAL)
                 SettingsDivider()
                 SettingsRow("Optional Features", Res.drawable.ph_sparkle, enabled = !busy, onClick = onOptionalFeatures, preset = PresetColor.MAUVE)
             }
         }
-
-        SettingsSection.APPEARANCE -> AppearanceSettings(
-            settings,
-            onTheme = { theme -> saveSettings { it.copy(themeMode = theme) } },
-            onAccent = { accent -> saveSettings { it.copy(accentTheme = accent) } },
-            enabled = !busy,
-        )
 
         SettingsSection.PRIVACY -> PrivacySettings(
             settings.defaultPrivacyMask, { mask -> saveSettings { it.copy(defaultPrivacyMask = mask) } }, !busy,

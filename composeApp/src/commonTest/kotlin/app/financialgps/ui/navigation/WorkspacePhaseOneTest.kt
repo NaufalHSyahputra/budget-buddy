@@ -11,8 +11,8 @@ import kotlin.test.assertNull
 class WorkspacePhaseOneTest {
     @Test
     fun releaseAndWidthBoundaries() {
-        assertEquals("2.1.2", AppInfo.VERSION_NAME)
-        assertEquals(21, AppInfo.VERSION_CODE)
+        assertEquals("2.1.3", AppInfo.VERSION_NAME)
+        assertEquals(22, AppInfo.VERSION_CODE)
         val widths = mapOf(
             360f to AppWindowSizeClass.Compact,
             599.99f to AppWindowSizeClass.Compact,

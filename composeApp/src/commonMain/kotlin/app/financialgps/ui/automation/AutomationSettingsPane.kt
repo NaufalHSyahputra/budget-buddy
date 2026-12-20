@@ -121,9 +121,11 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
             }
         }
         FinanceCard {
-            Text(if (capture != null) "Notification auto-capture" else "Draft review", style = LocalAppTypography.current.titleMd)
+            Text(if (capture != null) "Payment notifications" else "Draft review", style = LocalAppTypography.current.titleMd)
             if (capture != null) {
-                AutomationToggle("Capture transactions from notifications", settings.captureNotifications, !busy) { enabled ->
+                Text("Capture from apps you select. Review drafts before they enter your ledger.",
+                    style = LocalAppTypography.current.bodySm)
+                AutomationToggle("Capture payment drafts", settings.captureNotifications, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(captureNotifications = enabled) } }
                 }
                 if (!capture.hasAccess) TextButton({ disclosure = true }) { Text("Grant notification access") }
@@ -137,7 +139,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                     val name = app.name.ifBlank { installed[packageName]?.label ?: monitoredFinancialApps[packageName] ?: packageName }
                     AutomationToggle(name, true, !busy) { change { engine.setMonitoredApp(packageName, false) } }
                     val wallets = state.directory.activeWallets.map { it.account.id to it.account.details.name }
-                    PickerRow("Default wallet", state.directory.wallet(app.walletId)?.details?.name,
+                    PickerRow("Suggested wallet", state.directory.wallet(app.walletId)?.details?.name,
                         listOf(0L to "Detect automatically") + wallets, { wallet ->
                             change { engine.setMonitoredApp(packageName, true, wallet.takeUnless { it == 0L }) }
                         }, !busy)
@@ -153,8 +155,8 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                 AutomationToggle("Enable automation sources", settings.enabled, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(enabled = enabled) } }
                 }
-                Text("Auto-save trusted transactions", style = LocalAppTypography.current.titleMd)
-                AutomationToggle("Auto-save trusted transactions", settings.trusted, !busy) { enabled ->
+                Text("Trusted automation links", style = LocalAppTypography.current.titleMd)
+                AutomationToggle("Auto-save trusted links", settings.trusted, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(trusted = enabled) } }
                 }
                 OutlinedTextField(amount, { amount = it.filter(Char::isDigit).take(19) }, Modifier.fillMaxWidth(),
@@ -212,7 +214,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
     if (disclosure && capture != null) {
         AlertDialog(
             onDismissRequest = { disclosure = false }, title = { Text("Allow notification capture?") },
-            text = { Text("BudgetBuddy reads transaction alerts only from the apps you select. Drafts and raw alert text stay on this device. Confirmed transactions can sync if you enabled your own database.") },
+            text = { Text("BudgetBuddy reads payment alerts from apps you select. Review drafts here before saving. Confirmed transactions can sync if you configured a database.") },
             confirmButton = { TextButton({ disclosure = false; capture.openAccessSettings() }) { Text("Open Android settings") } },
             dismissButton = { TextButton({ disclosure = false }) { Text("Cancel") } },
         )

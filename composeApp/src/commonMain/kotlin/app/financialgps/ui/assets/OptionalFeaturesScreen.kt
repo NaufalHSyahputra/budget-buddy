@@ -94,6 +94,7 @@ internal fun OptionalFeaturesScreen(
     if (showHeader) ScreenHeader("Manage features", onBack)
     Text("Choose the tools available on this installation. Saved records and existing obligations stay in your ledger.",
         style = typography.bodySm, color = colors.onSurfaceVariant)
+    SecondaryAction("Review defaults", { confirmDefaults = true }, enabled = !pending)
     FinanceCard(Modifier.fillMaxWidth(), padding = AppSpacing.md, spacing = 0.dp) {
         FeatureFlag.entries.filter(manager::supports).forEach { flag ->
             Row(
@@ -120,7 +121,6 @@ internal fun OptionalFeaturesScreen(
             }
         }
     }
-    SecondaryAction("Review recommended defaults", { confirmDefaults = true }, enabled = !pending)
     if (flags.getValue(FeatureFlag.INVESTMENTS) || preferences.autoSync || hasHoldings) {
         FinanceCard(Modifier.fillMaxWidth(), padding = AppSpacing.md) {
             SingleLineText("Investment Settings", style = typography.titleMd)

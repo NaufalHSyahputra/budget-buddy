@@ -36,6 +36,9 @@ import app.financialgps.ui.components.FormDivider
 import app.financialgps.domain.LedgerEntry
 import app.financialgps.domain.TransactionType
 import app.financialgps.domain.DateRange
+import app.financialgps.resources.Res
+import app.financialgps.resources.ph_sliders_horizontal
+import app.financialgps.resources.ph_wallet
 import app.financialgps.ui.components.*
 import app.financialgps.ui.navigation.FinanceScreenData
 import app.financialgps.ui.theme.AppSpacing
@@ -154,7 +157,7 @@ internal fun ColumnScope.TransactionsScreen(
     }
 
     ScreenHeader("Transactions") {
-        SecondaryAction("Filters", { showFilters = true })
+        HeaderButton(Res.drawable.ph_sliders_horizontal, "Transaction filters") { showFilters = true }
     }
     filters.report?.let { report ->
         FinanceCard(Modifier.fillMaxWidth(), padding = AppSpacing.sm, containerColor = colors.surfaceContainerLow) {
@@ -181,7 +184,7 @@ internal fun ColumnScope.TransactionsScreen(
             }) else if (workspace) ({ ShortcutKeycap("F") }) else null,
         )
         ChoiceMenu(walletOptions, ::chooseWallet) { open ->
-            SecondaryAction("Wallets", open)
+            HeaderButton(Res.drawable.ph_wallet, "Filter by wallet", open)
         }
     }
     SegmentedPillRow(HistoryType.entries, kind, {

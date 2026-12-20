@@ -192,7 +192,7 @@ private fun HubRows(items: List<MoreHubItem>, enabled: Boolean, onOpen: (MoreDes
         Column {
             items.forEachIndexed { index, item ->
                 if (index > 0) SettingsDivider()
-                HubRow(item.destination.title, item.destination.icon, item.summary, enabled = enabled, accentIcon = item.destination == MoreDestination.DEBTS) { onOpen(item.destination) }
+                HubRow(item.destination.title, item.destination.icon, item.summary, enabled = enabled) { onOpen(item.destination) }
             }
         }
     }
@@ -200,7 +200,7 @@ private fun HubRows(items: List<MoreHubItem>, enabled: Boolean, onOpen: (MoreDes
 
 @Composable
 internal fun HubRow(title: String, icon: DrawableResource, detail: String?, selected: Boolean = false,
-    enabled: Boolean = true, accentIcon: Boolean = false, onClick: () -> Unit,
+    enabled: Boolean = true, onClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
     Surface(onClick, Modifier.fillMaxWidth(), enabled = enabled,
@@ -208,7 +208,7 @@ internal fun HubRow(title: String, icon: DrawableResource, detail: String?, sele
         contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface) {
         Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (accentIcon) HubAccentIcon(icon) else FinanceIcon(icon, 18.dp, colors.onSurfaceVariant)
+            FinanceIcon(icon, 18.dp, colors.onSurfaceVariant)
             HubLabel(title, detail, Modifier.weight(1f))
             FinanceIcon(Res.drawable.ph_caret_right, 16.dp, colors.onSurfaceVariant)
         }

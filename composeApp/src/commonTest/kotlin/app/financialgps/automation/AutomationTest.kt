@@ -66,8 +66,8 @@ class AutomationTest {
 
     @Test
     fun shippedVersionAndSpokenAmounts() {
-        assertEquals("2.1.2", AppInfo.VERSION_NAME)
-        assertEquals(21, AppInfo.VERSION_CODE)
+        assertEquals("2.1.3", AppInfo.VERSION_NAME)
+        assertEquals(22, AppInfo.VERSION_CODE)
         assertEquals("25000, 25000, 1500000, 1500000", SpokenIndonesianNormalizer.normalize(
             "dua puluh lima ribu, 25 rebu, satu setengah juta, 1,5 juta"))
         assertEquals("admin 2500 dan 10000 2000 5000 1000 50000 100000",
@@ -163,13 +163,15 @@ class AutomationTest {
     fun transferPairsUseExactIdrAndTheFiveMinuteWindow() {
         val incoming = draft(DraftType.INCOME, 20_000, to = 2L).copy(raw = "Dana masuk\nRRN AB431955")
         for (fee in listOf(0L, 1_000L, 2_500L, 6_500L)) {
-            val outgoing = draft(DraftType.EXPENSE, 20_000 + fee, from = 1L).copy(eventAt = now + 5.minutes, raw = "Transfer keluar\nRRN AB431955")
+            val outgoing = draft(DraftType.EXPENSE, 20_000 + fee, from = 1L).copy(eventAt = now + 5.minutes,
+                raw = "Transfer keluar\nRRN AB431955", adminFee = fee)
             val paired = assertNotNull(transferPair(outgoing, incoming, directory))
             assertEquals(DraftType.TRANSFER, paired.type)
             assertEquals(20_000L, paired.amount)
             assertEquals(fee, paired.adminFee)
             assertEquals(1L, paired.from)
             assertEquals(2L, paired.to)
+            if (fee > 0) assertNull(transferPair(outgoing.copy(adminFee = 0), incoming, directory))
             assertNull(transferPair(outgoing.copy(eventAt = now + 6.minutes), incoming, directory))
             assertNull(transferPair(outgoing, incoming.copy(to = 1L), directory))
         }
