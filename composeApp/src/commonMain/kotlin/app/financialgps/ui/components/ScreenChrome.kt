@@ -9,6 +9,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -72,7 +76,7 @@ internal fun HeaderButton(icon: DrawableResource, label: String, onClick: () -> 
         return
     }
     Surface(
-        onClick = onClick, modifier = Modifier.size(AppSpacing.minimumTouchTarget), shape = AppShapes.pill,
+        onClick = onClick, modifier = Modifier.size(AppSpacing.minimumTouchTarget).semantics { role = Role.Button }, shape = AppShapes.pill,
         color = colors.surfaceContainer, border = BorderStroke(1.dp, colors.outline),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -170,21 +174,24 @@ internal fun ChoiceChip(
     enabled: Boolean,
     minWidth: androidx.compose.ui.unit.Dp = 60.dp,
     horizontalPadding: androidx.compose.ui.unit.Dp = AppSpacing.sm,
+    modifier: Modifier = Modifier,
+    wrapLabel: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
     Box(
-        Modifier.heightIn(min = AppSpacing.minimumTouchTarget).widthIn(min = minWidth, max = 140.dp)
+        modifier.heightIn(min = AppSpacing.minimumTouchTarget).widthIn(min = minWidth, max = 140.dp)
             .clip(AppShapes.md)
             .background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
             .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
-        SingleLineText(
+        Text(
             label, style = LocalAppTypography.current.labelSm.tabularNumerals(),
             color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Center, softWrap = wrapLabel,
+            maxLines = if (wrapLabel) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }

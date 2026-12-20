@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,12 +52,12 @@ import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.HeaderButton
 import app.financialgps.ui.components.PrivacyAmountText
 import app.financialgps.ui.components.PrivacyToggle
-import app.financialgps.ui.components.PrimaryButton
 import app.financialgps.ui.components.SecondaryAction
 import app.financialgps.ui.components.SectionHeading
 import app.financialgps.ui.components.SingleLineText
 import app.financialgps.ui.components.StatusPill
 import app.financialgps.ui.components.displayLabel
+import app.financialgps.ui.components.shortLabel
 import app.financialgps.ui.navigation.FinanceScreenData
 import app.financialgps.ui.navigation.LocalAppWindowSizeClass
 import app.financialgps.ui.theme.AppShapes
@@ -63,7 +66,12 @@ import app.financialgps.ui.theme.LocalAppColors
 import app.financialgps.ui.theme.LocalAppTypography
 import app.financialgps.ui.theme.tabularNumerals
 import app.financialgps.ui.transactions.LedgerRows
+import app.financialgps.ui.transactions.canUseTemplate
+import app.financialgps.ui.transactions.recentEntry
 import app.financialgps.ui.wallets.dueLabel
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
 
@@ -89,6 +97,8 @@ internal fun HomeLanding(
     eveningReminder: DailyReminderSettings?,
     onLog: () -> Unit,
     dismissedReminders: MutableList<String>,
+    dismissedReturnFor: LocalDate?,
+    onDismissReturn: (LocalDate) -> Unit,
 ) {
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
@@ -102,15 +112,13 @@ internal fun HomeLanding(
             SingleLineText("BudgetBuddy", style = typography.headlineMd)
             SingleLineText(data.cycle.displayLabel(), style = typography.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
         }
-        SecondaryAction("Customize", onCustomize, icon = Res.drawable.ph_sliders_horizontal)
+        if (workspace == null) HeaderButton(Res.drawable.ph_sliders_horizontal, "Customize Home", onCustomize)
+        else SecondaryAction("Customize", onCustomize, icon = Res.drawable.ph_sliders_horizontal)
     }
 
     syncStatus?.let { SingleLineText(it, style = typography.labelSm, color = colors.onSurfaceVariant) }
     if (simpleFinance) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-            PrimaryButton("Add transaction", onLog, Modifier.weight(1f))
-            onScan?.let { scan -> SecondaryAction("Scan receipt", scan, Modifier.weight(1f), icon = Res.drawable.ph_scan) }
-        }
+        onScan?.let { scan -> SecondaryAction("Scan receipt", scan, icon = Res.drawable.ph_scan) }
     } else if (onAssistant != null) {
         SecondaryAction("Financial assistant", onAssistant, icon = Res.drawable.ph_wallet)
     }
@@ -118,11 +126,28 @@ internal fun HomeLanding(
     if (workspace == null) HomeHero(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports)
     else ExecutiveStrip(data, masked, onMaskedChange, showSavingsRate, celebrating, onReports, workspace)
 
-    if (data.snapshot.templates.isNotEmpty()) {
+    if (simpleFinance) {
+        val lastRecorded = remember(data, dismissedReturnFor) { data.returnPromptDate(dismissedReturnFor) }
+        if (lastRecorded != null) {
+            FinanceCard(Modifier.fillMaxWidth(), padding = AppSpacing.sm) {
+                Text("Last recorded entry ${lastRecorded.shortLabel()}. Reports reflect recorded activity.",
+                    style = typography.bodySm, color = colors.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
+                    SecondaryAction("Continue today", { onDismissReturn(lastRecorded) })
+                    SecondaryAction("Transaction history", onTransactions)
+                    if (data.activeAccounts.isNotEmpty()) SecondaryAction("Review wallets", actions.wallets)
+                }
+            }
+        }
+    }
+
+    val templates = remember(data) { data.snapshot.templates.filter { data.canUseTemplate(it.details) } }
+    if (templates.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
             SingleLineText("Pinned Templates", style = typography.titleMd)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                items(data.snapshot.templates, key = { it.id }) { template ->
+                items(templates, key = { it.id }) { template ->
                     SecondaryAction(template.details.name, { onTemplate(template.details) }, Modifier.widthIn(max = 208.dp),
                         icon = Res.drawable.ph_push_pin, tactile = true)
                 }
@@ -178,6 +203,9 @@ internal fun HomeLanding(
         else LedgerRows(recent, data, onEntry, masked, showDate = true)
     }
 }
+
+internal fun FinanceScreenData.returnPromptDate(dismissedFor: LocalDate?): LocalDate? =
+    recentEntry()?.createdAt?.toLocalDateTime(zone)?.date?.takeIf { it != dismissedFor && it.daysUntil(today) >= 7 }
 
 internal fun FinanceScreenData.homeMascotMood(masked: Boolean, celebrating: Boolean) = when {
     celebrating -> MascotMood.CELEBRATING

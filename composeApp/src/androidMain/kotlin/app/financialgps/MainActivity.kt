@@ -28,6 +28,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.financialgps.quickactions.AppDeepLinkRouter
 import app.financialgps.quickactions.AppLaunchInbox
+import app.financialgps.quickactions.WIDGET_ROUTE_EXTRA
 import app.financialgps.quickactions.readReceiptUri
 import app.financialgps.quickactions.rememberReceiptPlatform
 import app.financialgps.quickactions.rememberShortcutSyncService
@@ -75,7 +76,10 @@ class MainActivity : ComponentActivity() {
                 "budgetbuddy://${link.substringAfter("://")}"
             } else link
             if (currentLink.startsWith("budgetbuddy://pair?data=")) quickLaunch.pairing.trySend(currentLink)
-            else AppDeepLinkRouter.parse(currentLink)?.let(quickLaunch.inbox::route)
+            else AppDeepLinkRouter.parse(currentLink)?.let { route ->
+                if (intent.getBooleanExtra(WIDGET_ROUTE_EXTRA, false)) quickLaunch.inbox.widgetRoute(route)
+                else quickLaunch.inbox.route(route)
+            }
         } else if (intent?.action == Intent.ACTION_SEND && (intent.type?.startsWith("image/") == true || intent.type == "application/pdf")) {
             val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri

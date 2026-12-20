@@ -106,18 +106,13 @@ internal fun ColumnScope.ReportsWorkspace(
 
     ScreenHeader("Reports & Analysis") { PrivacyToggle(masked, onMask) }
     FinanceCard(Modifier.fillMaxWidth(), padding = 8.dp, spacing = 8.dp) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            ReportPreset.entries.forEach { preset ->
-                val selected = selection.window.preset == preset && (preset != ReportPreset.LAST_CYCLE || selection.window.cyclesBack == 1)
-                ChoiceChip(preset.label, selected, true, minWidth = 44.dp, horizontalPadding = 8.dp) {
-                    if (preset == ReportPreset.CUSTOM) calendar = true else onSelect(selection.copy(window = ReportWindow(preset)))
-                }
-            }
-            if (selection.tab != ReportsTab.NET_BALANCE) {
-                val wallets = listOf(0L to "All Wallets") + data.snapshot.accounts.map { it.id to it.details.name }
-                ChoiceMenu(wallets, { id -> onSelect(selection.copy(wallet = id.takeUnless { it == 0L })) }) { open ->
-                    SecondaryAction(data.accounts[wallet]?.details?.name ?: "All Wallets", open, Modifier.widthIn(max = 144.dp))
-                }
+        ReportPeriodPresets(selection.window) { preset ->
+            if (preset == ReportPreset.CUSTOM) calendar = true else onSelect(selection.copy(window = ReportWindow(preset)))
+        }
+        if (selection.tab != ReportsTab.NET_BALANCE) {
+            val wallets = listOf(0L to "All Wallets") + data.snapshot.accounts.map { it.id to it.details.name }
+            ChoiceMenu(wallets, { id -> onSelect(selection.copy(wallet = id.takeUnless { it == 0L })) }) { open ->
+                SecondaryAction(data.accounts[wallet]?.details?.name ?: "All Wallets", open, Modifier.widthIn(max = 144.dp))
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {

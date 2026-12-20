@@ -63,7 +63,7 @@ internal fun KeyboardTransactionDialog(
     val wallets = data.activeAccounts
     val walletIds = wallets.map { it.id }
     val defaultSource = existing?.accountId ?: template?.accountId ?: request.source
-        ?: data.snapshot.ledger.firstOrNull { data.categories[it.details.categoryId]?.isSystem != true }?.details?.accountId
+        ?: data.recentEntry()?.details?.accountId
     val defaultDestination = existing?.toAccountId ?: template?.toAccountId ?: request.destination
     val initialTime = remember(request) { (existing?.transactionAt ?: Clock.System.now()).toLocalDateTime(data.zone) }
     var kind by remember(request) { mutableStateOf(existing?.type ?: template?.type ?: request.type) }
@@ -121,7 +121,7 @@ internal fun KeyboardTransactionDialog(
                 category = null
                 addedBudget = null
                 installments.reset()
-                batchMessage = "Saved ${row.amount.formatIdr()} · Ready for next"
+                batchMessage = "Saved · Ready for next"
                 amountFocusRequest++
             }
         }
@@ -156,7 +156,7 @@ internal fun KeyboardTransactionDialog(
             if (editing && existing?.excludeFromBudget == true) FinanceBadge("Excluded from budget")
             if (onBuildRule != null) SecondaryAction("Create Rule from Transaction", onBuildRule, Modifier.fillMaxWidth(), enabled = !busy)
             RupiahField("Amount", digits, { digits = it; batchMessage = null }, !busy, modifier = Modifier.focusRequester(amountFocus))
-            WalletTextField(merchant, { merchant = it }, "Title / Merchant", Modifier.fillMaxWidth(), "Title / Merchant", !busy)
+            MerchantPayeeField(merchant, { merchant = it }, !busy)
             if (!transfer) {
                 KeyboardLookup("Category", selectedCategory, categories.map { it.id to it.name.categoryDisplayName() },
                     !busy, onEnterClaim = { pickerClaimsEnter = it }) { category = it }

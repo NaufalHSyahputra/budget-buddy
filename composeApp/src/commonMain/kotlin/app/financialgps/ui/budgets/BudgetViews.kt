@@ -211,7 +211,7 @@ internal fun BudgetsScreen(
     val selection = workspaceSelection((active + upcoming + expired.takeIf { showExpired }.orEmpty())
         .map { it.stored.id }, onEdit)
     if (data.budgets.isEmpty()) {
-        MascotEmptyState(MascotEmptyContext.BUDGETS, onAction = onCreate)
+        MascotEmptyState(MascotEmptyContext.BUDGETS)
     } else if (active.isEmpty()) {
         Text("No active ${selected.label().lowercase()} budgets.", style = typography.bodyMd, color = colors.onSurfaceVariant)
     }

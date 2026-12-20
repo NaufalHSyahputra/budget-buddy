@@ -1,6 +1,7 @@
 package app.financialgps.quickactions
 
 import app.financialgps.domain.TransactionType
+import app.financialgps.domain.FeatureFlag
 import app.financialgps.automation.AutomationSource
 import app.financialgps.automation.ProgrammableTransactionPayload
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -146,7 +147,15 @@ internal object AppDeepLinkRouter {
 }
 
 internal sealed interface AppLaunchEvent {
-    class Route(val destination: AppRoute, val onTaken: (() -> Unit)?) : AppLaunchEvent
+    class Route(val destination: AppRoute, val onTaken: (() -> Unit)?, val fromWidget: Boolean = false) : AppLaunchEvent {
+        fun available(receiptSupported: Boolean, enabled: (FeatureFlag) -> Boolean): Boolean =
+            (!fromWidget || enabled(FeatureFlag.WIDGETS)) && when (destination) {
+                AppRoute.Scan -> receiptSupported
+                AppRoute.Voice -> enabled(FeatureFlag.VOICE)
+                is AppRoute.Automation -> enabled(FeatureFlag.URI_AUTOMATION)
+                else -> true
+            }
+    }
     class Document(val name: String, val bytes: ByteArray, val shared: Boolean) : AppLaunchEvent
     class Receipt(val bytes: ByteArray, val shared: Boolean = false) : AppLaunchEvent
     class ImageUnavailable : AppLaunchEvent
@@ -162,6 +171,7 @@ internal class AppLaunchInbox {
 
     fun setReady(value: Boolean) { ready.value = value }
     fun route(route: AppRoute, onTaken: (() -> Unit)? = null) = offer(AppLaunchEvent.Route(route, onTaken))
+    fun widgetRoute(route: AppRoute) = offer(AppLaunchEvent.Route(route, onTaken = null, fromWidget = true))
     fun receipt(bytes: ByteArray) = receipt(bytes, shared = false)
     fun receipt(bytes: ByteArray, shared: Boolean) = offer(AppLaunchEvent.Receipt(bytes, shared))
     fun document(name: String, bytes: ByteArray, shared: Boolean = false) = offer(AppLaunchEvent.Document(name, bytes, shared))

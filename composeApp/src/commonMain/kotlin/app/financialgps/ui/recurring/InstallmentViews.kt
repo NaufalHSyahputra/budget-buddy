@@ -25,7 +25,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 
 internal enum class RecurringView(val label: String) {
-    ALL("All"), REGULAR("Regular Bills"), INSTALLMENTS("Installments (Cicilan)"),
+    ALL("All"), REGULAR("Regular Bills"), INSTALLMENTS("Installments"),
 }
 
 internal enum class RecurringEditorMode(val label: String) {

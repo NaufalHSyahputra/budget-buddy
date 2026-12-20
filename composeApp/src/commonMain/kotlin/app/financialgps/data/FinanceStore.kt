@@ -352,7 +352,7 @@ class FinanceStore internal constructor(
 
     fun editTransaction(
         id: Long, details: TransactionDetails, preserveLegacyMetadata: Boolean = false, changeAddedBudget: Boolean = false,
-        zone: TimeZone = TimeZone.currentSystemDefault(),
+        zone: TimeZone = TimeZone.currentSystemDefault(), changeTitle: Boolean = false,
     ) = write {
         require(assetLink(id).executeAsOneOrNull() == null) { "This entry belongs to a holding" }
         val previous = requireLedger(id)
@@ -365,7 +365,7 @@ class FinanceStore internal constructor(
             recurringId = previous.details.recurringId,
             addedBudgetId = if (details.type != TransactionType.EXPENSE) null
                 else if (changeAddedBudget) details.addedBudgetId else previous.details.addedBudgetId,
-            title = details.title ?: previous.details.title.takeIf { preserveLegacyMetadata },
+            title = details.title ?: previous.details.title.takeIf { preserveLegacyMetadata && !changeTitle },
             spendingTag = if (preserveLegacyMetadata && details.type == TransactionType.EXPENSE)
                 previous.details.spendingTag else details.spendingTag,
         )

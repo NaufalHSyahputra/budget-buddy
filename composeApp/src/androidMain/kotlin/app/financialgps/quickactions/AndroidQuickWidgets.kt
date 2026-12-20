@@ -261,7 +261,10 @@ private fun ActionTile(context: Context, tile: Tile, color: ColorProvider, backg
     }
 }
 
+internal const val WIDGET_ROUTE_EXTRA = "app.financialgps.extra.WIDGET_ROUTE"
+
 private fun launchIntent(context: Context, route: AppRoute) =
     Intent(Intent.ACTION_VIEW, Uri.parse(AppDeepLinkRouter.uri(route)), context, MainActivity::class.java)
+        .putExtra(WIDGET_ROUTE_EXTRA, true)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
