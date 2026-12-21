@@ -1,0 +1,8 @@
+CREATE TABLE financial_preferences (
+    id TEXT NOT NULL PRIMARY KEY,
+    preference_value TEXT NOT NULL,
+    sync_id TEXT UNIQUE,
+    updated_hlc TEXT NOT NULL DEFAULT '',
+    deleted_at_epoch INTEGER,
+    origin_device_id TEXT NOT NULL DEFAULT ''
+);

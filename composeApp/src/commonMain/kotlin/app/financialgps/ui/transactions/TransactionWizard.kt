@@ -147,10 +147,13 @@ internal fun TransactionWizard(
     var lentDigits by remember(request) { mutableStateOf(request.initialSplit?.amount?.takeIf { it > 0 }?.toString().orEmpty()) }
     var addedBudget by remember(request) { mutableStateOf(existing?.addedBudgetId) }
     val installments = remember(request) { InstallmentFormState() }
-    val wallets = data.activeAccounts
+    val wallets = data.entryWallets
     val walletIds = wallets.map { it.id }
-    val templates = remember(data) { data.snapshot.templates.filter { data.canUseTemplate(it.details) } }
-    val suppliedSource = existing?.accountId ?: template?.accountId ?: parsed?.accountId ?: request.source
+    val templates = remember(data) {
+        if (data.enabled(app.financialgps.domain.FeatureFlag.TEMPLATES))
+            data.snapshot.templates.filter { data.canUseTemplate(it.details) } else emptyList()
+    }
+    val suppliedSource = existing?.accountId ?: request.source ?: template?.accountId ?: parsed?.accountId
     val suppliedDestination = existing?.toAccountId ?: template?.toAccountId ?: parsed?.toAccountId ?: request.destination
     var entryWallet by remember(request) {
         mutableStateOf(if (suppliedSource == null) defaultSource(data, suppliedDestination, initialAmount)
@@ -162,7 +165,7 @@ internal fun TransactionWizard(
         val suggested = TransferRoute.withDefaults(walletIds, preferredSource, suppliedDestination)
         mutableStateOf(if (parsed?.type == TransactionType.TRANSFER && suppliedDestination == null) suggested.copy(to = null) else suggested)
     }
-    var selectedCategory by remember(request) { mutableStateOf(template?.categoryId) }
+    var selectedCategory by remember(request) { mutableStateOf(request.category ?: template?.categoryId) }
     var overrideRule by remember(request) { mutableStateOf<CategoryRuleDraft?>(null) }
     val ruleSnackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -170,7 +173,7 @@ internal fun TransactionWizard(
     var calculator by remember(request) { mutableStateOf(false) }
     var note by remember(request) { mutableStateOf((existing?.note ?: template?.note ?: parsed?.note).orEmpty()) }
     var merchantPayee by remember(request) {
-        mutableStateOf((existing?.title ?: parsed?.title ?: existing?.rawMerchant ?: parsed?.merchantName).orEmpty())
+        mutableStateOf((existing?.title ?: existing?.rawMerchant ?: request.merchant?.alias ?: parsed?.title ?: parsed?.merchantName).orEmpty())
     }
     var recordReceiptFee by remember(request) { mutableStateOf(true) }
     val showReceiptFeeToggle = parsed?.matchedInternal == true && parsed.adminFee > 0L
@@ -180,6 +183,7 @@ internal fun TransactionWizard(
         debouncedNote = note
     }
     val rawMerchant = existing?.rawMerchant ?: parsed?.merchantName?.takeIf { it.isNotBlank() }
+        ?: request.merchant?.let { merchantPayee.trim().ifBlank { null } }
     val originalInstant = remember(request) { existing?.transactionAt ?: parsed?.at ?: Clock.System.now() }
     val originalTime = remember(request) { originalInstant.toLocalDateTime(data.zone) }
     var timestamp by remember(request) { mutableStateOf(originalTime) }
@@ -208,14 +212,16 @@ internal fun TransactionWizard(
     val names = data.snapshot.debts.map { it.counterparty }
     val categories = data.snapshot.categories.filter { !it.isHidden && it.type.name == type.name }
     val source = if (transfer) route.from else entryWallet
-    val merchantTitle = merchantPayee.trim().ifBlank { null }
+    val showMerchant = data.enabled(app.financialgps.domain.FeatureFlag.MERCHANTS) || parsed != null || request.stagingId != null
+    val merchantTitle = if (showMerchant) merchantPayee.trim().ifBlank { null } else existing?.title
     val categorizationInput = CategorizationInput(type, rawMerchant, debouncedNote, source, amount,
         title = merchantTitle, reviewedReceipt = parsed != null,
         retailItems = parsed?.hasRetailItems == true, toWalletId = route.to.takeIf { transfer },
         transactionAt = timestamp.toInstant(data.zone))
     val rules = data.snapshot.categorization
-    val smart = remember(stepTwo, quickEntry, readOnly, hasSplit, categorizationInput, categories, rules, parsed) {
-        if ((!stepTwo && !quickEntry) || debtMode || readOnly || hasSplit || transfer) CategorizationResult()
+    val autoCategorize = data.enabled(app.financialgps.domain.FeatureFlag.AUTO_CATEGORIZE)
+    val smart = remember(stepTwo, quickEntry, readOnly, hasSplit, categorizationInput, categories, rules, parsed, autoCategorize) {
+        if (!autoCategorize || (!stepTwo && !quickEntry) || debtMode || readOnly || hasSplit || transfer) CategorizationResult()
         else SmartCategorizationEngine.evaluate(categorizationInput, categories, rules.userRules, rules.learnedRules).let { result ->
             val key = SmartCategorizationEngine.keyword(categorizationInput)
             val historical = parsed?.historicalCategoryId?.takeIf { id ->
@@ -274,7 +280,10 @@ internal fun TransactionWizard(
         type = value
         installments.reset()
         addedBudget = null
-        selectedCategory = null
+        if (selectedCategory != null && data.categories[selectedCategory]?.type?.name != value.name) {
+            selectedCategory = null
+            validation = "Choose a category for the new transaction type."
+        }
         overrideRule = null
     }
 
@@ -305,7 +314,8 @@ internal fun TransactionWizard(
                 note = note.trim().ifEmpty { null }, transactionAt = at, adminFee = checkNotNull(adminFee),
                 rawMerchant = rawMerchant, title = merchantTitle,
                 excludeFromBudget = existing?.excludeFromBudget == true,
-                addedBudgetId = addedBudget.takeIf { type == TransactionType.EXPENSE && data.snapshot.addedBudgets.any {
+                addedBudgetId = if (!data.enabled(app.financialgps.domain.FeatureFlag.BUDGETS)) existing?.addedBudgetId
+                else addedBudget.takeIf { type == TransactionType.EXPENSE && data.snapshot.addedBudgets.any {
                     budget -> budget.id == addedBudget && budget.includes(timestamp.date)
                 } },
             ),
@@ -444,7 +454,7 @@ internal fun TransactionWizard(
                             }
                             if (!stepTwo || editing || parsed != null) {
                                 val mode = if (debtMode) EntryMode.DEBT else EntryMode.valueOf(type.name)
-                                val modes = if (editing || request.stagingId != null) EntryMode.entries.filter { it.transaction != null } else EntryMode.entries
+                                val modes = if (editing || request.stagingId != null || !data.enabled(app.financialgps.domain.FeatureFlag.DEBT)) EntryMode.entries.filter { it.transaction != null } else EntryMode.entries
                                 SegmentedPillRow(modes, mode, { chosen ->
                                     debtMode = chosen.transaction == null
                                     chosen.transaction?.let(::changeType)
@@ -471,6 +481,10 @@ internal fun TransactionWizard(
                                     items(templates, key = { it.id }) { template ->
                                         SecondaryAction(template.details.name, {
                                             val values = template.details
+                                            if (request.isContextual && values.type != type) {
+                                                validation = "This template uses a different transaction type."
+                                                return@SecondaryAction
+                                            }
                                             debtMode = false
                                             changeType(values.type)
                                             fee = values.adminFee.takeIf { it > 0L }?.toString().orEmpty()
@@ -478,14 +492,13 @@ internal fun TransactionWizard(
                                             if (templateTransfer) {
                                                 route = TransferRoute.withDefaults(walletIds, values.accountId, values.toAccountId)
                                             } else {
-                                                entryWallet = values.accountId
+                                                if (!entryWalletChosen) entryWallet = values.accountId
                                                 entryWalletChosen = true
                                             }
-                                            selectedCategory = values.categoryId
+                                            if (selectedCategory == null) selectedCategory = values.categoryId
                                             overrideRule = null
-                                            keypad = IdrKeypad(values.amount?.toString().orEmpty())
-                                            note = values.note.orEmpty()
-                                            merchantPayee = ""
+                                            if (keypad.digits.isEmpty() && keypad.expression.isEmpty()) keypad = IdrKeypad(values.amount?.toString().orEmpty())
+                                            if (note.isBlank()) note = values.note.orEmpty()
                                             validation = null
                                             // A transfer summary requires an amount and a complete route.
                                             stepTwo = !templateTransfer || (values.amount != null && route.isComplete(walletIds))
@@ -576,7 +589,9 @@ internal fun TransactionWizard(
                                 }
 
                                 if (showDetails && !debtMode && type == TransactionType.EXPENSE) {
-                                    AddedBudgetPicker(data, timestamp.toInstant(data.zone), addedBudget, !saving) { addedBudget = it }
+                                    if (data.enabled(app.financialgps.domain.FeatureFlag.BUDGETS)) {
+                                        AddedBudgetPicker(data, timestamp.toInstant(data.zone), addedBudget, !saving) { addedBudget = it }
+                                    }
                                     if (eligibleInstallments) InstallmentForm(installments, amount, suggestDue, data.today, saving)
                                 }
 
@@ -613,7 +628,7 @@ internal fun TransactionWizard(
                                     if (stepTwo && !transferSummary && (!debtMode || parsed != null)) {
                                         RupiahField("Amount", keypad.digits, { keypad = IdrKeypad(it) }, !saving)
                                     }
-                                    if (!debtMode) MerchantPayeeField(merchantPayee, { merchantPayee = it }, !saving)
+                                    if (!debtMode && showMerchant) MerchantPayeeField(merchantPayee, { merchantPayee = it }, !saving)
                                     DescriptionField(note, { note = it }, data, !saving,
                                         if (editing || debtMode) Modifier else Modifier.focusRequester(focusRequester))
                                     if (!transferSummary) {
@@ -634,7 +649,8 @@ internal fun TransactionWizard(
                                         if (recordReceiptFee) AdminFeeFields(fee, { fee = it }, amount,
                                             data.accounts[route.from]?.details?.name, !saving)
                                     }
-                                    if (!debtMode && !editing && type == TransactionType.EXPENSE && !installmentRequired) {
+                                    if (data.enabled(app.financialgps.domain.FeatureFlag.DEBT) && !debtMode && !editing &&
+                                        type == TransactionType.EXPENSE && !installmentRequired) {
                                         FormDivider()
                                         Row(
                                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(AppShapes.md)
@@ -933,6 +949,6 @@ private fun defaultSource(data: FinanceScreenData, except: Long?, amount: Long?)
                 ?: other.firstOrNull()
             )?.id
     }
-    return data.recentWallet() ?: data.activeAccounts.firstOrNull()?.id
+    return data.defaultTransactionWallet ?: data.recentWallet() ?: data.activeAccounts.firstOrNull()?.id
 }
 

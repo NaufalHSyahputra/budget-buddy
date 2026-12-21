@@ -126,6 +126,7 @@ class DeleteAccountStoreTest {
         FinanceSchema.open(store.path.toString()).use { db ->
             db.removeAccountDetailsSchema()
             db.removeIntelligenceSchema()
+            db.execSQL("DROP TABLE financial_preferences")
             db.execSQL("PRAGMA user_version = 9")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)

@@ -30,14 +30,16 @@ class MoreHubTest {
     }
 
     @Test
-    fun hiddenFeaturesLeaveCoreToolsAndPendingDraftRecoveryReachable() {
+    fun draftReviewRequiresItsOwnFlagOrNotificationCapture() {
         val off = mapOf(FeatureFlag.BUDGETS to false, FeatureFlag.ASSISTANT to false, FeatureFlag.INBOX to false)
         fun destinations(pending: Int) =
             state(featureChoices = off, pending = pending).groups.flatMap { it.items }.map { it.destination }
         assertFalse(MoreDestination.BUDGETS in destinations(0))
         assertFalse(MoreDestination.ASSISTANT in destinations(0))
         assertFalse(MoreDestination.AUTOMATION_INBOX in destinations(0))
-        assertTrue(MoreDestination.AUTOMATION_INBOX in destinations(1))
+        assertFalse(MoreDestination.AUTOMATION_INBOX in destinations(1))
+        assertTrue(state(featureChoices = off + (FeatureFlag.NOTIFICATIONS to true), pending = 1)
+            .groups.flatMap { it.items }.any { it.destination == MoreDestination.AUTOMATION_INBOX })
         assertTrue(MoreDestination.CATEGORIES in destinations(0))
         assertTrue(MoreDestination.BACKUP in destinations(0))
     }
@@ -64,8 +66,8 @@ class MoreHubTest {
         assertEquals("Daily 20:30", rows.getValue(MoreDestination.REMINDERS).summary)
         assertEquals("Off", state(settings.copy(dailyReminder = DailyReminderSettings(enabled = false)))
             .groups[2].items.first { it.destination == MoreDestination.REMINDERS }.summary)
-        assertEquals("2.1.4", AppInfo.VERSION_NAME)
-        assertEquals("v2.1.4 · Works offline", rows.getValue(MoreDestination.ABOUT).summary)
+        assertEquals("2.1.5", AppInfo.VERSION_NAME)
+        assertEquals("v2.1.5 · Works offline", rows.getValue(MoreDestination.ABOUT).summary)
         assertEquals(SettingsSection.CYCLE_AND_HOME, MoreDestination.CYCLE.settings)
         assertEquals(SettingsSection.APPEARANCE, MoreDestination.APPEARANCE.settings)
         assertEquals(SettingsSection.REMINDERS, MoreDestination.REMINDERS.settings)

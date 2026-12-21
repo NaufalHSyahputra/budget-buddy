@@ -12,12 +12,13 @@ internal data class FinancialFacts(val text: String, val values: Set<Long>)
 internal fun financialFacts(
     query: FinancialChatTool.Insight,
     snapshot: FinanceSnapshot,
-    payday: PaydayRule,
+    settings: AppSettings,
     today: LocalDate,
     zone: TimeZone,
 ): FinancialFacts {
     val wallets = snapshot.accounts.filterNot(Account::isArchived)
     val walletIds = wallets.map(Account::id).toSet()
+    val payday = settings.paydayRule
     val cycle = PaydayCycleEngine.cycleFor(today, payday)
     val budgets = snapshot.budgets.map(StoredBudget::budget)
     val activeSeries = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE && it.walletId in walletIds }
@@ -30,19 +31,22 @@ internal fun financialFacts(
     fun matches(name: String) = query.categoryHint.isNullOrBlank() || name.contains(query.categoryHint, ignoreCase = true)
     return when (query.topic) {
         FinancialTopic.SAFE_TO_SPEND, FinancialTopic.WHAT_IF_PURCHASE -> {
-            val allowance = SafeToSpendCalculator.calculate(today, cycle.endInclusive.plusDays(1), budgets.map {
-                BudgetEngine.calculate(it, today, zone, snapshot.ledger)
-            }, activeSeries, snapshot.recurringOccurrences) ?: return result("Belum ada anggaran kategori yang aktif.")
-            if (query.topic == FinancialTopic.SAFE_TO_SPEND) result(
-                "${money("Jatah harian", allowance.amountPerDay)}. ${money("Sisa anggaran", allowance.remainingBudget)}. ${money("Tagihan terjadwal", allowance.commitments)}.",
-            ) else {
+            val allowance = snapshot.estimateSpending(settings, today, zone) as? SpendingEstimate.Daily
+                ?: return result("Data kas atau anggaran belum cukup untuk menghitung jatah harian.")
+            val note = if (allowance.commitments.warnings.isEmpty()) "" else " Sebagian data tagihan belum lengkap."
+            if (query.topic == FinancialTopic.SAFE_TO_SPEND) {
+                val budget = allowance.netBudget?.let { " ${money("Sisa anggaran", it)}." }.orEmpty()
+                result("${money("Jatah harian", allowance.amountPerDay)}. " +
+                    "${money("Kas tersedia", allowance.availableCash)}. " +
+                    "${money("Tagihan terjadwal", allowance.commitments.amount)}.$budget$note")
+            } else {
                 val purchase = query.hypotheticalAmount?.takeIf { it > 0 } ?: return result("Berapa harga yang ingin kamu cek?")
-                val available = (allowance.remainingBudget - allowance.commitments).coerceAtLeast(0L)
+                val available = minOf(allowance.availableCash, allowance.netBudget ?: Long.MAX_VALUE).coerceAtLeast(0)
                 val remaining = (available - purchase).coerceAtLeast(0L)
                 val deficit = (purchase - available).coerceAtLeast(0L)
+                val shortfall = if (deficit > 0) " ${money("Kekurangan", deficit)}." else ""
                 result("${money("Pembelian", purchase)}. ${money("Sisa setelah pembelian", remaining)}. " +
-                    "${money("Jatah harian baru", remaining / allowance.days)}." +
-                    if (deficit > 0) " ${money("Melebihi anggaran", deficit)}." else "")
+                    "${money("Jatah harian baru", remaining / allowance.days)}.$shortfall$note")
             }
         }
         FinancialTopic.BUDGET_STATUS -> {

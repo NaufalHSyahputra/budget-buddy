@@ -14,8 +14,8 @@ import kotlin.test.assertEquals
 class MascotTest {
     @Test
     fun fiveMoodsHaveTheirOwnSpeech() {
-        assertEquals("2.1.4", AppInfo.VERSION_NAME)
-        assertEquals(23, AppInfo.VERSION_CODE)
+        assertEquals("2.1.5", AppInfo.VERSION_NAME)
+        assertEquals(24, AppInfo.VERSION_CODE)
         assertEquals(listOf(HAPPY_RELAXED, CAREFUL_SAVING, CELEBRATING, COZY_RESTING, CURIOUS_SEARCHING), MascotMood.entries.toList())
         assertEquals(listOf(
             "You're pacing nicely! Plenty of wiggle room left until payday.",

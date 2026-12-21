@@ -43,13 +43,14 @@ internal class GoldPriceSyncService(
     private data class Config(val enabled: Boolean, val base: String, val sources: Set<GoldSource>)
 
     suspend fun run() {
-        store.revision.map {
+        kotlinx.coroutines.flow.combine(store.revision, store.featureFlags.observe(FeatureFlag.INVESTMENTS)) { _, visible -> visible }
+            .map { visible ->
             withContext(storageDispatcher) {
                 store.read {
                     val prefs = readAssetPreferences()
                     Config(
-                        prefs.automaticRefreshEnabled,
-                        prefs.baseUrl, if (prefs.automaticRefreshEnabled) assets().executeAsList().mapNotNull { row ->
+                        visible && prefs.automaticRefreshEnabled,
+                        prefs.baseUrl, if (visible && prefs.automaticRefreshEnabled) assets().executeAsList().mapNotNull { row ->
                             row.toHolding().takeIf { it.active }?.details?.source?.takeUnless { it == GoldSource.MANUAL }
                         }.toSet() else emptySet(),
                     )
@@ -73,7 +74,7 @@ internal class GoldPriceSyncService(
             Reservation.Recent -> return GoldRefreshResult.TRY_AGAIN_SOON
             Reservation.Skipped -> return GoldRefreshResult.SKIPPED
         }
-        if (manual && !store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS)) return GoldRefreshResult.SKIPPED
+        if (!store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS)) return GoldRefreshResult.SKIPPED
         val url = "$endpoint/api/prices/${source.key}"
         val latest = fetchQuote(url, source)
         // Keep automatic sync to one request. Manual refresh can check the same provider's history.
@@ -112,7 +113,7 @@ internal class GoldPriceSyncService(
     private fun reserve(source: GoldSource, now: Long, manual: Boolean): Reservation = withDatabaseLock {
         val reservation = store.read {
             val preferences = readAssetPreferences()
-            val allowed = if (manual) store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS) else preferences.automaticRefreshEnabled
+            val allowed = store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS) && (manual || preferences.automaticRefreshEnabled)
             if (!allowed) return@read Reservation.Skipped
             if (assets().executeAsList().none { it.is_active != 0L && it.unit_price_source == source.key }) return@read Reservation.Skipped
             val previous = goldAttempt(source.key).executeAsOneOrNull()

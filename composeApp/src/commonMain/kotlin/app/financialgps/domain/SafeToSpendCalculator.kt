@@ -3,55 +3,48 @@ package app.financialgps.domain
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
-internal data class DailySpendingAllowance(
-    val amountPerDay: Long,
-    val remainingBudget: Long,
-    val commitments: Long,
-    val days: Int,
-)
-
 internal object SafeToSpendCalculator {
-    fun calculate(
+    fun estimate(
         today: LocalDate,
-        nextPayday: LocalDate,
-        budgets: List<BudgetProgress>,
-        recurring: List<RecurringSeries>,
-        occurrences: List<RecurringOccurrence> = emptyList(),
-    ): DailySpendingAllowance? {
-        val active = budgets.filter { it.lifecycle == BudgetLifecycle.ACTIVE }
-        if (active.isEmpty()) return null
-        val remaining = active.fold(0L) { sum, budget -> addIdr(sum, budget.remainingAmount) }.coerceAtLeast(0)
-        val booked = occurrences.groupBy(RecurringOccurrence::seriesId)
-        val commitments = recurring.filter {
-            it.status == RecurringStatus.ACTIVE && it.type == TransactionType.EXPENSE
-        }.fold(0L) { sum, series ->
-            addIdr(sum, commitmentsFor(series, booked[series.id].orEmpty(), today, nextPayday))
+        period: DateRange,
+        method: SafeToSpendMethod,
+        eligibleBalances: List<Long>,
+        commitments: SpendingCommitments,
+        netBudget: Long?,
+    ): SpendingEstimate {
+        if (today !in period) return SpendingEstimate.Unavailable("The spending period is invalid")
+        if (eligibleBalances.isEmpty()) return SpendingEstimate.Unavailable("Choose an eligible spending wallet")
+        if (method == SafeToSpendMethod.BUDGET_BASED && netBudget == null) {
+            return SpendingEstimate.Unavailable("Set matching, non-overlapping category budgets for this cycle")
         }
-        val days = today.daysUntil(nextPayday).coerceAtLeast(1)
-        return DailySpendingAllowance((remaining - commitments).coerceAtLeast(0) / days, remaining, commitments, days)
+        return try {
+            val days = today.daysUntil(period.endInclusive.plusDays(1))
+            if (days <= 0) return SpendingEstimate.Unavailable("The spending period is invalid")
+            val balance = eligibleBalances.fold(0L, ::addIdr)
+            val cash = subtractIdr(balance, commitments.amount)
+            val cap = if (method == SafeToSpendMethod.BUDGET_BASED) minOf(checkNotNull(netBudget), cash) else cash
+            SpendingEstimate.Daily(method, period, days, balance, commitments, cash, netBudget,
+                cap.coerceAtLeast(0L) / days)
+        } catch (_: IllegalStateException) {
+            SpendingEstimate.Unavailable("Amounts exceed the supported IDR range")
+        }
     }
 
-    private fun commitmentsFor(
-        series: RecurringSeries, booked: List<RecurringOccurrence>, today: LocalDate, nextPayday: LocalDate,
-    ): Long {
-        fun inWindow(date: LocalDate) =
-            date >= today && date < nextPayday && (series.endDate == null || date <= series.endDate)
+}
 
-        val byDate = booked.associateBy(RecurringOccurrence::date)
-        var total = byDate.values.filter { it.status.isOpen && inWindow(it.date) }
-            .fold(0L) { sum, row -> addIdr(sum, row.expected) }
-        var nominal = series.nextNominal
-        var installment = series.installment
-        while (true) {
-            val date = series.schedule.due(nominal)
-            if (date >= nextPayday || (series.endDate != null && date > series.endDate)) break
-            if (installment != null && installment.paid >= installment.tenor) break
-            if (inWindow(date) && date !in byDate) {
-                total = addIdr(total, installment?.nextPayment(series.amount, early = false)?.total ?: series.amount)
-            }
-            installment = installment?.let { it.copy(paid = it.paid + 1) }
-            nominal = series.schedule.next(nominal)
-        }
-        return total
-    }
+internal data class SpendingCommitments(val amount: Long, val warnings: Set<String> = emptySet())
+
+internal sealed interface SpendingEstimate {
+    data class Unavailable(val reason: String) : SpendingEstimate
+
+    data class Daily(
+        val method: SafeToSpendMethod,
+        val period: DateRange,
+        val days: Int,
+        val eligibleBalance: Long,
+        val commitments: SpendingCommitments,
+        val availableCash: Long,
+        val netBudget: Long?,
+        val amountPerDay: Long,
+    ) : SpendingEstimate
 }

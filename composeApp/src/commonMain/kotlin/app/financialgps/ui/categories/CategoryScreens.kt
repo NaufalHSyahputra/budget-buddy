@@ -103,6 +103,8 @@ internal fun CategoryDetail(
     onEdit: () -> Unit,
     onBudget: (Long) -> Unit,
     onEntry: (LedgerEntry) -> Unit,
+    onAdd: () -> Unit,
+    masked: Boolean,
 ) {
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
@@ -123,9 +125,9 @@ internal fun CategoryDetail(
             SingleLineText(category.type.label(), style = typography.labelSm, color = colors.onSurfaceVariant)
         }
         Text(if (category.type == CategoryType.EXPENSE) "Spent this cycle" else "Received this cycle", style = typography.labelMd)
-        PrivacyAmountText(total, false, style = typography.headlineLg)
+        PrivacyAmountText(total, masked, style = typography.headlineLg)
         Text("${data.cycle.displayLabel()} · ${rows.size} ${if (rows.size == 1) "transaction" else "transactions"}", style = typography.bodySm.tabularNumerals())
-        if (budget != null) {
+        if (budget != null && data.enabled(app.financialgps.domain.FeatureFlag.BUDGETS)) {
             val progress = budget.progress
             val barColor = when (progress.status) {
                 BudgetStatus.SAFE -> colors.success
@@ -146,8 +148,9 @@ internal fun CategoryDetail(
             }
         }
     }
+    if (!category.isHidden && !category.isSystem) app.financialgps.ui.components.SecondaryAction("Add Transaction", onAdd)
     SectionHeading("Transactions in ${category.name.categoryDisplayName()}")
-    GroupedLedger(rows, data, onEntry)
+    GroupedLedger(rows, data, onEntry, masked = masked)
 }
 
 @Composable

@@ -86,9 +86,9 @@ private fun WalletGrid(data: FinanceScreenData, masked: Boolean, onWallet: (Long
                 maxWidth >= 288.dp -> 2
                 else -> 1
             }
-            val accounts = data.dashboard.wallets
+            val accounts = data.favoriteWallets
             if (accounts.isEmpty()) {
-                SingleLineText("No included cash, bank, or e-wallet accounts", style = LocalAppTypography.current.bodySm)
+                SingleLineText("Favorite a wallet to show its balance here.", style = LocalAppTypography.current.bodySm)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                     accounts.take(maxOf(3, columns)).chunked(columns).forEach { row ->

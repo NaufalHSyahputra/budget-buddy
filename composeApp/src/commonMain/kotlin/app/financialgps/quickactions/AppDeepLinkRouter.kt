@@ -151,9 +151,11 @@ internal sealed interface AppLaunchEvent {
         fun available(receiptSupported: Boolean, enabled: (FeatureFlag) -> Boolean): Boolean =
             (!fromWidget || enabled(FeatureFlag.WIDGETS)) && when (destination) {
                 AppRoute.Scan -> receiptSupported
+                is AppRoute.Template, AppRoute.Templates -> enabled(FeatureFlag.TEMPLATES)
+                AppRoute.Investments -> enabled(FeatureFlag.INVESTMENTS)
+                is AppRoute.New -> destination.type != QuickEntryType.DEBT || enabled(FeatureFlag.DEBT)
                 AppRoute.Voice -> enabled(FeatureFlag.VOICE)
                 is AppRoute.Automation -> enabled(FeatureFlag.URI_AUTOMATION)
-                else -> true
             }
     }
     class Document(val name: String, val bytes: ByteArray, val shared: Boolean) : AppLaunchEvent

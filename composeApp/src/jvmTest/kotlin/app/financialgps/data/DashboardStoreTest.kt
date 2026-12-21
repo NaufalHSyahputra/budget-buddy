@@ -80,10 +80,11 @@ class DashboardStoreTest {
                 db.execSQL("ALTER TABLE transactions DROP COLUMN spending_tag")
                 db.execSQL("ALTER TABLE transactions DROP COLUMN title")
                 db.removeIntelligenceSchema()
+                db.execSQL("DROP TABLE financial_preferences")
                 db.execSQL("PRAGMA user_version = 4")
             }
             portability.validateAndRestoreDatabaseFile(legacy)
-            FinanceSchema.open(path).use { assertEquals(17L, it.longValue("PRAGMA user_version")) }
+            FinanceSchema.open(path).use { assertEquals(18L, it.longValue("PRAGMA user_version")) }
             assertEquals(DashboardPreferences().widgets, store.dashboardWidgets.preferences.value.widgets)
             assertEquals(35_000L, store.listAccounts().single().balance)
             assertEquals("Pocket", store.snapshot().assetBook.holdings.single().details.name)

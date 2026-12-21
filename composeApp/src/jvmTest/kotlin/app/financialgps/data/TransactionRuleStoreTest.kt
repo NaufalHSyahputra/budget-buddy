@@ -78,11 +78,12 @@ class TransactionRuleStoreTest {
         FinanceSchema.open(store.path.toString()).use { connection ->
             connection.removeSmartRulesSchema()
             connection.removeIntelligenceSchema()
+            connection.execSQL("DROP TABLE financial_preferences")
             connection.execSQL("PRAGMA user_version = 11")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         FinanceSchema.open(upgraded.path.toString()).use { connection ->
-            assertEquals(17L, connection.longValue("PRAGMA user_version"))
+            assertEquals(18L, connection.longValue("PRAGMA user_version"))
             FinanceSchema.validateBackup(connection)
         }
         assertEquals(rule, upgraded.snapshot().categorization.userRules.single().id)
@@ -104,7 +105,9 @@ class TransactionRuleStoreTest {
     private fun withStore(test: (FinanceStore) -> Unit) {
         val folder = Files.createTempDirectory("budgetbuddy-smart-rules").toFile()
         try {
-            test(FinanceStore(folder.resolve("rules.db").path, clock))
+            val store = FinanceStore(folder.resolve("rules.db").path, clock)
+            kotlinx.coroutines.runBlocking { store.featureFlags.setEnabled(app.financialgps.domain.FeatureFlag.AUTO_CATEGORIZE, true) }
+            test(store)
         } finally {
             folder.deleteRecursively()
         }

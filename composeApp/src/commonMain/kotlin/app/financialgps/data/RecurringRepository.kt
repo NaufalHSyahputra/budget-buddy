@@ -26,10 +26,13 @@ internal data class RecurringRefresh(val posted: List<RecurringPosted>, val sugg
 @OptIn(ExperimentalUuidApi::class)
 internal class RecurringRepository(private val store: FinanceStore, private val clock: Clock) {
     fun refresh(zone: TimeZone, scan: Boolean = true): RecurringRefresh = withDatabaseLock {
-        if (!store.settings.value.onboardingCompleted) return@withDatabaseLock RecurringRefresh(emptyList(), 0)
+        if (!store.settings.value.onboardingCompleted || !store.featureFlags.isEnabled(FeatureFlag.RECURRING)) {
+            return@withDatabaseLock RecurringRefresh(emptyList(), 0)
+        }
         val now = clock.now()
         val today = now.toLocalDateTime(zone).date
         val plans = store.read {
+            val noBackfill = featureFlags().executeAsList().any { it.key == RECURRING_NO_BACKFILL && it.is_enabled != 0L }
             val schedule = recurringSeries().executeAsList().map(Recurring_series::asRecurring)
             val all = recurringOccurrences().executeAsList().map(Recurring_occurrences::asOccurrence)
             val bySeries = all.groupBy { it.seriesId }
@@ -39,9 +42,14 @@ internal class RecurringRepository(private val store: FinanceStore, private val 
                     (it.destinationId == null || it.destinationId in activeWallets)
             }.mapNotNull { series ->
                 val old = bySeries[series.id].orEmpty()
-                val plan = RecurringEngine.project(series, old, today, horizon(today))
-                val items = plan.occurrences.filter { it != old.firstOrNull { existing -> existing.id == it.id } }
-                if (plan.series != series || items.isNotEmpty() || plan.record != null) plan.copy(occurrences = items) else null
+                val plan = RecurringEngine.project(series, old, today, horizon(today), autoRecordFrom = today.takeIf { noBackfill })
+                val futureOnly = noBackfill && series.mode == RecurringMode.AUTO_RECORD
+                val items = plan.occurrences.filter { occurrence ->
+                    (!futureOnly || occurrence.date >= today) && occurrence != old.firstOrNull { it.id == occurrence.id }
+                }
+                val updated = if (futureOnly && plan.record == null) series else plan.series
+                if (updated != series || items.isNotEmpty() || plan.record != null)
+                    plan.copy(series = updated, occurrences = items) else null
             }
         }
         val posted = plans.mapNotNull { plan ->

@@ -125,6 +125,7 @@ internal fun ColumnScope.ReportsScreen(
     onMask: (Boolean) -> Unit,
     onAsset: (SavingsAsset) -> Unit,
     onLedger: (HistoryFilters) -> Unit,
+    onBack: () -> Unit,
 ) {
     val period = remember(selection.window, data.today, rule) { selection.window.resolve(data.today, rule) }
     val wallet = selection.wallet?.let(data.accounts::get)
@@ -132,7 +133,7 @@ internal fun ColumnScope.ReportsScreen(
     var calendar by remember { mutableStateOf(false) }
     var pickingWallet by remember { mutableStateOf(false) }
     val colors = LocalAppColors.current
-    ScreenHeader("Reports & Analysis") { PrivacyToggle(masked, onMask) }
+    ScreenHeader("Reports & Analysis", onBack) { PrivacyToggle(masked, onMask) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
         ReportPeriodPresets(selection.window) { preset ->
             if (preset == ReportPreset.CUSTOM) calendar = true

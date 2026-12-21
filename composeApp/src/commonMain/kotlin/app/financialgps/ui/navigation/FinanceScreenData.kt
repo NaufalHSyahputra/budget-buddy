@@ -1,6 +1,7 @@
 package app.financialgps.ui.navigation
 
 import app.financialgps.data.FinanceSnapshot
+import app.financialgps.data.estimateSpending
 import app.financialgps.data.StoredBudget
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountCashflowEngine
@@ -17,7 +18,6 @@ import app.financialgps.domain.RecurringItem
 import app.financialgps.domain.RecurringStatus
 import app.financialgps.domain.addIdr
 import app.financialgps.domain.AddedBudgetProgress
-import app.financialgps.domain.SafeToSpendCalculator
 import app.financialgps.domain.projectedInstallment
 import app.financialgps.domain.regularCreditLedger
 import app.financialgps.domain.regularCreditBalance
@@ -32,6 +32,10 @@ internal class FinanceScreenData(
     val zone: TimeZone,
 ) {
     val activeAccounts = snapshot.accounts.filterNot(Account::isArchived)
+    val favoriteWallets = activeAccounts.filter { it.id in snapshot.walletPreferences.favorites }
+    val entryWallets = activeAccounts.sortedBy { it.id !in snapshot.walletPreferences.favorites }
+    val defaultTransactionWallet = snapshot.walletPreferences.defaultWallet?.takeIf { id -> activeAccounts.any { it.id == id } }
+    fun enabled(flag: app.financialgps.domain.FeatureFlag): Boolean = snapshot.assetBook.flags[flag] != false
     private val activeAccountIds = activeAccounts.mapTo(mutableSetOf(), Account::id)
     val accounts = snapshot.accounts.associateBy(Account::id)
     val categories = snapshot.categories.associateBy(Category::id)
@@ -55,14 +59,14 @@ internal class FinanceScreenData(
 
     val addedBudgets by lazy { snapshot.addedBudgets.map { AddedBudgetProgress(it, it.entries(snapshot.ledger, zone)) } }
 
-    val safeToSpend by lazy {
-        SafeToSpendCalculator.calculate(today, nextCycle, budgets.map { it.progress },
-            snapshot.recurringSeries.filter { it.walletId in activeAccountIds }, snapshot.recurringOccurrences)
-    }
+    val spendingMethod = settings.spendingMethod
+    val safeToSpend = if (enabled(app.financialgps.domain.FeatureFlag.SAFE_TO_SPEND)) snapshot.estimateSpending(settings, today, zone)
+        else app.financialgps.domain.SpendingEstimate.Unavailable("Enable Daily Safe-to-Spend in Manage Features")
 
     val openRecurring by lazy {
         val active = snapshot.recurringSeries.filter { it.status == RecurringStatus.ACTIVE && it.walletId in activeAccountIds &&
-            (it.destinationId == null || it.destinationId in activeAccountIds) }.associateBy { it.id }
+            (it.destinationId == null || it.destinationId in activeAccountIds) &&
+            (it.installment != null || enabled(app.financialgps.domain.FeatureFlag.RECURRING)) }.associateBy { it.id }
         snapshot.recurringOccurrences.filter { it.status.isOpen }.mapNotNull { occurrence ->
             active[occurrence.seriesId]?.let { RecurringItem(it, occurrence) }
         } + active.values.mapNotNull { series -> series.projectedInstallment(today)?.let { RecurringItem(series, it) } }

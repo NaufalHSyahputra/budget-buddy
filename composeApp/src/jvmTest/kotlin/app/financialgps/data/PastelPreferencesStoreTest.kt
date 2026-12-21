@@ -29,6 +29,7 @@ class PastelPreferencesStoreTest {
                 db.execSQL("ALTER TABLE accounts DROP COLUMN credit_type")
                 db.execSQL("ALTER TABLE transactions DROP COLUMN title")
                 db.removeIntelligenceSchema()
+                db.execSQL("DROP TABLE financial_preferences")
                 db.execSQL("PRAGMA user_version = 6")
             }
 
@@ -69,6 +70,7 @@ class PastelPreferencesStoreTest {
                 db.execSQL("ALTER TABLE transactions DROP COLUMN spending_tag")
                 db.execSQL("ALTER TABLE transactions DROP COLUMN title")
                 db.removeIntelligenceSchema()
+                db.execSQL("DROP TABLE financial_preferences")
                 db.execSQL("PRAGMA user_version = 5")
             }
 

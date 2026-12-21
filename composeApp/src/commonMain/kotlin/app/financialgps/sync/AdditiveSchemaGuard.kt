@@ -49,10 +49,14 @@ internal object AdditiveSchemaGuard {
         columns.filterKeys { it in table.byName },
     )
 
-    fun upsert(row: SyncRecord): SyncStatement {
+    fun upsert(row: SyncRecord, initializeOnly: Boolean = false): SyncStatement {
         val values = row.columns()
         val table = row.table.remote
         val assignments = values.keys.filterNot { it == "id" }.joinToString { "$it = excluded.$it" }
+        if (initializeOnly) return SyncStatement(
+            "INSERT INTO $table (${values.keys.joinToString()}) VALUES (${values.keys.joinToString { "?" }}) ON CONFLICT(id) DO NOTHING",
+            values.values.toList(),
+        )
         // A stale edit from a disconnected device never resurrects a deletion.
         return SyncStatement(
             """INSERT INTO $table (${values.keys.joinToString()}) VALUES (${values.keys.joinToString { "?" }})

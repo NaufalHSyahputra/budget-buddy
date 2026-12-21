@@ -8,7 +8,7 @@ internal fun SQLiteConnection.removeSyncSchema() {
     for (trigger in localSyncTriggers) execSQL("DROP TRIGGER IF EXISTS " + trigger.removePrefix("CREATE TRIGGER ").substringBefore(' '))
     listOf("protect_category_type", "budget_category_insert", "budget_category_update").forEach { execSQL("DROP TRIGGER IF EXISTS $it") }
     val alreadyDeleted = setOf("accounts", "transactions", "savings_investment_accounts", "recurring_series")
-    for (table in localSyncTables.map { it.local }.filterNot { it == "merchant_category_memory" }) {
+    for (table in localSyncTables.map { it.local }.filterNot { it == "merchant_category_memory" || it == "financial_preferences" }) {
         execSQL("DROP INDEX sync_${table}_id")
         execSQL("DROP INDEX sync_${table}_hlc")
         for (column in listOf("sync_id", "updated_hlc", "origin_device_id") +

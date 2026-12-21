@@ -184,7 +184,7 @@ internal class AssetRepository(private val store: FinanceStore, private val cloc
 
     fun cachePrices(price: GoldPrice, endpoint: String, manual: Boolean = true) = store.write {
         val preferences = readAssetPreferences()
-        val allowed = if (manual) store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS) else preferences.automaticRefreshEnabled
+        val allowed = store.featureFlags.isEnabled(FeatureFlag.INVESTMENTS) && (manual || preferences.automaticRefreshEnabled)
         require(allowed && preferences.baseUrl == endpoint)
         val before = readGoldPrices()
         val cached = before[price.source]

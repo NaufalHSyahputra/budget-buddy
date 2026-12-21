@@ -25,6 +25,7 @@ import app.financialgps.domain.AppSettings
 import app.financialgps.domain.DateRange
 import app.financialgps.domain.PaydayCycleEngine
 import app.financialgps.domain.PaydayRule
+import app.financialgps.resources.ph_calculator
 import app.financialgps.domain.WeekendAdjustment
 import app.financialgps.resources.Res
 import app.financialgps.resources.ph_database
@@ -60,7 +61,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
-private enum class SettingsSheet { PAYDAY, WEEKEND, EXPORT, BACKUP, RESTORE, RESET }
+private enum class SettingsSheet { PAYDAY, WEEKEND, CYCLE_PREVIEW, SPENDING_METHOD, EXPORT, BACKUP, RESTORE, RESET }
 
 @Composable
 internal fun SettingsPane(
@@ -83,6 +84,7 @@ internal fun SettingsPane(
     val portability = remember(store) { SQLitePortabilityService(store) }
     val cloudSync = LocalSyncEngine.current
     var openSheet by remember { mutableStateOf<SettingsSheet?>(SettingsSheet.EXPORT.takeIf { initialExport }) }
+    var proposedCycle by remember { mutableStateOf<PaydayRule?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -97,6 +99,7 @@ internal fun SettingsPane(
     fun closeSheet() {
         if (busy) return
         openSheet = null
+        proposedCycle = null
         restoreTarget = null
         error = null
     }
@@ -185,10 +188,31 @@ internal fun SettingsPane(
     when (section) {
         SettingsSection.AUTOMATION, SettingsSection.FEATURES -> Unit
         SettingsSection.CYCLE_AND_HOME -> {
-            SettingsGroup("Financial Cycle") {
+            val flags = data.snapshot.assetBook.flags
+            data.snapshot.legacyCycleConflict?.let { (local, shared) ->
+                SettingsGroup("Choose a payday rule") {
+                    Text("This device has an older payday rule. Choose which rule your devices should use.", style = typography.bodySm)
+                    SecondaryAction("Use local: ${ordinal(local.day)} · ${local.weekendAdjustment.label()}", {
+                        runTask("Couldn't resolve the payday rule.", { store.resolveLegacyCycle(true) })
+                    }, enabled = !busy)
+                    SecondaryAction("Use synced: ${ordinal(shared.day)} · ${shared.weekendAdjustment.label()}", {
+                        runTask("Couldn't resolve the payday rule.", { store.resolveLegacyCycle(false) })
+                    }, enabled = !busy)
+                }
+            }
+            if (flags[app.financialgps.domain.FeatureFlag.SAFE_TO_SPEND] == true) SettingsGroup("Daily Safe-to-Spend") {
+                SettingsRow("Spending method", Res.drawable.ph_calculator, enabled = !busy, preset = PresetColor.SAPPHIRE,
+                    onClick = { open(SettingsSheet.SPENDING_METHOD) }, detail = when (settings.spendingMethod) {
+                        app.financialgps.domain.SafeToSpendMethod.AVAILABLE_CASH -> "Available Cash"
+                        app.financialgps.domain.SafeToSpendMethod.BUDGET_BASED -> "Budget-based"
+                        null -> "Choose a method"
+                    })
+            }
+            if (flags[app.financialgps.domain.FeatureFlag.PAYDAY] != false) SettingsGroup("Financial Cycle") {
                 SettingsRow(
                     "Payday date", Res.drawable.ph_calendar_blank, enabled = !busy, preset = PresetColor.SAPPHIRE,
-                    onClick = { open(SettingsSheet.PAYDAY) }, detail = "${ordinal(settings.paydayRule.day)} of month", detailPill = true,
+                    onClick = { open(SettingsSheet.PAYDAY) },
+                    detail = if (settings.paydayConfigured) "${ordinal(settings.paydayRule.day)} of month" else "Calendar month", detailPill = true,
                 )
                 SettingsDivider()
                 SettingsRow(
@@ -260,8 +284,8 @@ internal fun SettingsPane(
                     val selected = day == settings.paydayRule.day
                     Surface(
                         onClick = {
-                            if (selected) closeSheet()
-                            else saveSettings { it.copy(paydayDay = day) }
+                            proposedCycle = settings.paydayRule.copy(day = day)
+                            open(SettingsSheet.CYCLE_PREVIEW)
                         },
                         enabled = !busy, shape = AppShapes.pill,
                         color = if (selected) colors.primary else colors.surfaceContainerLow,
@@ -273,6 +297,10 @@ internal fun SettingsPane(
                     }
                 }
             }
+            SecondaryAction("Use calendar month", {
+                proposedCycle = null
+                open(SettingsSheet.CYCLE_PREVIEW)
+            }, Modifier.fillMaxWidth(), enabled = !busy)
             error?.let { SetupError(it) }
             SecondaryAction("Cancel", ::closeSheet, Modifier.fillMaxWidth(), enabled = !busy)
         }
@@ -281,11 +309,43 @@ internal fun SettingsPane(
             Text("Weekend rule", style = typography.titleMd)
             WeekendAdjustment.entries.forEach { choice ->
                 val select = {
-                    saveSettings { it.copy(weekendAdjustment = choice) }
+                    proposedCycle = settings.paydayRule.copy(weekendAdjustment = choice)
+                    open(SettingsSheet.CYCLE_PREVIEW)
                 }
                 if (choice == settings.paydayRule.weekendAdjustment) {
                     PrimaryButton(choice.label(), ::closeSheet, Modifier.fillMaxWidth(), enabled = !busy)
                 } else SecondaryAction(choice.label(), select, Modifier.fillMaxWidth(), enabled = !busy)
+            }
+            error?.let { SetupError(it) }
+            SecondaryAction("Cancel", ::closeSheet, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+
+        SettingsSheet.CYCLE_PREVIEW -> AdaptiveSheetOrDialog(true, ::closeSheet, paneLabel = "Preview financial cycle") {
+            val next = PaydayCycleEngine.cycleFor(data.today, proposedCycle ?: PaydayRule(1))
+            Text("Preview financial cycle", style = typography.titleMd)
+            Text("Current: ${data.cycle.displayLabel()}", style = typography.bodyMd)
+            Text("After saving: ${next.displayLabel()}", style = typography.bodyMd)
+            PrimaryButton("Save cycle", {
+                val rule = proposedCycle ?: PaydayRule(1)
+                saveSettings { it.copy(paydayDay = rule.day, weekendAdjustment = rule.weekendAdjustment,
+                    paydayConfigured = proposedCycle != null, paydayInvalid = false) }
+            }, Modifier.fillMaxWidth(), enabled = !busy)
+            error?.let { SetupError(it) }
+            SecondaryAction("Cancel", ::closeSheet, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+
+        SettingsSheet.SPENDING_METHOD -> AdaptiveSheetOrDialog(true, ::closeSheet, paneLabel = "Spending method") {
+            val flags = data.snapshot.assetBook.flags
+            Text("Spending method", style = typography.titleMd)
+            SecondaryAction("Available Cash", {
+                saveSettings { it.copy(spendingMethod = app.financialgps.domain.SafeToSpendMethod.AVAILABLE_CASH) }
+            }, Modifier.fillMaxWidth(), enabled = !busy)
+            Text("Budget-based requires category budgets with this cycle's dates.", style = typography.bodySm)
+            SecondaryAction("Budget-based", {
+                saveSettings { it.copy(spendingMethod = app.financialgps.domain.SafeToSpendMethod.BUDGET_BASED) }
+            }, Modifier.fillMaxWidth(), enabled = !busy)
+            if (flags[app.financialgps.domain.FeatureFlag.BUDGETS] == false) {
+                SecondaryAction("Manage Features", { closeSheet(); onOptionalFeatures() }, Modifier.fillMaxWidth(), enabled = !busy)
             }
             error?.let { SetupError(it) }
             SecondaryAction("Cancel", ::closeSheet, Modifier.fillMaxWidth(), enabled = !busy)

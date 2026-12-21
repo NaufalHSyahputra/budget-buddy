@@ -108,6 +108,9 @@ internal data class FinanceSnapshot(
     val transactionIdentities: Map<Long, String> = emptyMap(),
     val addedBudgets: List<app.financialgps.domain.AddedBudget> = emptyList(),
     val pendingStagingCount: Int = 0,
+    val walletPreferences: WalletPreferences = WalletPreferences(),
+    val recommendLinkedFeatures: Boolean = false,
+    val legacyCycleConflict: Pair<app.financialgps.domain.PaydayRule, app.financialgps.domain.PaydayRule>? = null,
 )
 
 internal fun App_settings.toDomain() = AppSettings(
@@ -202,7 +205,7 @@ internal fun FinanceQueries.ledgerEntries(rows: List<Transactions>, events: List
     }.attachAssetLinks(events)
 }
 
-internal fun FinanceQueries.readSettings(): AppSettings = settings().executeAsOne().toDomain()
+internal fun FinanceQueries.readSettings(): AppSettings = applyFinancialSettings(settings().executeAsOne().toDomain())
 
 internal fun FinanceQueries.writeSettings(settings: AppSettings) = updateSettings(
     settings.themeMode.key, settings.paydayDay.toLong(), settings.weekendAdjustment.name,

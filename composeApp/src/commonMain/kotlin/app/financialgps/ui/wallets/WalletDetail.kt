@@ -25,6 +25,7 @@ import app.financialgps.domain.MaskedIdr
 import app.financialgps.domain.addIdr
 import app.financialgps.ui.components.FinanceCard
 import app.financialgps.ui.components.WorkspaceLink
+import app.financialgps.data.spendingEligible
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountCashflowEngine
 import app.financialgps.domain.AccountGroup
@@ -71,6 +72,8 @@ internal fun WalletDetail(
     onEntry: (LedgerEntry) -> Unit,
     masked: Boolean = false,
     onInstallment: (RecurringSeries) -> Unit = {},
+    actions: WalletActions,
+    busy: Boolean,
 ) {
     val typography = LocalAppTypography.current
     val account = data.accounts[accountId]
@@ -80,8 +83,32 @@ internal fun WalletDetail(
     if (account == null) return
 
     WalletSummary(data, account, onTransfer, onPay, onAdjust, masked, onInstallment)
+    WalletPreferenceActions(data, account, actions, busy)
     SingleLineText("Transactions in ${account.details.name}", style = typography.titleMd)
     GroupedLedger(data.walletLedger(accountId), data, onEntry, walletId = accountId, masked = masked)
+}
+
+@Composable
+internal fun WalletPreferenceActions(data: FinanceScreenData, account: Account, actions: WalletActions, busy: Boolean) {
+    if (account.isArchived) return
+    val preferences = data.snapshot.walletPreferences
+    val favorite = account.id in preferences.favorites
+    val default = account.id == preferences.defaultWallet
+    FinanceCard(Modifier.fillMaxWidth()) {
+        app.financialgps.ui.components.SecondaryAction("Add Transaction", { actions.onAddTransaction(account.id) },
+            Modifier.fillMaxWidth(), enabled = !busy)
+        app.financialgps.ui.assets.AssetSwitch("Favorite on Home", favorite, !busy) {
+            actions.onFavorite(account.id, it)
+        }
+        app.financialgps.ui.assets.AssetSwitch("Default transaction wallet", default, !busy) {
+            actions.onDefaultWallet(account.id.takeIf { _ -> it })
+        }
+        if (data.enabled(app.financialgps.domain.FeatureFlag.SAFE_TO_SPEND) && account.details.group != AccountGroup.CREDIT_CARD) {
+            app.financialgps.ui.assets.AssetSwitch("Include in Safe-to-Spend", account.spendingEligible(preferences), !busy) {
+                actions.onSpendingEligibility(account.id, it)
+            }
+        }
+    }
 }
 
 @Composable

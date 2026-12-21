@@ -164,8 +164,7 @@ internal fun ColumnScope.BudgetWorkspace(
         VerticalDivider(color = colors.outlineVariant)
         Column(Modifier.weight(0.32f).fillMaxHeight().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DailySpendingCard(data, masked)
-            FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 8.dp) {
+                    FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 8.dp) {
                 Text("Cycle Budget Summary", style = type.titleMd)
                 SingleLineText(data.cycle.displayLabel(), style = type.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
                 WorkspaceBudgetAmount("Total budgeted", health.caps, masked)

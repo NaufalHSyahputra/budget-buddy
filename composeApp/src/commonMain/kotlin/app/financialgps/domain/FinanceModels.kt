@@ -8,6 +8,8 @@ enum class CategoryType { EXPENSE, INCOME, SYSTEM }
 @kotlinx.serialization.Serializable
 enum class TransactionType { EXPENSE, INCOME, TRANSFER }
 
+enum class SafeToSpendMethod { AVAILABLE_CASH, BUDGET_BASED }
+
 data class AppSettings(
     val themeMode: ThemePreference = ThemePreference.SYSTEM,
     val paydayDay: Int = 1,
@@ -16,6 +18,9 @@ data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val dailyReminder: DailyReminderSettings = DailyReminderSettings(),
     val accentTheme: AccentTheme = AccentTheme.CLASSIC_PERIWINKLE,
+    val paydayConfigured: Boolean = true,
+    val paydayInvalid: Boolean = false,
+    val spendingMethod: SafeToSpendMethod? = SafeToSpendMethod.AVAILABLE_CASH,
 ) {
     init { require(paydayDay in 1..31) }
 

@@ -95,10 +95,10 @@ class FinancialRegressionDatasetTest {
             assertEquals(position, historical.current)
             assertEquals(16_000_000L, historical.points.last().amount)
             val assistant = financialFacts(FinancialChatTool.Insight(FinancialTopic.SPENDING_DIAGNOSIS, FinancialPeriod.THIS_MONTH),
-                reportSnapshot, payday, today, zone)
+                reportSnapshot, AppSettings(paydayDay = payday.day, weekendAdjustment = payday.weekendAdjustment), today, zone)
             assertTrue("Pengeluaran periode Rp 1.227.500" in assistant.text)
             val assistantNet = financialFacts(FinancialChatTool.Insight(FinancialTopic.NET_WORTH),
-                reportSnapshot, payday, today, zone)
+                reportSnapshot, AppSettings(paydayDay = payday.day, weekendAdjustment = payday.weekendAdjustment), today, zone)
             assertTrue(position.netBalance in assistantNet.values)
         } finally {
             root.deleteRecursively()

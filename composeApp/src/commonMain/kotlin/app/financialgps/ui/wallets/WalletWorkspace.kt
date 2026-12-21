@@ -95,6 +95,7 @@ internal fun ColumnScope.WalletWorkspace(
                     WorkspaceLink("Edit wallet", { actions.edit(wallet.id) }, "E", enabled = !busy)
                 }
                 WalletSummary(data, wallet, actions.transfer, actions.pay, actions.adjust, masked, actions.installment)
+                WalletPreferenceActions(data, wallet, actions, busy)
                 WalletActivity(data, wallet, masked, searchFocus, onEntry)
             }
         }

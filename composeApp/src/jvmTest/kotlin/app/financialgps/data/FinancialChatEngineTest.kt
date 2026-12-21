@@ -24,12 +24,13 @@ class FinancialChatEngineTest {
     @Test
     fun calculatesBudgetPurchaseAndNetWorthFromTheLedger() = withStore { store ->
         val food = store.listCategories().single { it.name == "Food & Drinks" }
-        store.createBudget(Budget(food.id, BudgetSchedule.Repeated(date, CycleFrequency.MONTHLY), BudgetTerms(100_000L)))
+        store.createBudget(Budget(food.id, BudgetSchedule.Repeated(LocalDate(2026, 12, 1), CycleFrequency.MONTHLY), BudgetTerms(100_000L)))
         val wallet = store.listAccounts().single().id
         store.recordTransaction(TransactionDetails(TransactionType.EXPENSE, 20_000L, wallet, categoryId = food.id, transactionAt = clock.now()), zone)
 
+        store.updateSettings { it.copy(spendingMethod = SafeToSpendMethod.BUDGET_BASED) }
         fun facts(topic: FinancialTopic, purchase: Long? = null) =
-            financialFacts(FinancialChatTool.Insight(topic, hypotheticalAmount = purchase), store.snapshot(), store.settings.value.paydayRule, date, zone)
+            financialFacts(FinancialChatTool.Insight(topic, hypotheticalAmount = purchase), store.snapshot(), store.settings.value, date, zone)
         assertTrue(80_000L in facts(FinancialTopic.SAFE_TO_SPEND).values)
         assertTrue(50_000L in facts(FinancialTopic.WHAT_IF_PURCHASE, 30_000L).values)
         assertEquals(setOf(20_000L, 80_000L), facts(FinancialTopic.BUDGET_STATUS).values)

@@ -38,6 +38,7 @@ internal fun OnboardingFlow(
     var work by remember { mutableStateOf<SetupWork?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val initialSettings = remember(store) { store.settings.value }
+    val configurePayday = remember(store) { store.featureFlags.isEnabled(app.financialgps.domain.FeatureFlag.PAYDAY) }
     var payday by remember { mutableStateOf(25) }
     val existing = remember(store) { store.listAccounts().map { it.details } }
     val existingNames = existing.map { it.name }
@@ -66,7 +67,8 @@ internal fun OnboardingFlow(
         if (work != null) return
         if (selected.isEmpty()) return
         val wallets = selected.map(SetupWallet::openingWallet)
-        val preferences = initialSettings.copy(themeMode = theme, paydayDay = payday, accentTheme = accent)
+        val preferences = initialSettings.copy(themeMode = theme, paydayDay = if (configurePayday) payday else 1,
+            paydayConfigured = configurePayday, accentTheme = accent)
         work = SetupWork.SAVING
         error = null
         scope.launch {
@@ -149,7 +151,7 @@ internal fun OnboardingFlow(
                 wallet != null
             },
             onBack = ::back,
-            onContinue = { goTo(SetupStep.PAYDAY) },
+            onContinue = { if (configurePayday) goTo(SetupStep.PAYDAY) else finishSetup() },
         )
         SetupStep.PAYDAY -> PaydaySetupScreen(
             PaydayRule(payday, initialSettings.weekendAdjustment),

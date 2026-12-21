@@ -1,6 +1,7 @@
 package app.financialgps.ui.navigation
 
 import app.financialgps.data.FinanceSnapshot
+import app.financialgps.data.estimateSpending
 import app.financialgps.data.StoredBudget
 import app.financialgps.domain.*
 import app.financialgps.ui.recurring.RecurringWorkspaceFilter
@@ -43,8 +44,10 @@ class WorkspacePhaseTwoTest {
         assertEquals(1, kpis.excludedCount)
         assertEquals(Cashflow(100_000L, 25_000L), kpis.flow)
         assertEquals(0.2f, kpis.spendingShare)
-        assertEquals(75_000L, kpis.remainingBudget)
-        assertEquals(2_600L, kpis.safeToSpend)
+        val estimate = assertIs<SpendingEstimate.Daily>(snapshot.estimateSpending(
+            AppSettings(spendingMethod = SafeToSpendMethod.BUDGET_BASED), today, zone))
+        assertEquals(75_000L, estimate.netBudget)
+        assertEquals(3_000L, estimate.amountPerDay)
         assertEquals(25, kpis.daysLeft)
         assertEquals(6f / 31, kpis.cycleProgress)
         assertEquals(10_000L, kpis.committedBills)
@@ -57,8 +60,11 @@ class WorkspacePhaseTwoTest {
             emptyList(), emptyList())
         val kpis = FinanceScreenData(snapshot, AppSettings(), today, zone).dashboard.executive
         assertNull(kpis.spendingShare)
-        assertNull(kpis.remainingBudget)
-        assertNull(kpis.safeToSpend)
+        val available = assertIs<SpendingEstimate.Daily>(snapshot.estimateSpending(AppSettings(), today, zone))
+        assertNull(available.netBudget)
+        assertEquals(2_000L, available.amountPerDay)
+        assertIs<SpendingEstimate.Unavailable>(snapshot.estimateSpending(
+            AppSettings(spendingMethod = SafeToSpendMethod.BUDGET_BASED), today, zone))
     }
 
     @Test

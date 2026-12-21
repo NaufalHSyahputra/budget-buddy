@@ -10,7 +10,7 @@ internal data class Fields(val name: String, val kind: Kind, val parent: String?
 private val privateFields = setOf("name", "title", "note", "notes", "account_number", "account_holder_name",
     "counterparty_name", "counterparty_normalized", "description", "keyword", "normalized_keyword",
     "raw_merchant", "matched_raw_name", "institution_name", "rule_name", "conditions_json", "actions_json",
-    "normalized_merchant")
+    "normalized_merchant", "preference_value")
 
 internal data class SyncTable(val local: String, val remote: String, val idKind: Kind?, val fields: List<Fields>,
     val segment: String? = null) {
@@ -43,6 +43,9 @@ private val savingsTable = SyncTable("savings_investment_accounts", "savings_poc
         Fields("updated_at", Kind.INTEGER),
         Fields("wallet_id", Kind.INTEGER, "accounts"),
     ), "SAVINGS")
+
+internal val financialPreferenceTable = SyncTable("financial_preferences", "financial_preferences", Kind.TEXT,
+    listOf(Fields("preference_value", Kind.TEXT)))
 
 internal val syncTables = listOf(
     SyncTable("categories", "categories", Kind.INTEGER, listOf(
@@ -239,6 +242,7 @@ internal val syncTables = listOf(
         Fields("resolved_at_epoch", Kind.INTEGER),
         Fields("auto_recorded", Kind.INTEGER),
     )),
+    financialPreferenceTable,
 )
 
 internal val localSyncTables = syncTables.distinctBy(SyncTable::local)

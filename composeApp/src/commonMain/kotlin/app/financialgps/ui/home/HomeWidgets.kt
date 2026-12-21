@@ -115,7 +115,7 @@ internal fun HomeWidget(
     when (widget) {
         RECORDED_SPENDING -> HomeRecordedSpending(data, masked, onReports)
         STAGING_INBOX -> app.financialgps.ui.automation.AutomationBanner(data.snapshot.pendingStagingCount, actions.automationInbox)
-        MY_WALLETS -> MyWalletsWidget(data.dashboard, masked, actions)
+        MY_WALLETS -> MyWalletsWidget(data, masked, actions)
         CREDIT_PAYLATER -> CreditPayLaterWidget(data, masked, actions)
         UPCOMING_BILLS_MATURITIES -> UpcomingWidget(data, masked, actions)
         SAVINGS_GOALS -> SavingsGoalsWidget(data.dashboard, masked, actions)
@@ -168,12 +168,12 @@ internal fun DashboardAmount(label: String, amount: Long, masked: Boolean, modif
 }
 
 @Composable
-private fun MyWalletsWidget(dashboard: HomeDashboardData, masked: Boolean, actions: HomeWidgetActions) = DashboardCard {
-    WidgetHeader(MY_WALLETS, "Manage", actions.wallets)
-    if (dashboard.wallets.isEmpty()) Text("Add a wallet to see its balance here.",
+private fun MyWalletsWidget(data: FinanceScreenData, masked: Boolean, actions: HomeWidgetActions) = DashboardCard {
+    WidgetHeader(MY_WALLETS, "Manage Wallets", actions.wallets)
+    if (data.favoriteWallets.isEmpty()) Text("Favorite a wallet to show its balance here.",
         style = LocalAppTypography.current.bodySm, color = LocalAppColors.current.onSurfaceVariant)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(dashboard.wallets, key = { it.id }) { wallet ->
+        items(data.favoriteWallets, key = { it.id }) { wallet ->
             val details = wallet.details
             TactileWalletCard(details.name, details.iconKey, details.resolvedCardStyle,
                 wallet.balance, compact = true, masked = masked, onClickLabel = "Open wallet details",

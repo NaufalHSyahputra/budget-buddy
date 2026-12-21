@@ -142,11 +142,13 @@ internal class AutomationIngestionEngine(
         source: AutomationSource, payload: ProgrammableTransactionPayload, model: LocalSlmEngine, zone: TimeZone,
         voiceAutoPost: Boolean = false,
         onIssue: (IngestionIssue) -> Unit = {},
+        canCapture: () -> Boolean = { true },
     ): StagingDraft? {
+        if (!canCapture()) return null
         if (payload.autoPost && (source.isStructured || source == AutomationSource.URI_INGEST)) loadKey()
         val text = payload.rawText?.redactAutomationKeys()?.trim()?.take(1000)
         if (source.isStructured || payload.validationError != null || !model.isSupported || text.isNullOrEmpty()) {
-            return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, onIssue = onIssue)
+            return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, onIssue = onIssue, canCapture = canCapture)
         }
         val directory = store.read {
             val settings = automationSettings()
@@ -158,7 +160,7 @@ internal class AutomationIngestionEngine(
         val blank = StagingDraft("", source, payload.source, text, "", DraftType.EXPENSE, 0, now, now)
         val deterministic = rawAutomationDraft(blank, directory, null, zone) ?: return null
         if (deterministic.isComplete(directory)) {
-            return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, onIssue = onIssue)
+            return ingest(source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, onIssue = onIssue, canCapture = canCapture)
         }
         val catalog = AutomationToolCatalog(directory)
         val prompt = catalog.prompt(text)
@@ -184,7 +186,7 @@ internal class AutomationIngestionEngine(
             null
         }
         return if (output == AutomationTool.Ignore && deterministic.amount <= 0) null else ingest(
-            source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, suggested = (output as? AutomationTool.Draft)?.value, onIssue = onIssue,
+            source, payload, allowVoiceAutoPost = voiceAutoPost, zone = zone, suggested = (output as? AutomationTool.Draft)?.value, onIssue = onIssue, canCapture = canCapture,
         )
     }
 
@@ -206,17 +208,21 @@ internal class AutomationIngestionEngine(
         suggested: ToolDraft? = null,
         receipt: ParsedReceipt? = null,
         onIssue: (IngestionIssue) -> Unit = {},
+        canCapture: () -> Boolean = { true },
     ): StagingDraft? {
         val request = CaptureRequest(source, payload, zone, allowVoiceAutoPost, suggested, receipt)
         var autoPostAttempted = false
         return try {
-            store.write { capture(request, allowAutomatic = true) { autoPostAttempted = true } }
+            store.write {
+                if (!canCapture()) return@write null
+                capture(request, allowAutomatic = true) { autoPostAttempted = true }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             if (!autoPostAttempted) throw failure
             onIssue(IngestionIssue.AUTO_POST_FAILED)
-            store.write { capture(request, allowAutomatic = false) }
+            store.write { if (canCapture()) capture(request, allowAutomatic = false) else null }
         }
     }
 
