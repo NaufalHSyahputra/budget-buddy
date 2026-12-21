@@ -93,6 +93,10 @@ class FinancialNotificationListener : NotificationListenerService() {
                             notificationKey = notification.key),
                         androidNativeModels(applicationContext).slm, kotlinx.datetime.TimeZone.currentSystemDefault(),
                         onIssue = { Log.w("BudgetBuddyCapture", it.name) },
+                        canCapture = {
+                            hasCaptureListenerAccess() && store.featureFlags.isEnabled(FeatureFlag.NOTIFICATIONS) &&
+                                notificationCaptureSession.status.value.listener == NotificationListenerState.CONNECTED
+                        },
                     )
                 }
                 event?.let {
@@ -168,7 +172,21 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
                 }
                 .distinctBy(InstalledAppInfo::packageName)
                 .sortedBy { it.label.lowercase() } } },
-            openAccessSettings = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            openAccessSettings = {
+                val listener = ComponentName(context, FinancialNotificationListener::class.java)
+                val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener.flattenToString())
+                listOf(detail, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)).any { intent ->
+                    try {
+                        context.startActivity(intent)
+                        true
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        false
+                    } catch (_: SecurityException) {
+                        false
+                    }
+                }
+            },
             openBatterySettings = {
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,

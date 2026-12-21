@@ -91,6 +91,11 @@ internal object FinanceSchema {
             seed(database)
             // Set the policy during database creation, even if onboarding is interrupted.
             database.financeQueries.putFeatureFlag(PLATFORM_FEATURE_DEFAULTS, objects.isEmpty().toSqlFlag())
+            if (objects.isEmpty()) with(database.financeQueries) {
+                putFeatureFlag(MINIMAL_FEATURE_DEFAULTS, 1L)
+                val local = settings().executeAsOne().toDomain()
+                writeSettings(local.copy(dailyReminder = local.dailyReminder.copy(enabled = false)))
+            }
             LocalSyncLedger.initialize(connection, now)
             if (legacyTheme != null) database.financeQueries.updateTheme(legacyTheme)
             connection.execSQL("PRAGMA application_id = $APPLICATION_ID")

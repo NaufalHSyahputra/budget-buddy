@@ -86,8 +86,8 @@ internal suspend fun ShortcutSyncService.observe(store: FinanceStore) {
         }
     }
     suspend fun observeTemplates(scanAvailability: Flow<Boolean> = flowOf(true)) {
-        combine(settings, store.templateRevision, scanAvailability) { current, _, _ ->
-            shortcutSnapshot(current, withContext(storageDispatcher) { store.listTemplates() })
+        combine(settings, store.templateRevision, scanAvailability, store.featureFlags.observe(FeatureFlag.TEMPLATES)) { current, _, _, templates ->
+            shortcutSnapshot(current, if (templates) withContext(storageDispatcher) { store.listTemplates() } else emptyList())
         }.collect(::push)
     }
     if (!store.featureFlags.supports(FeatureFlag.WIDGETS)) observeTemplates()

@@ -10,27 +10,72 @@ import androidx.compose.ui.unit.dp
 import app.financialgps.data.IntelligenceRepository
 import app.financialgps.domain.MerchantDirectory
 import app.financialgps.domain.MerchantMatch
+import app.financialgps.domain.addIdr
 import app.financialgps.ui.components.FinanceCard
+import app.financialgps.ui.components.PrivacyAmountText
+import app.financialgps.ui.components.SecondaryAction
+import app.financialgps.ui.components.WalletTextField
+import app.financialgps.ui.navigation.FinanceScreenData
+import app.financialgps.ui.transactions.GroupedLedger
+import androidx.compose.foundation.clickable
+import app.financialgps.domain.LedgerEntry
+import app.financialgps.domain.TransactionType
 import app.financialgps.ui.theme.LocalAppTypography
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun MerchantControls(
     directory: MerchantDirectory, masked: Boolean, busy: Boolean, repository: IntelligenceRepository,
     change: (() -> Unit, () -> Unit) -> Unit,
+    data: FinanceScreenData,
+    onTransaction: (LedgerEntry) -> Unit,
+    onAddTransaction: (app.financialgps.ui.transactions.MerchantEntryContext) -> Unit,
+    detail: String?,
+    onDetail: (String?) -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
-    FinanceCard(Modifier.fillMaxWidth()) {
-        Text("Merchant aliases", style = LocalAppTypography.current.titleMd)
-        if (masked) {
-            Text("Show amounts to manage merchant names and aliases.")
-        } else {
-            if (directory.merchants.isEmpty()) Text("No confirmed aliases")
-            directory.merchants.forEach { merchant ->
-                TextButton({ selected = merchant.id; editing = true }, enabled = !busy) { Text(merchant.name) }
-            }
-            TextButton({ selected = null; editing = true }, enabled = !busy) { Text("Add merchant") }
+    val typography = LocalAppTypography.current
+    val merchant = directory.merchants.firstOrNull { it.id == detail }
+    if (merchant == null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Merchant aliases", style = typography.titleMd)
+            if (!masked) SecondaryAction("New Merchant", { selected = null; editing = true }, enabled = !busy)
         }
+        if (masked) Text("Merchant names are hidden while privacy masking is active.", style = typography.bodySm)
+        else if (directory.merchants.isEmpty()) Text("Add an alias to group transactions by merchant.", style = typography.bodySm)
+        else directory.merchants.forEach { row ->
+            FinanceCard(Modifier.fillMaxWidth().clickable { onDetail(row.id) }) {
+                Text(row.name, style = typography.labelLg)
+                Text("${row.aliases.size} aliases", style = typography.bodySm)
+            }
+        }
+    } else {
+        androidx.compose.ui.backhandler.BackHandler(enabled = !editing) { onDetail(null) }
+        val rows = remember(data, directory, merchant.id) {
+            data.snapshot.ledger.filter {
+                val matched = directory.resolve(it.details.rawMerchant ?: it.details.title) as? MerchantMatch.Confirmed
+                matched?.merchant?.id == merchant.id
+            }
+        }
+        val window = data.cycle.inTimeZone(data.zone)
+        val cycleSpending = rows.filter { it.details.type == TransactionType.EXPENSE && it.details.transactionAt in window }
+            .fold(0L) { amount, row -> addIdr(amount, row.details.amount) }
+        val entryAlias = merchant.aliases.sorted().firstOrNull { alias ->
+            (directory.resolve(alias) as? MerchantMatch.Confirmed)?.merchant?.id == merchant.id
+        }
+        FinanceCard(Modifier.fillMaxWidth()) {
+            Text(if (masked) "Merchant" else merchant.name, style = typography.titleMd)
+            Text("Spent this cycle", style = typography.labelMd)
+            PrivacyAmountText(cycleSpending, masked, style = typography.headlineLg)
+            if (!masked) {
+                SecondaryAction("Manage aliases", { selected = merchant.id; editing = true }, enabled = !busy)
+                if (entryAlias != null) SecondaryAction("Add Transaction", { onAddTransaction(app.financialgps.ui.transactions.MerchantEntryContext(merchant.id, entryAlias)) }, enabled = !busy)
+            }
+        }
+        Text("Transaction history", style = typography.titleMd)
+        if (rows.isEmpty()) Text("No linked transactions", style = typography.bodySm)
+        else GroupedLedger(rows, data, onTransaction, masked = masked)
     }
     if (editing && !masked) {
         val merchant = directory.merchants.firstOrNull { it.id == selected }
@@ -47,7 +92,7 @@ internal fun MerchantControls(
                 Column(Modifier.heightIn(max = 370.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (merchant == null || operation == MerchantOperation.SPLIT) {
-                        OutlinedTextField(name, { name = it.take(120) }, label = { Text("Merchant name") }, singleLine = true)
+                        WalletTextField(name, { name = it.take(120) }, "Merchant name", Modifier.fillMaxWidth(), "Merchant name", enabled = !busy)
                     }
                     if (operation == null && merchant != null) {
                         for (stored in merchant.aliases) {
@@ -71,7 +116,7 @@ internal fun MerchantControls(
                         }
                         MerchantOperation.FORGET -> Text("Remove this merchant and its aliases from local memory?")
                         null -> {
-                            OutlinedTextField(alias, { alias = it.take(120) }, label = { Text("Alias") }, singleLine = true)
+                            WalletTextField(alias, { alias = it.take(120) }, "Alias", Modifier.fillMaxWidth(), "Alias", enabled = !busy)
                             if (match is MerchantMatch.Ambiguous || match is MerchantMatch.Confirmed && match.merchant.id != selected)
                                 Text("This alias already belongs to another merchant. Matching captures will require review.")
                             suggestions.forEach { suggestion ->

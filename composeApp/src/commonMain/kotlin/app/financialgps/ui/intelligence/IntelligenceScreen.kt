@@ -48,6 +48,8 @@ internal fun IntelligenceScreen(
     onMask: () -> Unit,
     onAction: (IntelligenceAction) -> Unit,
     onTransaction: (LedgerEntry) -> Unit,
+    data: app.financialgps.ui.navigation.FinanceScreenData,
+    onMerchantEntry: (app.financialgps.ui.transactions.MerchantEntryContext) -> Unit,
 ) {
     var range by remember { mutableStateOf(BriefingPeriod.WEEK) }
     val flags by store.featureFlags.flagsState.collectAsState()
@@ -55,6 +57,7 @@ internal fun IntelligenceScreen(
     var requestedSection by remember(initialSection) { mutableStateOf(initialSection) }
     val section = requestedSection.takeIf { it in available } ?: available.firstOrNull() ?: return
     var settings by remember { mutableStateOf(false) }
+    var merchantDetail by remember { mutableStateOf<String?>(null) }
     val revision by store.revision.collectAsState()
     var showingEvidence by remember(store, revision, today, zone, range, section) { mutableStateOf<List<Long>?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -104,9 +107,13 @@ internal fun IntelligenceScreen(
     ScreenHeader(when (section) {
         IntelligenceSection.OVERVIEW -> "Financial intelligence"
         IntelligenceSection.TIMELINE -> "Financial timeline"
-        IntelligenceSection.MERCHANTS -> "Merchants"
-    }, onBack) {
-        TextButton(onMask) { Text(if (masked) "Show amounts" else "Hide amounts") }
+        IntelligenceSection.MERCHANTS -> if (merchantDetail == null) "Merchants" else "Merchant Details"
+    }, {
+        if (section == IntelligenceSection.MERCHANTS && merchantDetail != null) merchantDetail = null else onBack()
+    }) {
+        if (section != IntelligenceSection.MERCHANTS || merchantDetail != null || result?.getOrNull()?.subscriptions?.isNotEmpty() == true) {
+            PrivacyToggle(masked) { onMask() }
+        }
     }
     error?.let { SetupError(it) }
     val content = result?.getOrNull()
@@ -231,8 +238,9 @@ internal fun IntelligenceScreen(
             if (content.briefing.events.size > 50) Text("Showing the first 50 events. Open Transactions to see more history.")
         }
         IntelligenceSection.MERCHANTS -> {
-            MerchantControls(content.local.merchants, masked, busy, store.intelligenceLocal, ::change)
-            content.subscriptions.forEach { candidate ->
+            MerchantControls(content.local.merchants, masked, busy, store.intelligenceLocal, ::change,
+                data, onTransaction, onMerchantEntry, merchantDetail, { merchantDetail = it })
+            content.subscriptions.takeIf { merchantDetail == null }.orEmpty().forEach { candidate ->
                 var confirmation by remember(candidate.fingerprint) { mutableStateOf(false) }
                 FinanceCard(Modifier.fillMaxWidth()) {
                     Text(if (masked) "Possible subscription" else candidate.merchant, style = typography.titleMd)

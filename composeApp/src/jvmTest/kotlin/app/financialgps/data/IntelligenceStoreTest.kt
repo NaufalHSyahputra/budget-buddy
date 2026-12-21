@@ -312,12 +312,13 @@ class IntelligenceStoreTest {
         service.exportDatabaseFile(old.toString())
         FinanceSchema.open(old.toString()).use {
             it.removeIntelligenceSchema()
+            it.execSQL("DROP TABLE financial_preferences")
             it.execSQL("PRAGMA user_version = 16")
         }
         service.validateAndRestoreDatabaseFile(old.toString())
         assertEquals(expected, store.listTransactions())
         assertEquals(IntelligencePreferences(), store.intelligenceLocal.preferences())
-        FinanceSchema.open(store.path.toString()).use { assertEquals(17L, it.longValue("PRAGMA user_version")) }
+        FinanceSchema.open(store.path.toString()).use { assertEquals(18L, it.longValue("PRAGMA user_version")) }
     }
 
     private fun expense(store: FinanceStore, date: LocalDate, idr: Long, merchant: String = "Corner Coffee"): Long =

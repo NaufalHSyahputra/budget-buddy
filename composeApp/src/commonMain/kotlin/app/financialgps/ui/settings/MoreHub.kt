@@ -130,7 +130,13 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
                 MoreDestination.DEBTS -> assets.flags[FeatureFlag.DEBT] != false
                 MoreDestination.INTELLIGENCE -> assets.flags[FeatureFlag.INTELLIGENCE] != false
                 MoreDestination.ASSISTANT -> assets.flags[FeatureFlag.ASSISTANT] != false
-                MoreDestination.AUTOMATION_INBOX -> assets.flags[FeatureFlag.INBOX] != false || snapshot.pendingStagingCount > 0
+                MoreDestination.AUTOMATION_INBOX -> assets.flags[FeatureFlag.INBOX] != false ||
+                    assets.flags[FeatureFlag.NOTIFICATIONS] == true
+                MoreDestination.TEMPLATES -> assets.flags[FeatureFlag.TEMPLATES] != false
+                MoreDestination.RULES -> assets.flags[FeatureFlag.AUTO_CATEGORIZE] != false
+                MoreDestination.CYCLE -> assets.flags[FeatureFlag.PAYDAY] != false ||
+                    assets.flags[FeatureFlag.SAFE_TO_SPEND] == true || snapshot.legacyCycleConflict != null
+                MoreDestination.AUTOMATION -> app.financialgps.domain.automationFeatures.any { assets.flags[it] != false }
                 else -> true
             }
         })
@@ -146,7 +152,7 @@ internal fun moreHubUiState(data: FinanceScreenData, settings: AppSettings, mask
         group("General", MoreDestination.APPEARANCE, MoreDestination.CYCLE, MoreDestination.FEATURES),
         group("Privacy and security", MoreDestination.PRIVACY),
         group("Notifications and widgets", MoreDestination.REMINDERS).let {
-            it.copy(items = it.items + item(MoreDestination.WIDGETS))
+            it.copy(items = it.items + listOfNotNull(item(MoreDestination.WIDGETS).takeIf { assets.flags[FeatureFlag.WIDGETS] != false }))
         },
         group("Sync and backup", MoreDestination.CLOUD_SYNC, MoreDestination.BACKUP, MoreDestination.EXPORT),
         group("About", MoreDestination.ABOUT),

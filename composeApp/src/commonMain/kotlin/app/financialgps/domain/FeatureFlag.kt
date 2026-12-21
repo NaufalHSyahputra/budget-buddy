@@ -15,7 +15,7 @@ enum class FeatureFlag(
         "Manage time deposits, gold, and other holdings.", workspaceDefault = true, legacyEnabled = false,
     ),
     OCR("feature_ocr_enabled", true, "Scan receipts", "Review transactions from receipts."),
-    SYNC("feature_sync_enabled", false, "Turso sync", "Sync with your configured database."),
+    SYNC("feature_sync_enabled", false, "Sync on this device", "Pause or resume data exchange for your configured Turso connection."),
     WIDGETS("feature_widgets_enabled", true, "Home screen widgets", "Use BudgetBuddy shortcuts on the launcher."),
     BUDGETS("feature_budgets_enabled", true, "Budgets", "Manage category limits and added budgets."),
     DEBT("feature_debt_enabled", true, "Debt management", "Track money borrowed and lent."),
@@ -31,7 +31,11 @@ enum class FeatureFlag(
     WHISPER("feature_whisper_enabled", false, "Local Whisper", "Transcription requires a bundled runtime and a downloaded pack."),
     INTELLIGENCE("feature_intelligence_enabled", false, "Financial intelligence", "Review insights and briefings.", true),
     TIMELINE("feature_timeline_enabled", false, "Financial timeline", "Review posted and planned activity.", true),
-    INBOX("feature_inbox_enabled", false, "Draft inbox", "Browse captured drafts. Pending drafts always stay reachable.", true),
+    INBOX("feature_inbox_enabled", false, "Draft inbox", "Browse captured drafts and review them before saving.", true),
+    PAYDAY("feature_payday_cycle_enabled", true, "Payday cycle", "Set a payday and weekend rule for reporting periods."),
+    SAFE_TO_SPEND("feature_safe_to_spend_enabled", true, "Daily Safe-to-Spend", "Estimate daily spending using available cash or a compatible budget."),
+    TEMPLATES("feature_templates_enabled", true, "Pinned Templates", "Reuse saved details for frequent transactions."),
+    AUTO_CATEGORIZE("feature_auto_categorize_enabled", true, "Auto-categorize", "Apply and manage transaction rules and suggestions."),
     STATEMENT_IMPORT("feature_statement_import_enabled", false, "Bank statement import", "Review entries from bank statements.", true),
 
     ;
@@ -39,6 +43,22 @@ enum class FeatureFlag(
     internal fun recommended(platform: FeaturePlatform): Boolean =
         if (platform == FeaturePlatform.DESKTOP || platform == FeaturePlatform.WEB) workspaceDefault else defaultEnabled
 }
+
+internal enum class FeatureAvailability { DISABLED, SETUP_REQUIRED, READY, UNAVAILABLE }
+
+internal fun featureAvailability(
+    desired: Boolean, supported: Boolean, setupComplete: Boolean = true,
+): FeatureAvailability = when {
+    !supported -> FeatureAvailability.UNAVAILABLE
+    !desired -> FeatureAvailability.DISABLED
+    !setupComplete -> FeatureAvailability.SETUP_REQUIRED
+    else -> FeatureAvailability.READY
+}
+
+internal val automationFeatures = setOf(
+    FeatureFlag.NOTIFICATIONS, FeatureFlag.INBOX, FeatureFlag.ASSISTANT, FeatureFlag.VOICE,
+    FeatureFlag.QWEN, FeatureFlag.WHISPER, FeatureFlag.URI_AUTOMATION, FeatureFlag.STATEMENT_IMPORT,
+)
 
 internal enum class FeaturePlatform {
     ANDROID, DESKTOP, WEB, IOS;

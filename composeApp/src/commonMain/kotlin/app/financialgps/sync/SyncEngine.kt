@@ -201,6 +201,29 @@ internal class SyncEngine(
             try {
                 require(!settings.e2eeEnabled || cipher != null &&
                     constantTimeEqual(cipher.verifier(), settings.keyVerifier.orEmpty())) { "The saved encryption key is unavailable" }
+                // A previous client may have advanced the shared cursor without reading this table.
+                // Preferences are few and keyed, so read their current versions before sending edits.
+                suspend fun HranaSession.readPreferences(): List<SyncRecord> = execute(listOf(
+                    SyncStatement("SELECT t.* FROM financial_preferences t WHERE t.updated_hlc != ''", wantRows = true),
+                )).single().rows.map { AdditiveSchemaGuard.decode(financialPreferenceTable, it) }
+
+                var preferences = remote.transaction(write = false) {
+                    validateMetadata(settings)
+                    readPreferences()
+                }
+                if (preferences.none { it.id == app.financialgps.data.CYCLE_PREFERENCE }) {
+                    val legacy = withContext(storageDispatcher) { store.legacyCycleBootstrap(identity) }
+                    if (legacy != null) preferences = remote.transaction(write = true) {
+                        validateMetadata(settings)
+                        val outgoing = cipher?.transform(legacy, encrypt = true) ?: legacy
+                        execute(listOf(AdditiveSchemaGuard.upsert(outgoing, initializeOnly = true)))
+                        readPreferences()
+                    }
+                }
+                withContext(storageDispatcher) {
+                    store.mergePreferenceChanges(preferences.map { cipher?.transform(it, encrypt = false) ?: it }, identity)
+                }
+
                 val push = withContext(storageDispatcher) { store.syncChanges(settings.lastPushedHlc, identity) }
                 val outgoing = push.map { cipher?.transform(it, encrypt = true) ?: it }
                 if (outgoing.isNotEmpty()) {

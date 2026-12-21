@@ -60,17 +60,17 @@ internal fun KeyboardTransactionDialog(
     val template = request.template
     val editing = request.entry != null
     val heading = if (editing) "Edit Transaction" else "New Transaction"
-    val wallets = data.activeAccounts
+    val wallets = data.entryWallets
     val walletIds = wallets.map { it.id }
-    val defaultSource = existing?.accountId ?: template?.accountId ?: request.source
-        ?: data.recentEntry()?.details?.accountId
+    val defaultSource = existing?.accountId ?: request.source ?: template?.accountId
+        ?: data.defaultTransactionWallet ?: data.recentEntry()?.details?.accountId
     val defaultDestination = existing?.toAccountId ?: template?.toAccountId ?: request.destination
     val initialTime = remember(request) { (existing?.transactionAt ?: Clock.System.now()).toLocalDateTime(data.zone) }
     var kind by remember(request) { mutableStateOf(existing?.type ?: template?.type ?: request.type) }
     var digits by remember(request) { mutableStateOf((existing?.amount ?: template?.amount ?: request.amount)?.toString().orEmpty()) }
-    var merchant by remember(request) { mutableStateOf((existing?.title ?: existing?.rawMerchant).orEmpty()) }
+    var merchant by remember(request) { mutableStateOf((existing?.title ?: existing?.rawMerchant ?: request.merchant?.alias).orEmpty()) }
     var notes by remember(request) { mutableStateOf((existing?.note ?: template?.note).orEmpty()) }
-    var category by remember(request) { mutableStateOf(existing?.categoryId ?: template?.categoryId) }
+    var category by remember(request) { mutableStateOf(existing?.categoryId ?: request.category ?: template?.categoryId) }
     var route by remember(request) { mutableStateOf(TransferRoute.withDefaults(walletIds, defaultSource, defaultDestination)) }
     var at by remember(request) { mutableStateOf(initialTime) }
     var fee by remember(request) { mutableStateOf((existing?.adminFee ?: template?.adminFee)?.takeIf { it > 0 }?.toString().orEmpty()) }
@@ -86,11 +86,14 @@ internal fun KeyboardTransactionDialog(
     val transfer = kind == TransactionType.TRANSFER
     val categories = data.snapshot.categories.filter { !it.isHidden && it.type.name == kind.name }
     val rules = data.snapshot.categorization
+    val showMerchant = data.enabled(app.financialgps.domain.FeatureFlag.MERCHANTS)
     val input = CategorizationInput(kind, existing?.rawMerchant,
         notes, route.from, amount, title = merchant.trim().takeIf(String::isNotBlank),
         toWalletId = route.to.takeIf { transfer }, transactionAt = at.toInstant(data.zone))
-    val suggestion = remember(input, categories, rules) {
-        SmartCategorizationEngine.evaluate(input, categories, rules.userRules, rules.learnedRules).primarySuggestion
+    val autoCategorize = data.enabled(app.financialgps.domain.FeatureFlag.AUTO_CATEGORIZE)
+    val suggestion = remember(input, categories, rules, autoCategorize) {
+        if (autoCategorize) SmartCategorizationEngine.evaluate(input, categories, rules.userRules, rules.learnedRules).primarySuggestion
+        else null
     }
     val selectedCategory = (category ?: suggestion?.categoryId).takeIf { id -> categories.any { it.id == id } }
     val feeValue = if (!transfer || fee.isBlank()) 0L else fee.toLongOrNull()
@@ -103,17 +106,19 @@ internal fun KeyboardTransactionDialog(
     fun details(): TransactionDetails = TransactionDetails(
         kind, requireNotNull(amount), requireNotNull(route.from), route.to.takeIf { transfer },
         selectedCategory.takeUnless { transfer }, notes.trim().ifBlank { null }, at.toInstant(data.zone), requireNotNull(feeValue),
-        rawMerchant = existing?.rawMerchant, spendingTag = existing?.spendingTag.takeIf { kind == TransactionType.EXPENSE },
-        title = merchant.trim().ifBlank { null }, excludeFromBudget = existing?.excludeFromBudget == true,
-        addedBudgetId = addedBudget.takeIf { kind == TransactionType.EXPENSE && data.snapshot.addedBudgets.any {
+        rawMerchant = existing?.rawMerchant ?: request.merchant?.let { merchant.trim().ifBlank { null } }, spendingTag = existing?.spendingTag.takeIf { kind == TransactionType.EXPENSE },
+        title = if (showMerchant) merchant.trim().ifBlank { null } else existing?.title, excludeFromBudget = existing?.excludeFromBudget == true,
+        addedBudgetId = if (!data.enabled(app.financialgps.domain.FeatureFlag.BUDGETS)) existing?.addedBudgetId
+        else addedBudget.takeIf { kind == TransactionType.EXPENSE && data.snapshot.addedBudgets.any {
             budget -> budget.id == addedBudget && budget.includes(at.date)
         } },
     )
     fun save(another: Boolean) {
         if (busy || !valid) return
         val row = details()
-        onSave(row, another && !editing, category == null, installment) {
-            if (another && !editing) {
+        val keepOpen = another && !editing && !request.isContextual
+        onSave(row, keepOpen, category == null, installment) {
+            if (keepOpen) {
                 digits = ""
                 merchant = ""
                 notes = ""
@@ -156,7 +161,7 @@ internal fun KeyboardTransactionDialog(
             if (editing && existing?.excludeFromBudget == true) FinanceBadge("Excluded from budget")
             if (onBuildRule != null) SecondaryAction("Create Rule from Transaction", onBuildRule, Modifier.fillMaxWidth(), enabled = !busy)
             RupiahField("Amount", digits, { digits = it; batchMessage = null }, !busy, modifier = Modifier.focusRequester(amountFocus))
-            MerchantPayeeField(merchant, { merchant = it }, !busy)
+            if (showMerchant) MerchantPayeeField(merchant, { merchant = it }, !busy)
             if (!transfer) {
                 KeyboardLookup("Category", selectedCategory, categories.map { it.id to it.name.categoryDisplayName() },
                     !busy, onEnterClaim = { pickerClaimsEnter = it }) { category = it }
@@ -194,7 +199,7 @@ internal fun KeyboardTransactionDialog(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PrimaryButton("Save [Enter]", { save(false) }, Modifier.weight(1f), enabled = !busy && valid)
-            if (!editing) SecondaryAction("Save & add another", { save(true) }, enabled = !busy && valid)
+            if (!editing && !request.isContextual) SecondaryAction("Save & add another", { save(true) }, enabled = !busy && valid)
         }
     }
     if (pickingDate) {

@@ -31,6 +31,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 
+internal data class MerchantEntryContext(val id: String, val alias: String)
+
 internal data class EntryRequest(
     val type: TransactionType = TransactionType.EXPENSE,
     val source: Long? = null,
@@ -47,8 +49,12 @@ internal data class EntryRequest(
     val stagingId: String? = null,
     val reviewedDuplicates: Set<String> = emptySet(),
     val initialSplit: ExpenseSplit? = null,
+    val category: Long? = null,
+    val merchant: MerchantEntryContext? = null,
     val onSaved: (() -> Unit)? = null,
-)
+) {
+    val isContextual get() = source != null || category != null || merchant != null
+}
 
 internal data class TransactionEntryUiState(
     val request: EntryRequest? = null,
@@ -136,8 +142,16 @@ internal fun FinanceStore.saveTransactionEntry(
     request: EntryRequest,
     submission: TransactionEntrySubmission,
     zone: TimeZone,
-) {
+): Unit = app.financialgps.data.withDatabaseLock {
     val (details, allowRuleCategory, installment, split) = submission
+    val merchant = request.merchant
+    if (merchant != null && details.rawMerchant == merchant.alias) {
+        check(featureFlags.isEnabled(app.financialgps.domain.FeatureFlag.MERCHANTS)) { "Merchant tools are disabled" }
+        val resolved = read {
+            intelligenceAliases().executeAsList().filter { it.alias == merchant.alias }.singleOrNull()?.merchant_id
+        }
+        require(resolved == merchant.id) { "This merchant alias changed. Select the merchant again." }
+    }
     val externalAccount = request.receipt?.parsed?.externalAccountKey
     when {
         request.stagingId != null -> {
@@ -190,7 +204,7 @@ internal fun TransactionEntryDialogs(
             it.parentTransactionId == null && it.debtRole == null && !it.isAssetTransfer && !it.nonCashAssetProfit &&
                 (it.ledgerType == TransactionType.TRANSFER || data.categories[it.details.categoryId]?.isSystem == false)
         }
-        val buildRule = ruleOrRecurringSource?.let { row -> { onBuildRule(row.details) } }
+        val buildRule = ruleOrRecurringSource?.takeIf { data.enabled(app.financialgps.domain.FeatureFlag.AUTO_CATEGORIZE) }?.let { row -> { onBuildRule(row.details) } }
         val scan = (receiptPlatform::pickReceipt).takeIf { receiptPlatform.supported }
         if (wide && request.useKeyboardForm(data)) {
             KeyboardTransactionDialog(

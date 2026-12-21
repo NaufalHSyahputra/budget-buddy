@@ -9,6 +9,12 @@ import app.financialgps.data.SQLiteConnection
 import app.financialgps.data.longValue
 import app.financialgps.data.removeIntelligenceSchema
 import app.financialgps.data.removeSyncSchema
+import app.financialgps.data.setWalletFavorite
+import app.financialgps.data.setWalletSpendingEligibility
+import app.financialgps.data.setDefaultTransactionWallet
+import app.financialgps.data.MINIMAL_FEATURE_DEFAULTS
+import app.financialgps.data.putFinancialPreference
+import app.financialgps.data.writeSettings
 import app.financialgps.domain.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -41,6 +47,143 @@ class SQLiteSyncTest {
             store.featureFlags.setEnabled(FeatureFlag.SYNC, true)
             assertFalse(sync.syncOnce())
             assertEquals(1, remote.all("wallets").size)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun linkedDeviceRestoresPaydayAndWeekendWithoutChangingItsTheme() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-payday-sync").toFile()
+        try {
+            val clock = TestClock(1_800_000_000_000)
+            val owner = FinanceStore(folder.resolve("owner.db").path, clock)
+            val linked = FinanceStore(folder.resolve("linked.db").path, clock)
+            owner.updateSettings { it.copy(paydayDay = 28, weekendAdjustment = WeekendAdjustment.PREVIOUS_FRIDAY) }
+            linked.saveTheme(ThemePreference.DARK)
+            val remote = MockHrana()
+            val a = engine(owner, remote, clock)
+            val b = engine(linked, remote, clock)
+            val input = SyncSettingsInput("libsql://example.turso.io", "demo-token", true, "fixture passphrase")
+            assertTrue(a.connect(input))
+            assertFalse(a.syncOnce())
+            assertTrue(b.connect(input))
+            assertFalse(b.syncOnce())
+            assertEquals(PaydayRule(28, WeekendAdjustment.PREVIOUS_FRIDAY), linked.settings.value.paydayRule)
+            assertEquals(ThemePreference.DARK, linked.settings.value.themeMode)
+            assertEquals(PaydayRule(28, WeekendAdjustment.PREVIOUS_FRIDAY),
+                FinanceStore(linked.path.toString(), clock).settings.value.paydayRule)
+            assertTrue(remote.all("financial_preferences").single().text("preference_value")!!
+                .startsWith(SyncFieldCipher.prefix))
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun independentWalletPreferenceKeysMergeAcrossDifferentLocalIds() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-wallet-preferences").toFile()
+        try {
+            val clock = TestClock(1_800_000_000_000)
+            val left = FinanceStore(folder.resolve("left.db").path, clock)
+            val right = FinanceStore(folder.resolve("right.db").path, clock)
+            val remote = MockHrana()
+            val a = engine(left, remote, clock)
+            val b = engine(right, remote, clock)
+            val wallet = left.createAccount(OpeningWallet(AccountDetails("Available", AccountGroup.CASH, isExcluded = true), 80_000))
+            right.createAccount(OpeningWallet(AccountDetails("Other", AccountGroup.BANK), 100_000))
+            val input = SyncSettingsInput("libsql://example.turso.io", "demo-token", true, "fixture passphrase")
+            assertTrue(a.connect(input))
+            assertSynced(a)
+            assertTrue(b.connect(input))
+            assertSynced(b)
+            val linked = right.listAccounts().single { it.details.name == "Available" }.id
+            assertNotEquals(wallet, linked)
+            left.setWalletFavorite(wallet, true)
+            right.setWalletSpendingEligibility(linked, false)
+            right.setDefaultTransactionWallet(linked)
+            right.updateSettings { it.copy(spendingMethod = SafeToSpendMethod.BUDGET_BASED) }
+            left.featureFlags.setEnabled(FeatureFlag.MERCHANTS, true)
+            assertSynced(a)
+            assertSynced(b)
+            assertSynced(a)
+            assertEquals(setOf(wallet), left.snapshot().walletPreferences.favorites)
+            assertEquals(false, left.snapshot().walletPreferences.eligibility[wallet])
+            assertEquals(wallet, left.snapshot().walletPreferences.defaultWallet)
+            assertEquals(SafeToSpendMethod.BUDGET_BASED, left.settings.value.spendingMethod)
+            assertEquals(setOf(linked), right.snapshot().walletPreferences.favorites)
+            assertEquals(80_000L, right.listAccounts().single { it.id == linked }.balance)
+            assertFalse(right.featureFlags.isEnabled(FeatureFlag.MERCHANTS))
+            assertTrue(remote.all("financial_preferences").all {
+                it.text("preference_value")?.startsWith(SyncFieldCipher.prefix) == true
+            })
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun divergentLegacyCycleWaitsForExplicitChoiceAndRetainsAnUnknownKey() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-legacy-cycle").toFile()
+        try {
+            val clock = TestClock(1_800_000_000_000)
+            val remote = MockHrana()
+            val owner = FinanceStore(folder.resolve("owner.db").path, clock)
+            val legacy = FinanceStore(folder.resolve("legacy.db").path, clock)
+            owner.updateSettings { it.copy(paydayDay = 15) }
+            owner.write { putFinancialPreference("future/preference", "future-value") }
+            legacy.write {
+                putFeatureFlag(MINIMAL_FEATURE_DEFAULTS, 0)
+                writeSettings(AppSettings(paydayDay = 28, weekendAdjustment = WeekendAdjustment.PREVIOUS_FRIDAY))
+            }
+            val a = engine(owner, remote, clock)
+            val b = engine(legacy, remote, clock)
+            val input = SyncSettingsInput("libsql://example.turso.io", "demo-token", true, "fixture passphrase")
+            assertTrue(a.connect(input))
+            assertSynced(a)
+            assertTrue(b.connect(input))
+            assertSynced(b)
+            assertEquals(PaydayRule(28, WeekendAdjustment.PREVIOUS_FRIDAY) to PaydayRule(15), legacy.snapshot().legacyCycleConflict)
+            assertEquals(PaydayRule(15), owner.settings.value.paydayRule)
+            val unknown = remote.all("financial_preferences").single { it.text("id") == "future/preference" }
+            legacy.resolveLegacyCycle(useLocal = true)
+            assertSynced(b)
+            assertSynced(a)
+            assertEquals(PaydayRule(28, WeekendAdjustment.PREVIOUS_FRIDAY), owner.settings.value.paydayRule)
+            assertNull(legacy.snapshot().legacyCycleConflict)
+            assertEquals(unknown, remote.all("financial_preferences").single { it.text("id") == "future/preference" })
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun failedInitialPreferenceReadDoesNotInitializeLegacySettingsUntilReconnect() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-preference-reconnect").toFile()
+        try {
+            val clock = TestClock(1_800_000_000_000)
+            val path = folder.resolve("legacy.db").path
+            FinanceStore(path, clock).write {
+                putFeatureFlag(MINIMAL_FEATURE_DEFAULTS, 0)
+                writeSettings(AppSettings(paydayDay = 28, weekendAdjustment = WeekendAdjustment.PREVIOUS_FRIDAY))
+            }
+            val legacy = FinanceStore(path, clock)
+            assertEquals(PaydayRule(28, WeekendAdjustment.PREVIOUS_FRIDAY), legacy.settings.value.paydayRule)
+            val remote = MockHrana()
+            val sync = engine(legacy, remote, clock)
+            assertTrue(sync.connect(SyncSettingsInput("libsql://example.turso.io", "demo-token", false, "")))
+            remote.failPreferenceReads = true
+            assertTrue(sync.syncOnce())
+            assertEquals(SyncStatus.OFFLINE, sync.state.value.status)
+            assertTrue(remote.all("financial_preferences").isEmpty())
+            assertEquals(PaydayRule(28, WeekendAdjustment.PREVIOUS_FRIDAY), legacy.settings.value.paydayRule)
+
+            remote.failPreferenceReads = false
+            assertSynced(sync)
+            val initialized = remote.all("financial_preferences").single()
+            assertEquals("28:PREVIOUS_FRIDAY", initialized.text("preference_value"))
+            assertSynced(sync)
+            assertEquals(initialized, remote.all("financial_preferences").single())
         } finally {
             folder.deleteRecursively()
         }
@@ -167,6 +310,7 @@ class SQLiteSyncTest {
             FinanceSchema.open(path).use { db ->
                 db.removeSyncSchema()
                 db.removeIntelligenceSchema()
+                db.execute("DROP TABLE financial_preferences")
                 db.execute("PRAGMA user_version = 10")
             }
             val upgraded = FinanceStore(path)
@@ -174,7 +318,7 @@ class SQLiteSyncTest {
             assertNotNull(upgraded.syncChanges("").singleOrNull { it.table.local == "accounts" })
             assertEquals(1, upgraded.syncChanges("").count { it.table.local == "transactions" })
             FinanceSchema.open(path).use { db ->
-                assertEquals(17L, db.longValue("PRAGMA user_version"))
+                assertEquals(18L, db.longValue("PRAGMA user_version"))
                 FinanceSchema.validateBackup(db)
             }
         } finally {
@@ -222,6 +366,8 @@ class SQLiteSyncTest {
             val clock = TestClock(Instant.parse("2026-10-01T12:00:00Z").toEpochMilliseconds())
             val left = FinanceStore(folder.resolve("left.db").path, clock)
             val right = FinanceStore(folder.resolve("right.db").path, clock)
+            left.featureFlags.setEnabled(FeatureFlag.RECURRING, true)
+            right.featureFlags.setEnabled(FeatureFlag.RECURRING, true)
             val remote = MockHrana()
             val a = engine(left, remote, clock)
             val b = engine(right, remote, clock)
@@ -260,6 +406,7 @@ class SQLiteSyncTest {
             try {
                 val clock = TestClock(1_800_000_000_000)
                 val left = FinanceStore(folder.resolve("left.db").path, clock)
+                left.featureFlags.setEnabled(FeatureFlag.AUTO_CATEGORIZE, true)
                 val right = FinanceStore(folder.resolve("right.db").path, clock)
                 right.saveAddedBudget(AddedBudgetDraft("Right device only", 100_000L))
                 val remote = MockHrana()
@@ -410,6 +557,8 @@ class SQLiteSyncTest {
 private class MockHrana : HranaTransport {
     private val database = FinanceSchema.open(":memory:")
 
+    var failPreferenceReads = false
+
     override suspend fun <T> transaction(write: Boolean, run: suspend HranaSession.() -> T): T {
         database.execute("BEGIN")
         return try {
@@ -425,6 +574,9 @@ private class MockHrana : HranaTransport {
     private val session = object : HranaSession {
         override suspend fun execute(statements: List<SyncStatement>, ignoreDuplicateColumns: Boolean): List<HranaResult> =
             statements.map { stmt ->
+                if (failPreferenceReads && stmt.wantRows && "FROM financial_preferences" in stmt.sql) {
+                    throw java.io.IOException("Synthetic preference transport failure")
+                }
                 if (!stmt.wantRows) {
                     database.execute(stmt.sql, *stmt.args.toTypedArray())
                     HranaResult(emptyList())

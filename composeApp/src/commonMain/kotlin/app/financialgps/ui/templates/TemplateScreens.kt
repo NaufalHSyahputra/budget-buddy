@@ -42,7 +42,9 @@ internal fun TemplatesScreen(
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
     val templates = data.snapshot.templates
-    ScreenHeader("Pinned Templates", onBack) { SecondaryAction("Add", onAdd, icon = Res.drawable.ph_plus) }
+    ScreenHeader("Pinned Templates", onBack) {
+        if (templates.isNotEmpty()) SecondaryAction("Add", onAdd, icon = Res.drawable.ph_plus, enabled = enabled)
+    }
     if (templates.isEmpty()) {
         MascotEmptyState(MascotEmptyContext.TEMPLATES, onAction = onAdd, enabled = enabled)
     }

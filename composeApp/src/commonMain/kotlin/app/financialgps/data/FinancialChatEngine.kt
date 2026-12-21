@@ -36,7 +36,7 @@ internal class FinancialChatEngine(
                 is FinancialChatTool.Insight -> {
                     val now = clock.now()
                     val facts = withContext(storageDispatcher) {
-                        financialFacts(tool, store.snapshot(), store.settings.value.paydayRule, now.toLocalDateTime(zone).date, zone)
+                        financialFacts(tool, store.snapshot(), store.settings.value, now.toLocalDateTime(zone).date, zone)
                     }
                     FinancialChatMessage.Text(facts.text)
                 }

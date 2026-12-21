@@ -726,6 +726,10 @@ class AutomationStoreTest {
             TimeZone.UTC, separate = true)
         second.mergeSyncChanges(first.syncChanges(""), second.syncIdentity())
         second.completeLinkedOnboarding()
+        kotlinx.coroutines.runBlocking {
+            first.featureFlags.setEnabled(FeatureFlag.RECURRING, true)
+            second.featureFlags.setEnabled(FeatureFlag.RECURRING, true)
+        }
         clock.at += 1.minutes
         secondClock.at += 2.minutes
         val manual = first.snapshot().recurringOccurrences.single { it.seriesId == manualId && it.date == date }
@@ -878,11 +882,12 @@ class AutomationStoreTest {
             database.execSQL("UPDATE app_settings SET automation_uri_token = '$legacyKey'")
             database.removeLedgerHardeningSchema()
             database.removeIntelligenceSchema()
+            database.execSQL("DROP TABLE financial_preferences")
             database.execSQL("PRAGMA user_version = 14")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         FinanceSchema.open(upgraded.path.toString()).use { database ->
-            assertEquals(17L, database.longValue("PRAGMA user_version"))
+            assertEquals(18L, database.longValue("PRAGMA user_version"))
             assertEquals(17_000L, database.longValue("SELECT principal_base_idr FROM savings_investment_accounts WHERE id = '$id'"))
             assertEquals(0L, database.longValue("SELECT count(automation_uri_token) FROM app_settings"))
             FinanceSchema.validateBackup(database)
@@ -945,6 +950,7 @@ class AutomationStoreTest {
         FinanceSchema.open(store.path.toString()).use { database ->
             database.removeAssistantSchema()
             database.removeIntelligenceSchema()
+            database.execSQL("DROP TABLE financial_preferences")
             database.execSQL("PRAGMA user_version = 15")
         }
         val migrated = FinanceStore(store.path.toString(), clock)
@@ -965,6 +971,7 @@ class AutomationStoreTest {
         try {
             val clock = AdjustableClock(begin)
             val store = FinanceStore(root.resolve("budgetbuddy.db").absolutePath, clock)
+            kotlinx.coroutines.runBlocking { store.featureFlags.setEnabled(app.financialgps.domain.FeatureFlag.AUTO_CATEGORIZE, true) }
             store.completeOnboarding(AppSettings(), listOf(
                 OpeningWallet(AccountDetails("BCA", AccountGroup.BANK), 200_000),
                 OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 100_000),

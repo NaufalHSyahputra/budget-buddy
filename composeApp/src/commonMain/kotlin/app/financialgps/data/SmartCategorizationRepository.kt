@@ -88,6 +88,7 @@ internal class SmartCategorizationRepository(private val store: FinanceStore, pr
     fun applyToNewTransaction(
         queries: FinanceQueries, details: TransactionDetails, zone: TimeZone, allowCategory: Boolean,
     ): TransactionDetails = with(queries) {
+        if (!store.featureFlags.isEnabled(FeatureFlag.AUTO_CATEGORIZE)) return@with details
         val rules = enabledCategoryRules().executeAsList().map(User_category_rules::toDomain)
         if (rules.isEmpty()) return@with details
         val date = details.transactionAt.toLocalDateTime(zone).date
@@ -205,7 +206,7 @@ internal class SmartCategorizationRepository(private val store: FinanceStore, pr
     fun recordTransactionConfirmation(queries: FinanceQueries, details: TransactionDetails, now: Instant,
         isManualOverride: Boolean = false,
     ) = with(queries) {
-        if (details.type == TransactionType.TRANSFER) return@with
+        if (!store.featureFlags.isEnabled(FeatureFlag.AUTO_CATEGORIZE) || details.type == TransactionType.TRANSFER) return@with
         val categoryId = details.categoryId ?: return@with
         if (category(categoryId).executeAsOneOrNull()?.is_system != 0L) return@with
         val input = details.categorizationInput()

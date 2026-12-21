@@ -33,8 +33,8 @@ class AddedBudgetInstallmentStoreTest {
         fun categorySpent() = BudgetEngine.calculate(categoryBudget, date, TimeZone.UTC, store.snapshot().ledger).spentAmount
         assertEquals(vacation, store.listTransactions().single { it.id == linked }.details.addedBudgetId)
         assertEquals(35_000L, categorySpent())
-        val settings = AppSettings(paydayDay = 9)
-        fun dailyAllowance() = FinanceScreenData(store.snapshot(), settings, date, TimeZone.UTC).safeToSpend?.amountPerDay
+        val settings = AppSettings(paydayDay = 9, spendingMethod = SafeToSpendMethod.BUDGET_BASED)
+        fun dailyAllowance() = (store.snapshot().estimateSpending(settings, date, TimeZone.UTC) as? SpendingEstimate.Daily)?.amountPerDay
         assertEquals(11_774L, dailyAllowance())
         assertEquals(75_000L, store.snapshot().let { snapshot ->
             snapshot.addedBudgets.single { it.id == vacation }.entries(snapshot.ledger, TimeZone.UTC).sumOf { it.details.amount }
@@ -112,13 +112,14 @@ class AddedBudgetInstallmentStoreTest {
         FinanceSchema.open(store.path.toString()).use {
             it.removeV190Schema()
             it.removeIntelligenceSchema()
+            it.execSQL("DROP TABLE financial_preferences")
             it.execSQL("PRAGMA user_version = 12")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         assertEquals(before, upgraded.syncChanges("").map { it.id to it.hlc })
         assertEquals(19_950_000L, upgraded.listAccounts().single { it.id == cash }.balance)
         FinanceSchema.open(upgraded.path.toString()).use {
-            assertEquals(17L, it.longValue("PRAGMA user_version"))
+            assertEquals(18L, it.longValue("PRAGMA user_version"))
             FinanceSchema.validateBackup(it)
         }
     }
@@ -133,6 +134,7 @@ class AddedBudgetInstallmentStoreTest {
         val folder = Files.createTempDirectory("budgetbuddy-v190").toFile()
         try {
             val store = FinanceStore(folder.resolve("ledger.db").path, clock)
+            kotlinx.coroutines.runBlocking { store.featureFlags.setEnabled(FeatureFlag.AUTO_CATEGORIZE, true) }
             val cash = store.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 20_000_000L))
             val credit = store.createAccount(OpeningWallet(AccountDetails("Card", AccountGroup.CREDIT_CARD, creditLimit = 20_000_000L)))
             val food = store.listCategories(CategoryType.EXPENSE).first { !it.isSystem }.id

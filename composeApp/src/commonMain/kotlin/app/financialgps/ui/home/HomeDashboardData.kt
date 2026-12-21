@@ -61,14 +61,10 @@ internal class HomeDashboardData(data: FinanceScreenData) {
     val savingsRate = DashboardMetrics.savingsRate(data.cashflow)
 
     private val daysLeft = DateRange(data.today, data.cycle.endInclusive).dayCount
-    val safeToSpendToday = data.safeToSpend?.amountPerDay
     val executive by lazy {
         val excluded = snapshot.accounts.filter { !it.isArchived && it.details.isExcluded && it.details.group != AccountGroup.CREDIT_CARD }
-        val remainingBudget = data.safeToSpend?.remainingBudget
         val flow = data.cashflow
         ExecutiveKpis(
-            safeToSpend = safeToSpendToday,
-            remainingBudget = remainingBudget,
             daysLeft = daysLeft,
             cycleProgress = data.cycle.start.daysUntil(data.today).toFloat() / data.cycle.dayCount,
             committedBills = committedBills,
@@ -86,7 +82,7 @@ internal class HomeDashboardData(data: FinanceScreenData) {
                 ReportsAnalyticsEngine.includesBudgetExpense(it, data.categories[it.details.categoryId])
         }
         val todaySpending = today.fold(0L) { sum, entry -> addIdr(sum, entry.details.amount) }
-        val current = safeToSpendToday ?: (balance.coerceAtLeast(0L) / daysLeft)
+        val current = balance.coerceAtLeast(0L) / daysLeft
         val initial = current + (todaySpending / daysLeft).coerceAtMost(Long.MAX_VALUE - current)
         val onTrack = activeBudgets.none { it.progress.spentAmount > it.progress.effectiveLimit } &&
             (data.cashflow.income == 0L || data.cashflow.income >= data.cashflow.expense)
@@ -100,8 +96,6 @@ internal class HomeDashboardData(data: FinanceScreenData) {
 
 
 internal data class ExecutiveKpis(
-    val safeToSpend: Long?,
-    val remainingBudget: Long?,
     val daysLeft: Int,
     val cycleProgress: Float,
     val committedBills: Long,

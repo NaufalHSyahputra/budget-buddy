@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.financialgps.resources.Res
 import app.financialgps.resources.ph_chart_pie_slice
@@ -74,24 +77,30 @@ internal fun NavigationBar(
         HorizontalDivider(color = colors.outline)
         BoxWithConstraints(Modifier.fillMaxWidth().padding(AppSpacing.xs)) {
             val available = maxWidth - addSlot
-            val tabCount = slots.size - 1
-            val transactionsWidth = with(density) {
-                measurer.measure(transactionsLabel, style = labelStyle, softWrap = false, maxLines = 1).size.width.toDp()
+            val tabs = slots.filterNotNull()
+            fun widthFor(label: String) = maxOf(48.dp, with(density) {
+                measurer.measure(label, style = labelStyle, softWrap = false, maxLines = 1).size.width.toDp()
+            } + AppSpacing.xs)
+            val labels = tabs.associateWith { tab ->
+                when (tab) {
+                    MainTab.TRANSACTIONS -> transactionsLabel
+                    MainTab.MORE -> if (simpleFinance) "Manage" else tab.label
+                    else -> tab.label
+                }
             }
-            val transactionsSlot = minOf(transactionsWidth + AppSpacing.xs, available - 48.dp * (tabCount - 1))
+            fun totalWidth(labels: Map<MainTab, String>) = labels.values.fold(0.dp) { sum, label -> sum + widthFor(label) }
+            val visualLabels = if (totalWidth(labels) > available) labels + (MainTab.TRANSACTIONS to "History") else labels
+            val minWidth = totalWidth(visualLabels)
+            val iconsOnly = minWidth > available
+            val gap = (available - minWidth) / tabs.size
             Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 slots.forEach { tab ->
                     if (tab != null) {
-                        val label = when {
-                            simpleFinance && tab == MainTab.MORE -> "Manage"
-                            tab == MainTab.TRANSACTIONS -> transactionsLabel
-                            else -> tab.label
-                        }
+                        val label = labels.getValue(tab)
+                        val visual = visualLabels.getValue(tab).takeUnless { iconsOnly }
                         val active = if (simpleFinance && selected == MainTab.REPORTS) MainTab.MORE else selected
-                        val width = if (tab == MainTab.TRANSACTIONS && transactionsSlot > available / tabCount) {
-                            Modifier.width(transactionsSlot)
-                        } else Modifier.weight(1f)
-                        NavigationTab(tab, label, active, onTab, enabled, width)
+                        val width = if (visual == null) Modifier.weight(1f) else Modifier.width(widthFor(visual) + gap)
+                        NavigationTab(tab, label, visual, active, onTab, enabled, width)
                     } else {
                         Box(Modifier.width(addSlot), contentAlignment = Alignment.Center) {
                             Surface(
@@ -121,16 +130,20 @@ internal fun NavigationBar(
 }
 
 @Composable
-private fun NavigationTab(tab: MainTab, label: String, selected: MainTab, onTab: (MainTab) -> Unit, enabled: Boolean, modifier: Modifier) {
+private fun NavigationTab(tab: MainTab, label: String, visualLabel: String?, selected: MainTab,
+    onTab: (MainTab) -> Unit, enabled: Boolean, modifier: Modifier) {
     val colors = LocalAppColors.current
     val tint = if (tab == selected) colors.primary else colors.onSurfaceVariant
     Column(
         modifier.heightIn(min = 56.dp)
+            .then(if (visualLabel != label) Modifier.semantics { contentDescription = label } else Modifier)
             .selectable(selected = tab == selected, enabled = enabled, role = Role.Tab, onClick = { onTab(tab) }),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.xs, Alignment.CenterVertically),
     ) {
         FinanceIcon(tab.icon, 20.dp, tint)
-        Text(label, color = tint, style = LocalAppTypography.current.labelSm, textAlign = TextAlign.Center)
+        if (visualLabel != null) Text(visualLabel,
+            modifier = if (visualLabel != label) Modifier.clearAndSetSemantics { } else Modifier,
+            color = tint, style = LocalAppTypography.current.labelSm, textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
     }
 }

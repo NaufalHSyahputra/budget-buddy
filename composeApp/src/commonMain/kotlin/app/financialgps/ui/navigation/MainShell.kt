@@ -71,6 +71,9 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import app.financialgps.data.FinanceStore
+import app.financialgps.data.setWalletFavorite
+import app.financialgps.data.setWalletSpendingEligibility
+import app.financialgps.data.setDefaultTransactionWallet
 import app.financialgps.data.IntelligenceAction
 import app.financialgps.ui.intelligence.IntelligenceScreen
 import app.financialgps.data.FinancialChatEngine
@@ -340,7 +343,7 @@ private fun MainShellContent(
         }
     }
     val dismissedReminders = remember(today) { mutableStateListOf<String>() }
-    val result by produceState<Result<Pair<Long, FinanceScreenData>>?>(null, store, revision, settings.paydayRule, today, zone) {
+    val result by produceState<Result<Pair<Long, FinanceScreenData>>?>(null, store, revision, settings, today, zone) {
         value = withContext(storageDispatcher) {
             try {
                 Result.success(revision to FinanceScreenData(store.snapshot(), settings, today, zone))
@@ -370,7 +373,16 @@ private fun MainShellContent(
     var masked by remember(settings.defaultPrivacyMask) { mutableStateOf(settings.defaultPrivacyMask) }
     var entrySaveFeedback by remember(store) { mutableStateOf<EntrySaveFeedback?>(null) }
     val dashboardPreferences by store.dashboardWidgets.preferences.collectAsState()
-    val widgetConfigs = dashboardPreferences.widgets
+    val widgetConfigs = dashboardPreferences.widgets.filter { config ->
+        when (config.widget) {
+            DashboardWidget.CATEGORY_BUDGETS -> enabled(FeatureFlag.BUDGETS)
+            DashboardWidget.STAGING_INBOX -> enabled(FeatureFlag.INBOX) || enabled(FeatureFlag.NOTIFICATIONS)
+            DashboardWidget.SAVINGS_GOALS -> enabled(FeatureFlag.SAVINGS)
+            DashboardWidget.BORROW_LEND -> enabled(FeatureFlag.DEBT)
+            DashboardWidget.NEEDS_REVIEW -> enabled(FeatureFlag.AUTO_CATEGORIZE)
+            else -> true
+        }
+    }
     val showHeroSavingsRate = dashboardPreferences.showHeroSavingsRate
     var customizingHome by remember { mutableStateOf(false) }
     var paletteOpen by remember { mutableStateOf(false) }
@@ -406,6 +418,7 @@ private fun MainShellContent(
     var eventBudgetEditor by remember { mutableStateOf<EventBudgetEditorRequest?>(null) }
     var historyFilters by remember { mutableStateOf(HistoryFilters()) }
     var reportSelection by remember { mutableStateOf(ReportsSelection()) }
+    var reportOrigin by remember { mutableStateOf<Pair<MainTab, List<Page>>?>(null) }
     var settingsBusy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -424,8 +437,10 @@ private fun MainShellContent(
     val moreScroll = rememberScrollState()
     val homeState = rememberSaveableStateHolder()
     fun routeFeature(target: Page): FeatureFlag? = when (target) {
-        Page.Budgets, is Page.NewBudget -> FeatureFlag.BUDGETS
-        Page.Recurring -> FeatureFlag.RECURRING
+        Page.Budgets, is Page.NewBudget, is Page.EditBudget, is Page.Budget, is Page.EventBudget -> FeatureFlag.BUDGETS
+        Page.Recurring, is Page.RecurringDetail -> FeatureFlag.RECURRING
+        Page.Templates, is Page.EditTemplate -> FeatureFlag.TEMPLATES
+        Page.CategoryRules -> FeatureFlag.AUTO_CATEGORIZE
         is Page.Debts -> FeatureFlag.DEBT.takeIf { target.person == null }
         is Page.Assets -> if (target.id != null) null
             else if (target.group == AssetGroup.SAVINGS) FeatureFlag.SAVINGS else FeatureFlag.INVESTMENTS
@@ -435,9 +450,24 @@ private fun MainShellContent(
         else -> null
     }
 
+    fun canReviewDrafts() = enabled(FeatureFlag.INBOX) || enabled(FeatureFlag.NOTIFICATIONS)
+    fun pageAvailable(target: Page): Boolean {
+        if (routeFeature(target)?.let { !enabled(it) } == true) return false
+        return when (target) {
+            Page.AutomationInbox -> canReviewDrafts()
+            is Page.Settings -> when (target.section) {
+                SettingsSection.AUTOMATION -> app.financialgps.domain.automationFeatures.any(::enabled)
+                SettingsSection.CYCLE_AND_HOME -> enabled(FeatureFlag.PAYDAY) || enabled(FeatureFlag.SAFE_TO_SPEND) ||
+                    data?.snapshot?.legacyCycleConflict != null
+                else -> true
+            }
+            else -> true
+        }
+    }
+
     LaunchedEffect(featureChoices, saving, settingsBusy) {
         if (!saving && !settingsBusy) {
-            pages.removeAll { routeFeature(it)?.let { flag -> !enabled(flag) } == true }
+            pages.removeAll { !pageAvailable(it) }
             if (tab == MainTab.REPORTS && !enabled(FeatureFlag.REPORTS)) tab = MainTab.HOME
             if (automationOverlay == AutomationInboxOverlay.Assistant && !enabled(FeatureFlag.ASSISTANT) ||
                 automationOverlay == AutomationInboxOverlay.Voice && !enabled(FeatureFlag.VOICE)) automationOverlay = null
@@ -446,8 +476,7 @@ private fun MainShellContent(
 
     fun open(target: Page) {
         if (saving || settingsBusy) return
-        val requiredFeature = routeFeature(target)
-        if (requiredFeature != null && !enabled(requiredFeature)) return
+        if (!pageAvailable(target)) return
         error = null
         pages.add(target)
     }
@@ -455,6 +484,8 @@ private fun MainShellContent(
     fun select(target: MainTab) {
         if (saving || settingsBusy || target == MainTab.REPORTS && !enabled(FeatureFlag.REPORTS)) return
         error = null
+        if (target == MainTab.REPORTS && tab != MainTab.REPORTS) reportOrigin = tab to pages.toList()
+        if (target != MainTab.REPORTS) reportOrigin = null
         pages.clear()
         tab = target
     }
@@ -462,19 +493,38 @@ private fun MainShellContent(
     fun back() {
         if (saving || settingsBusy) return
         error = null
-        if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex)
-        else tab = MainTab.HOME
+        if (pages.isNotEmpty()) {
+            pages.removeAt(pages.lastIndex)
+        } else if (tab == MainTab.REPORTS) {
+            val origin = reportOrigin
+            reportOrigin = null
+            tab = origin?.first ?: MainTab.HOME
+            pages.addAll(origin?.second.orEmpty().filter(::pageAvailable))
+        } else {
+            tab = MainTab.HOME
+        }
     }
 
     fun showEntry(request: EntryRequest) {
         if (saving || settingsBusy) return
+        val source = request.source
+        val category = request.category
+        if (request.entry == null && source != null && data?.accounts?.get(source)?.isArchived != false) {
+            scope.launch { snackbar.showSnackbar("This wallet is no longer available") }
+            return
+        }
+        if (category != null && data?.categories?.get(category)?.let { !it.isSystem && it.type.name == request.type.name } != true) {
+            scope.launch { snackbar.showSnackbar("This category is unavailable for the transaction type") }
+            return
+        }
+        if (request.merchant != null && !enabled(FeatureFlag.MERCHANTS)) return
         error = null
         transactionEntry.open(request)
     }
 
     fun openAutomationInbox() {
         if (pages.lastOrNull() != Page.AutomationInbox &&
-            (enabled(FeatureFlag.INBOX) || (data?.snapshot?.pendingStagingCount ?: 0) > 0)) open(Page.AutomationInbox)
+            canReviewDrafts()) open(Page.AutomationInbox)
     }
 
     fun openAssistant() {
@@ -892,7 +942,9 @@ private fun MainShellContent(
         }
     }
 
-    LaunchedEffect(store, today, recurringRefresh) {
+    val recurringEnabled = enabled(FeatureFlag.RECURRING)
+    LaunchedEffect(store, today, recurringRefresh, recurringEnabled) {
+        if (!recurringEnabled) return@LaunchedEffect
         try {
             val refreshed = withContext(storageDispatcher) {
                 store.recurring.refresh(zone, scan = store.featureFlags.isEnabled(FeatureFlag.RECURRING))
@@ -925,13 +977,14 @@ private fun MainShellContent(
     }
 
     fun openRuleFromTransaction(details: TransactionDetails, applyScope: RuleApplyScope = RuleApplyScope.UNCATEGORIZED) {
+        if (!enabled(FeatureFlag.AUTO_CATEGORIZE)) return
         transactionEntry.close()
         error = null
         ruleEditor = ruleRequestFromTransaction(details, applyScope)
     }
 
     fun offerRuleForSimilar(previous: LedgerEntry?, updated: TransactionDetails) {
-        if (previous == null || previous.details.categoryId == updated.categoryId) return
+        if (!enabled(FeatureFlag.AUTO_CATEGORIZE) || previous == null || previous.details.categoryId == updated.categoryId) return
         val category = data?.categories?.get(updated.categoryId)?.takeUnless { it.isSystem } ?: return
         scope.launch {
             val count = withContext(storageDispatcher) { store.categorization.countSimilar(updated, previous.id) }
@@ -999,6 +1052,8 @@ private fun MainShellContent(
         WorkspaceDestination.ASSETS -> enabled(FeatureFlag.SAVINGS) || enabled(FeatureFlag.INVESTMENTS)
         WorkspaceDestination.DEBTS -> enabled(FeatureFlag.DEBT)
         WorkspaceDestination.REPORTS -> enabled(FeatureFlag.REPORTS)
+        WorkspaceDestination.TEMPLATES -> enabled(FeatureFlag.TEMPLATES)
+        WorkspaceDestination.RULES -> enabled(FeatureFlag.AUTO_CATEGORIZE)
         else -> true
     }
 
@@ -1193,7 +1248,6 @@ private fun MainShellContent(
         if (route.section == SettingsSection.FEATURES) {
             OptionalFeaturesScreen(store, screen.snapshot.assetBook.preferences, null, ::back,
                 { message -> scope.launch { snackbar.showSnackbar(message) } }, reminders::requestPermission,
-                hasHoldings = screen.snapshot.assetBook.holdings.any { it.group == AssetGroup.INVESTMENT },
                 showHeader = false)
         } else if (route.section == SettingsSection.AUTOMATION) {
             automationState?.let { AutomationSettingsPane(it, store.automation, ::openAutomationInbox, ::openAssistant, featureChoices) }
@@ -1299,7 +1353,8 @@ private fun MainShellContent(
                                             IntelligenceAction.BUDGETS -> open(Page.Budgets)
                                             IntelligenceAction.RECURRING -> open(Page.Recurring)
                                         }
-                                    }, onTransaction = ::openEntry)
+                                    }, onTransaction = ::openEntry, data = data,
+                                    onMerchantEntry = { alias -> showEntry(EntryRequest(merchant = alias)) })
                                 Page.AutomationInbox -> {
                                     ScreenHeader("Draft Inbox", ::back) {
                                         TextButton({ masked = !masked }) {
@@ -1332,8 +1387,7 @@ private fun MainShellContent(
                                 }
                                 is Page.OptionalFeatures -> OptionalFeaturesScreen(store, data.snapshot.assetBook.preferences,
                                     page.highlight, ::back, { message -> scope.launch { snackbar.showSnackbar(message) } },
-                                    reminders::requestPermission,
-                                    hasHoldings = data.snapshot.assetBook.holdings.any { it.group == AssetGroup.INVESTMENT })
+                                    reminders::requestPermission)
                                 Page.AssetOverview, is Page.Assets -> if (wide &&
                                     !(page is Page.Assets && page.id != null &&
                                         !enabled(if (page.group == AssetGroup.SAVINGS) FeatureFlag.SAVINGS else FeatureFlag.INVESTMENTS))) {
@@ -1424,6 +1478,14 @@ private fun MainShellContent(
                                         adjust = { account -> error = null; adjustWallet = account.id },
                                         installment = { series -> error = null; installmentPayment = series.id to false },
                                         unarchive = { id -> change("Couldn't restore the account.", { store.unarchiveAccount(id) }) },
+                                        onAddTransaction = { showEntry(EntryRequest(source = it)) },
+                                        onFavorite = { id, value -> change("Couldn't save favorite.", { store.setWalletFavorite(id, value) }) },
+                                        onSpendingEligibility = { id, value ->
+                                            change("Couldn't save spending wallet.", { store.setWalletSpendingEligibility(id, value) })
+                                        },
+                                        onDefaultWallet = { id ->
+                                            change("Couldn't save default wallet.", { store.setDefaultTransactionWallet(id) })
+                                        },
                                         onCopyResult = { copied ->
                                             scope.launch {
                                                 snackbar.currentSnackbarData?.dismiss()
@@ -1437,7 +1499,7 @@ private fun MainShellContent(
                                             addWallet, addCredit, orderWallets, { open(Page.Debts()) }, actions, ::openEntry)
                                     } else if (page is Page.Wallet) {
                                         WalletDetail(data, page.id, ::back, { actions.edit(it.id) }, actions.transfer, actions.pay,
-                                            actions.adjust, ::openEntry, masked = masked, onInstallment = actions.installment)
+                                            actions.adjust, ::openEntry, masked = masked, onInstallment = actions.installment, actions = actions, busy = saving)
                                     } else {
                                         WalletsScreen(data, focusCredit, initialId, masked, saving, ::back, addWallet, addCredit,
                                             { open(Page.Wallet(it)) }, orderWallets, { open(Page.Debts()) }, actions)
@@ -1517,6 +1579,9 @@ private fun MainShellContent(
                                     CategoryDetail(
                                         data, category, ::back, { open(Page.EditCategory(page.id)) },
                                         { open(Page.Budget(it)) }, ::openEntry,
+                                        onAdd = { showEntry(EntryRequest(type = if (category.type == CategoryType.INCOME)
+                                            TransactionType.INCOME else TransactionType.EXPENSE, category = category.id)) },
+                                        masked = masked,
                                     )
                                 }
                                 Page.Templates -> if (wide) TemplateWorkspace(data, masked, saving, ::back,
@@ -1562,18 +1627,12 @@ private fun MainShellContent(
                                     MainTab.HOME -> homeState.SaveableStateProvider("home") {
                                         HomeLanding(
                                             data = data,
-                                            widgets = widgetConfigs.filter { config ->
-                                                when (config.widget) {
-                                                    DashboardWidget.CATEGORY_BUDGETS -> enabled(FeatureFlag.BUDGETS)
-                                                    DashboardWidget.SAVINGS_GOALS -> enabled(FeatureFlag.SAVINGS)
-                                                    DashboardWidget.BORROW_LEND -> enabled(FeatureFlag.DEBT)
-                                                    else -> true
-                                                }
-                                            },
+                                            widgets = widgetConfigs,
                                             showSavingsRate = showHeroSavingsRate,
                                             hasSavedLayout = dashboardPreferences.hasSavedLayout,
                                             refreshing = snapshot?.first != revision || data.today != today ||
-                                                data.paydayRule != settings.paydayRule || data.zone != zone,
+                                                data.paydayRule != settings.paydayRule || data.spendingMethod != settings.spendingMethod ||
+                                                data.zone != zone,
                                             workspace = if (wide) HomeWorkspaceActions(
                                                 newTransaction = { showEntry(EntryRequest()) },
                                                 transfer = { showEntry(EntryRequest(TransactionType.TRANSFER)) },
@@ -1588,6 +1647,9 @@ private fun MainShellContent(
                                             onScan = { showEntry(EntryRequest(openScanner = true)) }.takeIf { available && receiptPlatform.supported },
                                             simpleFinance = simpleFinance,
                                             syncStatus = cloudLabel?.takeUnless { it == "Not configured" }.takeIf { simpleFinance },
+                                            onSpendingSettings = {
+                                                open(Page.Settings(SettingsSection.CYCLE_AND_HOME))
+                                            }.takeIf { enabled(FeatureFlag.SAFE_TO_SPEND) },
                                             onReports = { window: ReportWindow ->
                                                 reportSelection = ReportsSelection(window = window)
                                                 select(MainTab.REPORTS)
@@ -1684,9 +1746,9 @@ private fun MainShellContent(
                                             select(MainTab.TRANSACTIONS)
                                         }
                                         if (wide) ReportsWorkspace(data, settings.paydayRule, reportSelection, { reportSelection = it },
-                                            masked, { masked = it }, { openAsset(it.group, it.id) }, ledger)
+                                            masked, { masked = it }, { openAsset(it.group, it.id) }, ledger, onBack = ::back)
                                         else ReportsScreen(data, settings.paydayRule, reportSelection, { reportSelection = it },
-                                            masked, { masked = it }, { openAsset(it.group, it.id) }, ledger)
+                                            masked, { masked = it }, { openAsset(it.group, it.id) }, ledger, onBack = ::back)
                                     }
                                     MainTab.MORE -> {
                                         val state = remember(data, settings, masked, cloudLabel, simpleFinance) {
@@ -1760,6 +1822,15 @@ private fun MainShellContent(
         }
 
         if (data != null) {
+            if (tab == MainTab.HOME && page == null && entry == null) {
+                app.financialgps.ui.assets.LinkedFeatureRecommendations(store, data.snapshot, settings)
+                if (data.snapshot.legacyCycleConflict != null) {
+                    androidx.compose.runtime.LaunchedEffect(store, data.snapshot.legacyCycleConflict) {
+                        val choice = snackbar.showSnackbar("An older payday setting needs a choice", actionLabel = "Review")
+                        if (choice == SnackbarResult.ActionPerformed) pages.add(Page.Settings(SettingsSection.CYCLE_AND_HOME))
+                    }
+                }
+            }
             val dashboardManager = store.dashboardWidgets
             CustomizeHomeSheet(customizingHome, widgetConfigs, showHeroSavingsRate, !saving, error,
                 onClose = { customizingHome = false; error = null },
@@ -2150,7 +2221,7 @@ private fun MainShellContent(
                 if (enabled(FeatureFlag.MERCHANTS)) add(PaletteCommand("merchants:open", "Open merchants", CommandGroup.ACTION,
                     Res.drawable.ph_tag) { open(Page.Merchants) })
                 if (enabled(FeatureFlag.ASSISTANT)) add(PaletteCommand("automation:assistant", "Open financial assistant", CommandGroup.ACTION, Res.drawable.ph_wallet) { openAssistant() })
-                if (enabled(FeatureFlag.INBOX) || data.snapshot.pendingStagingCount > 0) add(PaletteCommand("automation:inbox", "Open Draft Inbox", CommandGroup.ACTION, Res.drawable.ph_tray_arrow_down) {
+                if (canReviewDrafts()) add(PaletteCommand("automation:inbox", "Open Draft Inbox", CommandGroup.ACTION, Res.drawable.ph_tray_arrow_down) {
                     openAutomationInbox()
                 })
                 if (enabled(FeatureFlag.VOICE)) add(PaletteCommand("automation:voice", "Voice entry", CommandGroup.ACTION, Res.drawable.ph_microphone) {

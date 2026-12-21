@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,6 +40,25 @@ class RecurringRepositoryTest {
         assertNull(after.transactionId)
         assertEquals(listOf(1_000_000L, 0L), store.listAccounts().map { it.balance })
         assertEquals(emptyList(), store.recurring.refresh(zone, scan = false).posted)
+        assertEquals(id, store.snapshot().recurringSeries.single().id)
+    }
+
+    @Test
+    fun disablingRecurringSuspendsPostingAndDoesNotCancelTheSchedule() = fixture { store, clock, wallet, _, category ->
+        runBlocking { store.featureFlags.setEnabled(FeatureFlag.RECURRING, true) }
+        val id = store.recurring.save(RecurringSeries(
+            "", "Rent", null, TransactionType.EXPENSE, 200_000, wallet, category,
+            RecurringSchedule(RecurringCadence.MONTHLY, dayOfMonth = 31), date("2026-01-31"),
+            mode = RecurringMode.AUTO_RECORD,
+        ), zone)
+        runBlocking { store.featureFlags.setEnabled(FeatureFlag.RECURRING, false) }
+        clock.date = date("2026-02-28")
+        assertEquals(emptyList(), store.recurring.refresh(zone).posted)
+        assertEquals(1_000_000L, store.listAccounts().first().balance)
+        assertEquals(RecurringStatus.ACTIVE, store.snapshot().recurringSeries.single().status)
+        runBlocking { store.featureFlags.setEnabled(FeatureFlag.RECURRING, true) }
+        clock.date = date("2026-03-01")
+        assertEquals(emptyList(), store.recurring.refresh(zone).posted)
         assertEquals(id, store.snapshot().recurringSeries.single().id)
     }
 
@@ -88,6 +108,7 @@ class RecurringRepositoryTest {
             db.execSQL("DROP TABLE recurring_series")
             db.execSQL("ALTER TABLE transactions DROP COLUMN title")
             db.removeIntelligenceSchema()
+            db.execSQL("DROP TABLE financial_preferences")
             db.execSQL("PRAGMA user_version = 7")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
@@ -134,6 +155,7 @@ class RecurringRepositoryTest {
                 OpeningWallet(AccountDetails("BCA", AccountGroup.BANK), 1_000_000),
                 OpeningWallet(AccountDetails("Cash", AccountGroup.CASH)),
             ))
+            runBlocking { store.featureFlags.setEnabled(FeatureFlag.RECURRING, true) }
             val wallets = store.listAccounts()
             val category = store.listCategories(CategoryType.EXPENSE).first { !it.isSystem }.id
             run(store, clock, wallets[0].id, wallets[1].id, category)

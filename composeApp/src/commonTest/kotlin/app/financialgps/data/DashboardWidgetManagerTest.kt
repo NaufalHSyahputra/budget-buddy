@@ -19,8 +19,8 @@ class DashboardWidgetManagerTest {
 
     @Test
     fun releaseAndDefaultsAreStable() {
-        assertEquals("2.1.4", AppInfo.VERSION_NAME)
-        assertEquals(23, AppInfo.VERSION_CODE)
+        assertEquals("2.1.5", AppInfo.VERSION_NAME)
+        assertEquals(24, AppInfo.VERSION_CODE)
         val manager = DashboardWidgetManager(PreferencesRepository())
         assertEquals(DashboardWidget.entries.toSet(), manager.preferences.value.widgets.map { it.widget }.toSet())
         assertEquals((0..8).toList(), manager.preferences.value.widgets.map { it.sortOrder })

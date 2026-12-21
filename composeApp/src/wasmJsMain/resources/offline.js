@@ -1,4 +1,4 @@
-const cacheName = "budgetbuddy-app-v2.1.4";
+const cacheName = "budgetbuddy-app-v2.1.5";
 const bootstrap = [
     "./", "./index.html", "./browser.js", "./receipts.js", "./sync-storage.js", "./manifest.json",
     "./favicon.ico", "./icon-192.png", "./icon-512.png",

@@ -27,19 +27,35 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
 @Composable
-internal fun DailySpendingCard(data: FinanceScreenData, masked: Boolean) {
+internal fun DailySpendingCard(data: FinanceScreenData, masked: Boolean, onSettings: () -> Unit) {
     val type = LocalAppTypography.current
     val colors = LocalAppColors.current
-    FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 6.dp) {
-        SingleLineText("Daily Safe-to-Spend", style = type.titleMd)
-        val allowance = data.safeToSpend
-        if (allowance == null) {
-            Text("Set a category budget to unlock Daily Safe-to-Spend.", style = type.bodySm, color = colors.onSurfaceVariant)
-        } else {
-            fun amount(value: Long) = if (masked) MaskedIdr else value.formatIdr()
-            FittedNumberText("${amount(allowance.amountPerDay)} / day", Modifier.fillMaxWidth(), style = type.headlineMd)
-            Text("${amount(allowance.remainingBudget)} budget left · ${amount(allowance.commitments)} upcoming bills & installments · ${allowance.days} days to payday",
-                style = type.bodySm.tabularNumerals(), color = colors.onSurfaceVariant)
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 8.dp) {
+        Text("Daily Safe-to-Spend", style = type.titleMd)
+        when (val estimate = data.safeToSpend) {
+            is app.financialgps.domain.SpendingEstimate.Unavailable -> {
+                Text(estimate.reason, style = type.bodySm, color = colors.onSurfaceVariant)
+                SecondaryAction("Spending settings", onSettings)
+            }
+            is app.financialgps.domain.SpendingEstimate.Daily -> {
+                fun amount(value: Long) = if (masked) MaskedIdr else value.formatIdr()
+                FittedNumberText("${amount(estimate.amountPerDay)} / day", Modifier.fillMaxWidth(), style = type.headlineMd)
+                if (estimate.commitments.warnings.isNotEmpty()) Text("Estimate uses incomplete bill information", style = type.bodySm)
+                SecondaryAction(if (expanded) "Hide breakdown" else "Show breakdown", { expanded = !expanded })
+                if (expanded) {
+                    val method = if (estimate.method == app.financialgps.domain.SafeToSpendMethod.AVAILABLE_CASH) "Available Cash" else "Budget-based"
+                    Text("$method · ${estimate.days} days remaining", style = type.bodySm)
+                    Text("${estimate.period.start.shortLabel()} – ${estimate.period.endInclusive.shortLabel()}", style = type.bodySm)
+                    Text("Eligible balance ${amount(estimate.eligibleBalance)}", style = type.bodySm.tabularNumerals())
+                    Text("Known commitments ${amount(estimate.commitments.amount)}", style = type.bodySm.tabularNumerals())
+                    Text("Available cash ${amount(estimate.availableCash)}", style = type.bodySm.tabularNumerals())
+                    if (estimate.availableCash < 0) Text("Known commitments exceed eligible cash", style = type.bodySm)
+                    estimate.netBudget?.let { Text("Net budget ${amount(it)}", style = type.bodySm.tabularNumerals()) }
+                    estimate.commitments.warnings.forEach { Text(it, style = type.bodySm) }
+                    SecondaryAction("Spending settings", onSettings)
+                }
+            }
         }
     }
 }

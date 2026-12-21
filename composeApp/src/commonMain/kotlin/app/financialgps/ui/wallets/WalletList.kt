@@ -73,6 +73,11 @@ internal data class WalletActions(
     val unarchive: (Long) -> Unit,
     val onCopyResult: (Boolean) -> Unit,
     val installment: (app.financialgps.domain.RecurringSeries) -> Unit = {},
+    val onAddTransaction: (Long) -> Unit = {},
+    val onFavorite: (Long, Boolean) -> Unit = { _, _ -> },
+    val onSpendingEligibility: (Long, Boolean) -> Unit = { _, _ -> },
+    val onDefaultWallet: (Long?) -> Unit = {},
+
 )
 
 @Composable
@@ -170,6 +175,7 @@ internal fun WalletAccountSections(
                     AccountIdentityRow(account, actions.onCopyResult)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val target = Modifier.heightIn(min = 48.dp)
+                        WorkspaceLink("Details", { onDetails(account.id) }, modifier = target, enabled = !busy)
                         WorkspaceLink("Edit", { actions.edit(account.id) }, modifier = target, enabled = !busy)
                         WorkspaceLink("Adjust Balance", { actions.adjust(account) }, modifier = target, enabled = !busy)
                         WorkspaceLink("Transfer", { actions.transfer(account) }, modifier = target, enabled = !busy && accounts.size > 1)

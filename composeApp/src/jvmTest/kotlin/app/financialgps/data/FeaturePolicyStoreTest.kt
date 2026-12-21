@@ -6,31 +6,34 @@ import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FeaturePolicyStoreTest {
     @Test
-    fun freshDefaultsFollowPlatformBeforeOnboardingAndAfterRestart() = withDirectory { dir ->
-        val android = store(dir.resolve("android.db").toString(), FeaturePlatform.ANDROID)
-        val desktop = store(dir.resolve("desktop.db").toString(), FeaturePlatform.DESKTOP)
-        val web = store(dir.resolve("web.db").toString(), FeaturePlatform.WEB)
-        assertFalse(android.settings.value.onboardingCompleted)
-        assertTrue(android.featureFlags.isEnabled(FeatureFlag.OCR))
-        assertTrue(android.featureFlags.isEnabled(FeatureFlag.WIDGETS))
-        assertFalse(android.featureFlags.isEnabled(FeatureFlag.INBOX))
-        assertFalse(android.featureFlags.isEnabled(FeatureFlag.VOICE))
-        assertTrue(desktop.featureFlags.isEnabled(FeatureFlag.INVESTMENTS))
-        assertTrue(desktop.featureFlags.isEnabled(FeatureFlag.TIMELINE))
-        assertFalse(desktop.featureFlags.isEnabled(FeatureFlag.WIDGETS))
-        assertTrue(web.featureFlags.isEnabled(FeatureFlag.REPORTS))
-        assertFalse(web.featureFlags.isEnabled(FeatureFlag.SYNC))
-        runBlocking {
-            assertFailsWith<IllegalArgumentException> { web.featureFlags.setEnabled(FeatureFlag.QWEN, true) }
+    fun freshStoresKeepOptionalToolsOffAcrossPlatformsAndRestarts() = withDirectory { dir ->
+        for (platform in FeaturePlatform.entries) {
+            val path = dir.resolve("${platform.name}.db").toString()
+            val fresh = store(path, platform)
+            assertFalse(fresh.settings.value.onboardingCompleted)
+            assertEquals(emptySet(), fresh.featureFlags.flagsState.value.filterValues { it }.keys)
+            assertEquals(fresh.featureFlags.flagsState.value, store(path, platform).featureFlags.flagsState.value)
         }
-        assertEquals(android.featureFlags.flagsState.value,
-            store(android.path.toString(), FeaturePlatform.ANDROID).featureFlags.flagsState.value)
+    }
+
+    @Test
+    fun upgradedPlatformPolicyPreservesImplicitAndExplicitChoices() = withDirectory { dir ->
+        val path = dir.resolve("upgraded.db").toString()
+        val original = store(path, FeaturePlatform.DESKTOP)
+        original.write {
+            putFeatureFlag("feature_platform_defaults_v2_1_5", 0)
+            putFeatureFlag(PLATFORM_FEATURE_DEFAULTS, 1)
+            putFeatureFlag(FeatureFlag.REPORTS.key, 0)
+        }
+        val upgraded = store(path, FeaturePlatform.DESKTOP)
+        assertTrue(upgraded.featureFlags.isEnabled(FeatureFlag.INVESTMENTS))
+        assertTrue(upgraded.featureFlags.isEnabled(FeatureFlag.TIMELINE))
+        assertFalse(upgraded.featureFlags.isEnabled(FeatureFlag.REPORTS))
     }
 
     @Test
@@ -50,8 +53,8 @@ class FeaturePolicyStoreTest {
 
         val portability = SQLitePortabilityService(seed)
         portability.resetAllData()
-        assertTrue(seed.featureFlags.isEnabled(FeatureFlag.INVESTMENTS))
-        assertTrue(seed.featureFlags.isEnabled(FeatureFlag.INTELLIGENCE))
+        assertFalse(seed.featureFlags.isEnabled(FeatureFlag.INVESTMENTS))
+        assertFalse(seed.featureFlags.isEnabled(FeatureFlag.INTELLIGENCE))
         portability.validateAndRestoreDatabaseFile(backup)
         assertFalse(seed.featureFlags.isEnabled(FeatureFlag.INVESTMENTS))
         assertFalse(seed.featureFlags.isEnabled(FeatureFlag.INTELLIGENCE))
@@ -73,6 +76,31 @@ class FeaturePolicyStoreTest {
         assertTrue(store.featureFlags.isEnabled(FeatureFlag.REPORTS))
         assertEquals(revision, store.syncRevision.value)
         assertEquals(settings, store.settings.value)
+    }
+
+    @Test
+    fun linkedRecommendationSkipSurvivesRestartWithoutEnablingTools() = withDirectory { dir ->
+        val path = dir.resolve("linked.db").toString()
+        val fresh = store(path, FeaturePlatform.DESKTOP)
+        fresh.createAccount(OpeningWallet(app.financialgps.domain.AccountDetails("Restored", app.financialgps.domain.AccountGroup.CASH)))
+        fresh.completeLinkedOnboarding()
+        assertTrue(fresh.snapshot().recommendLinkedFeatures)
+        assertFalse(fresh.featureFlags.isEnabled(FeatureFlag.BUDGETS))
+        runBlocking { fresh.featureFlags.finishLinkedRecommendations(emptySet()) }
+        val reopened = store(path, FeaturePlatform.DESKTOP)
+        assertFalse(reopened.snapshot().recommendLinkedFeatures)
+        assertFalse(reopened.featureFlags.isEnabled(FeatureFlag.BUDGETS))
+    }
+
+    @Test
+    fun availabilitySeparatesUserIntentSetupAndUnsupportedPlatforms() {
+        fun capture(allowed: Boolean, platform: FeaturePlatform, configured: Boolean) =
+            app.financialgps.domain.featureAvailability(allowed, platform.supports(FeatureFlag.NOTIFICATIONS), configured)
+
+        assertEquals(app.financialgps.domain.FeatureAvailability.DISABLED, capture(false, FeaturePlatform.ANDROID, false))
+        assertEquals(app.financialgps.domain.FeatureAvailability.SETUP_REQUIRED, capture(true, FeaturePlatform.ANDROID, false))
+        assertEquals(app.financialgps.domain.FeatureAvailability.READY, capture(true, FeaturePlatform.ANDROID, true))
+        assertEquals(app.financialgps.domain.FeatureAvailability.UNAVAILABLE, capture(true, FeaturePlatform.WEB, true))
     }
 
     private fun store(path: String, platform: FeaturePlatform) =

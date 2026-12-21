@@ -165,6 +165,10 @@ class AssetStoreTest {
             assertEquals(GoldRefreshResult.SKIPPED, sync.refresh(GoldSource.PEGADAIAN))
             clock.at += 24.hours
             online = true
+            assertEquals(GoldRefreshResult.SKIPPED, sync.refresh(GoldSource.PEGADAIAN, manual = false))
+            assertEquals(2, requests)
+            assertTrue(store.snapshot().assetBook.preferences.autoSync)
+            store.featureFlags.setEnabled(FeatureFlag.INVESTMENTS, true)
             assertEquals(GoldRefreshResult.UPDATED, sync.refresh(GoldSource.PEGADAIAN, manual = false))
             assertEquals(3, requests)
         }
@@ -284,6 +288,7 @@ class AssetStoreTest {
             db.execSQL("ALTER TABLE transactions DROP COLUMN spending_tag")
             db.execSQL("ALTER TABLE transactions DROP COLUMN title")
             db.removeIntelligenceSchema()
+            db.execSQL("DROP TABLE financial_preferences")
             db.execSQL("PRAGMA user_version = 3")
         }
         portability.validateAndRestoreDatabaseFile(legacy)

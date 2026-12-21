@@ -122,6 +122,7 @@ internal object RecurringEngine {
         previous: List<RecurringOccurrence>,
         today: LocalDate,
         horizon: LocalDate = today.plus(DatePeriod(days = 30)),
+        autoRecordFrom: LocalDate? = null,
     ): RecurringProjection {
         if (series.status != RecurringStatus.ACTIVE) return RecurringProjection(series, emptyList(), null)
         val existing = previous.associateBy(RecurringOccurrence::date)
@@ -137,7 +138,10 @@ internal object RecurringEngine {
                 ))
             }.toList()
         val latest = slots.lastOrNull { it.second.date <= today }?.second
-        val record = latest?.takeIf { it.status.isOpen && series.mode == RecurringMode.AUTO_RECORD }
+        val record = latest?.takeIf {
+            it.status.isOpen && series.mode == RecurringMode.AUTO_RECORD &&
+                (autoRecordFrom == null || it.date >= autoRecordFrom)
+        }
         val updated = slots.map { (_, occurrence) ->
             if (!occurrence.status.isOpen) occurrence else occurrence.copy(status = when {
                 occurrence.date > today -> OccurrenceStatus.UPCOMING

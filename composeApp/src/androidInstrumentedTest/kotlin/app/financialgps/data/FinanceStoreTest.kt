@@ -62,7 +62,7 @@ class FinanceStoreTest {
             connection.execSQL("INSERT INTO app_settings VALUES (1, 'dark')")
         }
         val store = store()
-        assertEquals(AppSettings(themeMode = ThemePreference.DARK), store.settings.value)
+        assertEquals(AppSettings(themeMode = ThemePreference.DARK, paydayConfigured = false), store.settings.value)
         assertEquals(setOf("Initial Balance", "Balance Correction"), store.ledgerCategories().filter { it.isHidden }.map { it.name }.toSet())
         assertEquals(listOf("Admin Fee"), store.listCategories().filter { it.isSystem }.map { it.name })
         assertEquals(store.ledgerCategories(), store().ledgerCategories())
@@ -104,7 +104,7 @@ class FinanceStoreTest {
         assertFails { store.completeOnboarding(profile, listOf(wallet("GoPay", 100), wallet("gopay", 200))) }
         assertTrue(store.listAccounts().isEmpty())
         assertTrue(store.listTransactions().isEmpty())
-        assertEquals(AppSettings(), store.settings.value)
+        assertEquals(freshSettings, store.settings.value)
         assertEquals(0L, store.walletCount.value)
         assertFalse(store.listCategories().any { it.name == "Shopping" })
 
@@ -303,7 +303,7 @@ class FinanceStoreTest {
         BundledSQLiteDriver().open(live.path).use { connection ->
             connection.execSQL("PRAGMA journal_mode = WAL")
             connection.execSQL("PRAGMA wal_autocheckpoint = 0")
-            connection.execSQL("UPDATE app_settings SET payday_day = 28 WHERE id = 1")
+            connection.execSQL("UPDATE financial_preferences SET preference_value = '28:PREVIOUS_FRIDAY' WHERE id = 'cycle'")
             assertTrue(File(live.path + "-wal").length() > 0)
             portability.exportDatabaseFile(backup.path)
         }
@@ -313,6 +313,7 @@ class FinanceStoreTest {
         store.adjustBalance(store.listAccounts().single().id, 500)
         val restored = portability.validateAndRestoreDatabaseFile(backup.path)
         assertEquals(28, restored.paydayDay)
+        assertEquals(WeekendAdjustment.PREVIOUS_FRIDAY, restored.weekendAdjustment)
         assertEquals(ThemePreference.DARK, store.settings.value.themeMode)
         assertEquals(100L, store.listAccounts().single().balance)
         assertEquals(1, store.listTransactions().size)
@@ -340,7 +341,7 @@ class FinanceStoreTest {
         assertFalse(folder.listFiles().orEmpty().any { it.name.startsWith(".budgetbuddy-") })
 
         portability.resetAllData()
-        assertEquals(AppSettings(), store.settings.value)
+        assertEquals(freshSettings, store.settings.value)
         assertTrue(store.listAccounts().isEmpty())
         assertTrue(store.listTransactions().isEmpty())
         assertTrue(store.listBudgets().isEmpty())
@@ -359,7 +360,7 @@ class FinanceStoreTest {
         val source = SQLitePortabilityService(origin)
         source.exportDatabaseFile(backup.path)
         assertFails { portability.validateAndRestoreDatabaseFile(backup.path, markOnboardingCompleted = true) }
-        assertEquals(AppSettings(), destination.settings.value)
+        assertEquals(freshSettings, destination.settings.value)
         assertTrue(destination.listAccounts().isEmpty())
 
         origin.createAccount(wallet("Cash", 100))
@@ -461,6 +462,8 @@ class FinanceStoreTest {
             pool.shutdownNow()
         }
     }
+
+    private val freshSettings = AppSettings(paydayConfigured = false, dailyReminder = DailyReminderSettings(enabled = false))
 
     private fun store() = FinanceStore(live.path, clock)
 

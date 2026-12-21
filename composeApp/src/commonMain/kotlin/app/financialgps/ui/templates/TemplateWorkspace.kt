@@ -49,7 +49,7 @@ internal fun ColumnScope.TemplateWorkspace(
         }, onEscape = { if (keyword.isEmpty()) false else { keyword = ""; focus.clearFocus(); true } })
 
     ScreenHeader("Pinned Templates", onBack) {
-        WorkspaceLink("New Template", onNew, "N", Res.drawable.ph_plus, enabled = !busy)
+        if (visible.isNotEmpty()) WorkspaceLink("New Template", onNew, "N", Res.drawable.ph_plus, enabled = !busy)
     }
     WalletTextField(keyword, { keyword = it }, "Search templates", Modifier.fillMaxWidth().focusRequester(search),
         "Search templates", true, trailing = { ShortcutKeycap("F") })
@@ -61,7 +61,11 @@ internal fun ColumnScope.TemplateWorkspace(
         MascotEmptyState(MascotEmptyContext.TEMPLATES, onAction = onNew, enabled = !busy)
         return
     }
-    if (visible.isEmpty()) Text("No matching templates", style = type.bodyMd, color = colors.onSurfaceVariant)
+    if (visible.isEmpty()) {
+        Text("No matching templates", style = type.bodyMd, color = colors.onSurfaceVariant)
+        WorkspaceLink("Clear search", { keyword = ""; search.requestFocus() })
+        return
+    }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
         val columns = if (maxWidth >= 944.dp) 4 else 3
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -198,7 +198,6 @@ internal fun BudgetsScreen(
         (it.stored.budget.schedule is BudgetSchedule.Repeated) == (type == BudgetType.REPEATED)
     }
     ScreenHeader("Budgets", onBack) { SecondaryAction("New Budget", onCreate, icon = Res.drawable.ph_plus) }
-    DailySpendingCard(data, masked)
     SegmentedPillRow(
         BudgetType.entries, selected, onType,
         { "${it.label()} (${forType(it).count { budget -> budget.progress.lifecycle != BudgetLifecycle.EXPIRED }})" },

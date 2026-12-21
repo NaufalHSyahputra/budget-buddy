@@ -1421,3 +1421,22 @@ SELECT last_date FROM intelligence_briefing_delivery WHERE id = 1;
 
 saveIntelligenceBriefing:
 INSERT OR REPLACE INTO intelligence_briefing_delivery VALUES (1, ?);
+
+CREATE TABLE financial_preferences (
+    id TEXT NOT NULL PRIMARY KEY,
+    preference_value TEXT NOT NULL,
+    sync_id TEXT UNIQUE,
+    updated_hlc TEXT NOT NULL DEFAULT '',
+    deleted_at_epoch INTEGER,
+    origin_device_id TEXT NOT NULL DEFAULT ''
+);
+
+financialPreferences:
+SELECT * FROM financial_preferences WHERE deleted_at_epoch IS NULL;
+
+insertFinancialPreference:
+INSERT OR IGNORE INTO financial_preferences (id, preference_value) VALUES (?, ?);
+
+updateFinancialPreference:
+UPDATE financial_preferences SET preference_value = ?, deleted_at_epoch = NULL
+WHERE id = ? AND (preference_value != ? OR deleted_at_epoch IS NOT NULL);

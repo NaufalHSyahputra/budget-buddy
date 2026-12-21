@@ -66,8 +66,8 @@ class AutomationTest {
 
     @Test
     fun shippedVersionAndSpokenAmounts() {
-        assertEquals("2.1.4", AppInfo.VERSION_NAME)
-        assertEquals(23, AppInfo.VERSION_CODE)
+        assertEquals("2.1.5", AppInfo.VERSION_NAME)
+        assertEquals(24, AppInfo.VERSION_CODE)
         assertEquals("25000, 25000, 1500000, 1500000", SpokenIndonesianNormalizer.normalize(
             "dua puluh lima ribu, 25 rebu, satu setengah juta, 1,5 juta"))
         assertEquals("admin 2500 dan 10000 2000 5000 1000 50000 100000",

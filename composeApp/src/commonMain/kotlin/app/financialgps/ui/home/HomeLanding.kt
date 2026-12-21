@@ -82,6 +82,7 @@ internal fun HomeLanding(
     onAssistant: (() -> Unit)?,
     onScan: (() -> Unit)?,
     onReports: ((ReportWindow) -> Unit)?,
+    onSpendingSettings: (() -> Unit)?,
     simpleFinance: Boolean,
     syncStatus: String? = null,
     onTemplate: (TemplateDetails) -> Unit,
@@ -128,6 +129,7 @@ internal fun HomeLanding(
 
     val overview: @Composable () -> Unit = {
         HomeHero(data, masked, onMaskedChange, showSavingsRate)
+        if (onSpendingSettings != null) app.financialgps.ui.budgets.DailySpendingCard(data, masked, onSpendingSettings)
         if (workspace != null) HomeWorkspaceEntryActions(data, workspace)
         if (simpleFinance) {
             onScan?.let { scan -> SecondaryAction("Scan receipt", scan, icon = Res.drawable.ph_scan) }
@@ -136,6 +138,9 @@ internal fun HomeLanding(
         }
     }
     val configuredWidgets: @Composable () -> Unit = {
+        if (!hasSavedLayout && workspace == null && widgets.none { it.widget == DashboardWidget.MY_WALLETS && it.isEnabled }) {
+            HomeWidget(DashboardWidget.MY_WALLETS, data, masked, actions)
+        }
         widgets.forEach { config ->
             if (!config.isEnabled || freshReview && config.widget == DashboardWidget.STAGING_INBOX ||
                 workspace != null && (config.widget in homeWorkspacePanels ||
@@ -172,7 +177,10 @@ internal fun HomeLanding(
     }
 
     syncStatus?.let { Text(it, style = typography.labelSm, color = colors.onSurfaceVariant) }
-    val templates = remember(data) { data.snapshot.templates.filter { data.canUseTemplate(it.details) } }
+    val templates = remember(data) {
+        if (data.enabled(app.financialgps.domain.FeatureFlag.TEMPLATES))
+            data.snapshot.templates.filter { data.canUseTemplate(it.details) } else emptyList()
+    }
     if (templates.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
             SingleLineText("Pinned Templates", style = typography.titleMd)
@@ -240,15 +248,6 @@ private fun HomeHero(
         Text("Next cycle ${data.nextCycle.shortLabel()} · ${kpis.daysLeft} ${if (kpis.daysLeft == 1) "day" else "days"}",
             style = typography.labelMd.tabularNumerals())
         ProgressBar(kpis.cycleProgress.coerceIn(0f, 1f), colors.primary)
-        kpis.safeToSpend?.let { allowance ->
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
-            ) {
-                Text("Daily Safe-to-Spend", style = typography.bodySm, color = colors.onSurfaceVariant)
-                PrivacyAmountText(allowance, masked, style = typography.labelLg)
-            }
-        }
         if (showSavingsRate && !masked) data.dashboard.savingsRate?.let {
             Text("$it% cycle savings rate", style = typography.bodySm.tabularNumerals(), color = colors.onSurfaceVariant)
         }

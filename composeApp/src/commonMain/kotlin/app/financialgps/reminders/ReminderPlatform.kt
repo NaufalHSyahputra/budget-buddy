@@ -17,6 +17,7 @@ import app.financialgps.domain.formatIdr
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
+import app.financialgps.domain.FeatureFlag
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,7 +67,8 @@ internal fun reminderTriggers(snapshot: FinanceSnapshot, settings: AppSettings, 
         snapshot.ledger.regularCreditLedger(snapshot.recurringSeries), today, zone)
     val logged = ReminderEngine.loggedToday(snapshot.ledger, snapshot.categories, today, zone)
     return ReminderEngine.billTriggers(bills, zone, settings.defaultPrivacyMask) +
-        ReminderEngine.depositTriggers(snapshot.assetBook, zone, settings.defaultPrivacyMask) +
+        (if (snapshot.assetBook.flags[FeatureFlag.INVESTMENTS] != false)
+            ReminderEngine.depositTriggers(snapshot.assetBook, zone, settings.defaultPrivacyMask) else emptyList()) +
         listOfNotNull(ReminderEngine.nextDaily(settings.dailyReminder, now, zone, logged)) +
         recurringReminders(snapshot, settings.defaultPrivacyMask, today, zone)
 }
@@ -74,7 +76,8 @@ internal fun reminderTriggers(snapshot: FinanceSnapshot, settings: AppSettings, 
 private fun recurringReminders(snapshot: FinanceSnapshot, masked: Boolean, today: kotlinx.datetime.LocalDate, zone: TimeZone): List<ReminderTrigger> {
     val wallets = snapshot.accounts.filterNot { it.isArchived }.mapTo(mutableSetOf()) { it.id }
     val active = snapshot.recurringSeries.filter { series ->
-        series.status == RecurringStatus.ACTIVE && series.walletId in wallets &&
+        (series.installment != null || snapshot.assetBook.flags[FeatureFlag.RECURRING] != false) &&
+            series.status == RecurringStatus.ACTIVE && series.walletId in wallets &&
             (series.destinationId == null || series.destinationId in wallets)
     }.associateBy { it.id }
     val occurrences = snapshot.recurringOccurrences.filter { it.status.isOpen } + active.values.mapNotNull { it.projectedInstallment(today) }

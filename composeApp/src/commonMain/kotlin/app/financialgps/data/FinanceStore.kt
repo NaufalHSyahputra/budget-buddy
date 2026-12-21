@@ -4,6 +4,9 @@ import app.cash.sqldelight.db.use
 import app.financialgps.sync.LocalSyncLedger
 import app.financialgps.sync.LocalSyncIdentity
 import app.financialgps.sync.SyncRecord
+import app.financialgps.sync.SqlValue
+import app.financialgps.sync.financialPreferenceTable
+import app.financialgps.sync.HybridLogicalClock
 import app.financialgps.sync.SyncSecretStorage
 import app.financialgps.data.sql.Accounts
 import app.financialgps.data.sql.Categories
@@ -126,6 +129,9 @@ class FinanceStore internal constructor(
             transactionIdentities().executeAsList().associate { it.transaction_id to it.uuid },
             activeAddedBudgets(),
             pendingStagingCount().executeAsOne().toInt(),
+            readWalletPreferences(),
+            featureFlags().executeAsList().any { it.key == LINKED_FEATURE_RECOMMENDATIONS && it.is_enabled != 0L },
+            cycleConflict(),
         )
     }
 
@@ -139,7 +145,9 @@ class FinanceStore internal constructor(
     fun updateSettings(zone: TimeZone, transform: (AppSettings) -> AppSettings) = withDatabaseLock {
         val updated = write {
             val previous = readSettings()
-            val next = transform(previous)
+            val requested = transform(previous)
+            val next = if (requested.paydayRule != previous.paydayRule && requested.paydayRule != app.financialgps.domain.PaydayRule(1))
+                requested.copy(paydayConfigured = true) else requested
             require(next.onboardingCompleted == previous.onboardingCompleted) {
                 "Use onboarding, restore or reset to change onboarding completion"
             }
@@ -159,8 +167,19 @@ class FinanceStore internal constructor(
                     }
                 }
             }
-            if (next != previous) writeSettings(next)
-            next
+            if (next.paydayRule != previous.paydayRule || next.paydayConfigured != previous.paydayConfigured || next.paydayInvalid != previous.paydayInvalid) {
+                putFinancialPreference(CYCLE_PREFERENCE, if (next.paydayConfigured) next.paydayRule.preferenceValue() else "calendar")
+                putFeatureFlag(LEGACY_CYCLE_RESOLVED, 1L)
+            }
+            if (next.spendingMethod != previous.spendingMethod) {
+                putFinancialPreference(SPENDING_METHOD_PREFERENCE, checkNotNull(next.spendingMethod).name)
+            }
+            if (next != previous) {
+                // Keep the pre-sync cycle until an explicit cycle edit resolves any legacy conflict.
+                val legacy = settings().executeAsOne().toDomain()
+                writeSettings(next.copy(paydayDay = legacy.paydayDay, weekendAdjustment = legacy.weekendAdjustment))
+            }
+            readSettings()
         }
         currentSettings.value = updated
     }
@@ -173,7 +192,9 @@ class FinanceStore internal constructor(
             FinanceSchema.seedCategories(this)
             val now = clock.now()
             wallets.forEach { createWallet(it, now) }
-            settings.copy(onboardingCompleted = true).also { writeSettings(it) } to walletCount().executeAsOne()
+            writeSettings(settings.copy(onboardingCompleted = true))
+            if (settings.paydayConfigured) putFinancialPreference(CYCLE_PREFERENCE, settings.paydayRule.preferenceValue())
+            readSettings() to walletCount().executeAsOne()
         }
         currentSettings.value = completed
         currentWalletCount.value = count
@@ -182,7 +203,12 @@ class FinanceStore internal constructor(
     internal fun completeLinkedOnboarding() = withDatabaseLock {
         val linked = write {
             check(walletCount().executeAsOne() > 0L)
-            readSettings().copy(onboardingCompleted = true).also(::writeSettings)
+            val legacy = settings().executeAsOne().toDomain()
+            writeSettings(legacy.copy(onboardingCompleted = true))
+            if (featureFlags().executeAsList().any { it.key == MINIMAL_FEATURE_DEFAULTS && it.is_enabled == 1L }) {
+                putFeatureFlag(LINKED_FEATURE_RECOMMENDATIONS, 1L)
+            }
+            readSettings()
         }
         currentSettings.value = linked
     }
@@ -722,6 +748,37 @@ class FinanceStore internal constructor(
         FinanceSchema.open(path.toString()).use(LocalSyncLedger::identity)
     }
 
+    internal fun legacyCycleBootstrap(identity: LocalSyncIdentity): SyncRecord? = withDatabaseLock {
+        check(syncIdentity() == identity) { "The local database changed during sync" }
+        read {
+            if (financialPreferences().executeAsList().any { it.id == CYCLE_PREFERENCE }) return@read null
+            val legacy = readLegacyCycle() ?: return@read null
+            SyncRecord(financialPreferenceTable, CYCLE_PREFERENCE, HybridLogicalClock(identity.device).tick(0),
+                identity.device, null, mapOf("preference_value" to SqlValue.Text(legacy.preferenceValue())))
+        }
+    }
+
+    internal fun mergePreferenceChanges(records: List<SyncRecord>, identity: LocalSyncIdentity) = withDatabaseLock {
+        check(syncIdentity() == identity) { "The local database changed during sync" }
+        val versions = read { financialPreferences().executeAsList().associate { it.id to it.updated_hlc } }
+        val changed = records.filter { it.hlc > versions[it.id].orEmpty() }
+        if (changed.isNotEmpty()) {
+            currentSettings.value = writeAtomically(templatesChanged = false) { connection ->
+                LocalSyncLedger.merge(connection, changed, clock.now().toEpochMilliseconds())
+                readSettings()
+            }
+        }
+    }
+
+    internal fun resolveLegacyCycle(useLocal: Boolean) = withDatabaseLock {
+        currentSettings.value = write {
+            val (legacy, _) = cycleConflict() ?: return@write readSettings()
+            if (useLocal) putFinancialPreference(CYCLE_PREFERENCE, legacy.preferenceValue())
+            putFeatureFlag(LEGACY_CYCLE_RESOLVED, 1L)
+            readSettings()
+        }
+    }
+
     internal fun syncChanges(after: String, identity: LocalSyncIdentity = syncIdentity()): List<SyncRecord> = withDatabaseLock {
         FinanceSchema.open(path.toString()).use {
             check(LocalSyncLedger.identity(it) == identity) { "The local database changed during sync" }
@@ -748,6 +805,7 @@ class FinanceStore internal constructor(
                 connection.execSQL("UPDATE sync_local_state SET capture = 1 WHERE id = 1")
                 walletCount().executeAsOne()
             }
+            currentSettings.value = read { readSettings() }
         }
     }
 

@@ -48,7 +48,7 @@ internal data class NotificationCaptureControls(
     val status: StateFlow<NotificationCaptureStatus>,
     val batteryRestricted: Boolean,
     val installedLaunchableApps: suspend () -> List<InstalledAppInfo>,
-    val openAccessSettings: () -> Unit,
+    val openAccessSettings: () -> Boolean,
     val openBatterySettings: () -> Unit,
 )
 

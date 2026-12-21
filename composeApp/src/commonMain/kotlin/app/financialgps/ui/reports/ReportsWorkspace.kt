@@ -46,6 +46,7 @@ private data class WideReportResult(val dashboard: WorkspaceReport, val position
 internal fun ColumnScope.ReportsWorkspace(
     data: FinanceScreenData, payday: PaydayRule, selection: ReportsSelection, onSelect: (ReportsSelection) -> Unit,
     masked: Boolean, onMask: (Boolean) -> Unit, onAsset: (SavingsAsset) -> Unit, onLedger: (HistoryFilters) -> Unit,
+    onBack: () -> Unit,
 ) {
     val type = LocalAppTypography.current
     val colors = LocalAppColors.current
@@ -104,7 +105,7 @@ internal fun ColumnScope.ReportsWorkspace(
             if (keyword.isEmpty()) false else { keyword = ""; focus.clearFocus(); true }
         })
 
-    ScreenHeader("Reports & Analysis") { PrivacyToggle(masked, onMask) }
+    ScreenHeader("Reports & Analysis", onBack) { PrivacyToggle(masked, onMask) }
     FinanceCard(Modifier.fillMaxWidth(), padding = 8.dp, spacing = 8.dp) {
         ReportPeriodPresets(selection.window) { preset ->
             if (preset == ReportPreset.CUSTOM) calendar = true else onSelect(selection.copy(window = ReportWindow(preset)))

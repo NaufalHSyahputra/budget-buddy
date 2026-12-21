@@ -11,24 +11,26 @@ class SafeToSpendCalculatorTest {
 
     @Test
     fun releaseMetadataAndDailyAllowanceUseExactIntegerDivision() {
-        assertEquals("2.1.4", AppInfo.VERSION_NAME)
-        assertEquals(23, AppInfo.VERSION_CODE)
-        val budget = budget(300_000, 100_000)
-        val regular = series(20_003, today)
-        val installment = series(100_000, payday.plusDays(-1)).copy(installment = InstallmentProgress(1_200_000, 12))
-        val result = SafeToSpendCalculator.calculate(today, payday, listOf(budget), listOf(
-            regular, installment, series(300_000, payday), series(200_000, today.plusDays(-1)),
-            regular.copy(status = RecurringStatus.PAUSED),
-        ))
-        assertEquals(DailySpendingAllowance(15_999, 200_000, 120_003, 5), result)
+        assertEquals("2.1.5", AppInfo.VERSION_NAME)
+        assertEquals(24, AppInfo.VERSION_CODE)
+        val result = assertIs<SpendingEstimate.Daily>(SafeToSpendCalculator.estimate(
+            today, period, SafeToSpendMethod.BUDGET_BASED, listOf(200_000L), SpendingCommitments(120_003L), 200_000L))
+        assertEquals(15_999L, result.amountPerDay)
+        assertEquals(79_997L, result.availableCash)
     }
 
     @Test
     fun overspendingIsFlooredAndNoCategoryBudgetReturnsNoAllowance() {
-        assertNull(SafeToSpendCalculator.calculate(today, payday, emptyList(), listOf(series(5_000, today))))
-        assertEquals(0L, SafeToSpendCalculator.calculate(today, payday, listOf(budget(100, 200)), emptyList())?.amountPerDay)
-        assertEquals(0L, SafeToSpendCalculator.calculate(today, payday, listOf(budget(100, 90)), listOf(series(50, today)))?.amountPerDay)
-        assertEquals(10L, SafeToSpendCalculator.calculate(today, today.plusDays(1), listOf(budget(100, 90)), emptyList())?.amountPerDay)
+        fun estimate(budget: Long?) = SafeToSpendCalculator.estimate(today, period, SafeToSpendMethod.BUDGET_BASED,
+            listOf(100L), SpendingCommitments(0L), budget)
+        assertIs<SpendingEstimate.Unavailable>(estimate(null))
+        assertEquals(0L, assertIs<SpendingEstimate.Daily>(estimate(-100L)).amountPerDay)
+    }
+
+    @Test
+    fun anEmptySpendingWindowCannotProduceAnAllowance() {
+        assertIs<SpendingEstimate.Unavailable>(SafeToSpendCalculator.estimate(today.plusDays(-1), period,
+            SafeToSpendMethod.AVAILABLE_CASH, listOf(100), SpendingCommitments(0), null))
     }
 
     @Test
@@ -41,27 +43,4 @@ class SafeToSpendCalculatorTest {
         assertEquals(4_611_686_018_427_387_904L, installmentPrincipalPerMonth(Long.MAX_VALUE, 2))
     }
 
-    @Test
-    fun weeklyBillsReserveEveryDueAndHonorEditsAndResolvedDates() {
-        val start = LocalDate(2026, 12, 12)
-        val next = LocalDate(2027, 1, 2)
-        val weekly = series(100_000, start).copy(schedule = RecurringSchedule(RecurringCadence.WEEKLY, dayOfWeek = 6))
-        val budget = budget(600_000, 0)
-        assertEquals(300_000L, SafeToSpendCalculator.calculate(start, next, listOf(budget), listOf(weekly))?.commitments)
-        val rows = listOf(
-            RecurringOccurrence("one", weekly.id, start, 100_000, OccurrenceStatus.PAID),
-            RecurringOccurrence("two", weekly.id, start.plusDays(7), 100_000, OccurrenceStatus.SKIPPED),
-            RecurringOccurrence("three", weekly.id, start.plusDays(14), 45_000, OccurrenceStatus.UPCOMING),
-        )
-        assertEquals(DailySpendingAllowance(26_428, 600_000, 45_000, 21),
-            SafeToSpendCalculator.calculate(start, next, listOf(budget), listOf(weekly), rows))
-    }
-
-    private fun budget(limit: Long, spent: Long) =
-        BudgetProgress(period, BudgetLifecycle.ACTIVE, limit, 0, limit, spent, limit - spent, BudgetStatus.SAFE)
-
-    private fun series(amount: Long, date: LocalDate) = RecurringSeries(
-        "plan-$date", "Bill", null, TransactionType.EXPENSE, amount, 1, 2,
-        RecurringSchedule(RecurringCadence.MONTHLY, dayOfMonth = date.day), date,
-    )
 }

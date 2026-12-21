@@ -28,8 +28,8 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
 ) {
     val platform = LocalAutomationPlatform.current
     fun enabled(flag: FeatureFlag) = features[flag] == true
-    val capture = platform.notificationCapture
     val captureEnabled = enabled(FeatureFlag.NOTIFICATIONS)
+    val capture = if (captureEnabled) platform.notificationCapture else null
     val captureStatus = capture?.status?.collectAsState()?.value
     val hasAccess = remember(capture, captureStatus?.listener) { capture?.hasAccess?.invoke() == true }
     val settings = state.settings
@@ -39,7 +39,6 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var reveal by remember { mutableStateOf(false) }
-    var disclosure by remember { mutableStateOf(false) }
     var addApp by remember { mutableStateOf(false) }
     val installedApps by produceState(emptyList<InstalledAppInfo>(), capture, addApp) {
         if (addApp && capture != null) value = capture.installedLaunchableApps()
@@ -123,7 +122,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                 Text("Voice entry is unavailable on this device", style = LocalAppTypography.current.bodySm)
             }
         }
-        FinanceCard {
+        if (capture != null || enabled(FeatureFlag.INBOX)) FinanceCard {
             Text(if (capture != null) "Payment notifications" else "Draft review", style = LocalAppTypography.current.titleMd)
             if (capture != null && captureStatus != null) {
                 NotificationCaptureDiagnostics(
@@ -132,12 +131,17 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                 )
             }
             if (capture != null && captureEnabled) {
-                Text("Capture from apps you select. Review drafts before they enter your ledger.",
+                Text("Android notification access can expose sensitive alerts. BudgetBuddy reviews payment alerts from the apps you select. Drafts enter your ledger only when you confirm.",
                     style = LocalAppTypography.current.bodySm)
+                TextButton({
+                    if (!capture.openAccessSettings()) {
+                        message = "In Android Settings, search for Notification access and select BudgetBuddy."
+                    }
+                }) { Text("Open Android settings") }
+                if (hasAccess) Text("Use Android Settings to revoke access.", style = LocalAppTypography.current.bodySm)
                 AutomationToggle("Capture payment drafts", settings.captureNotifications, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(captureNotifications = enabled) } }
                 }
-                if (!hasAccess) TextButton({ disclosure = true }) { Text("Grant notification access") }
                 if (capture.batteryRestricted) TextButton(capture.openBatterySettings) { Text("Check battery restrictions") }
             }
             TextButton(openInbox) { Text("Draft Inbox · ${state.drafts.size} pending") }
@@ -156,7 +160,7 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                 TextButton({ addApp = true }, enabled = !busy) { Text("+ Add app") }
             }
         }
-        FinanceCard {
+        if (uriEnabled || voiceEnabled) FinanceCard {
             TextButton({ advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (advanced) "Hide advanced settings" else "Advanced settings")
             }
@@ -164,18 +168,20 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
                 AutomationToggle("Enable automation sources", settings.enabled, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(enabled = enabled) } }
                 }
-                Text("Trusted automation links", style = LocalAppTypography.current.titleMd)
-                AutomationToggle("Auto-save trusted links", settings.trusted, !busy) { enabled ->
-                    change { engine.updateSettings { it.copy(trusted = enabled) } }
-                }
-                OutlinedTextField(amount, { amount = it.filter(Char::isDigit).take(19) }, Modifier.fillMaxWidth(),
-                    label = { Text("IDR limit per transaction") }, supportingText = { Text("0 means no limit") }, singleLine = true)
-                TextButton({ change { engine.updateSettings { it.copy(maxAmount = amount.toLong()) } } },
-                    enabled = !busy && amount.toLongOrNull() != null && amount.toLongOrNull() != settings.maxAmount) {
-                    Text("Save limit")
-                }
-                for ((merchant, trusted) in state.trustedMerchants) {
-                    AutomationToggle(merchant, trusted, !busy) { change { engine.setMerchantTrust(merchant, it) } }
+                if (uriEnabled) {
+                    Text("Trusted automation links", style = LocalAppTypography.current.titleMd)
+                    AutomationToggle("Auto-save trusted links", settings.trusted, !busy) { enabled ->
+                        change { engine.updateSettings { it.copy(trusted = enabled) } }
+                    }
+                    OutlinedTextField(amount, { amount = it.filter(Char::isDigit).take(19) }, Modifier.fillMaxWidth(),
+                        label = { Text("IDR limit per transaction") }, supportingText = { Text("0 means no limit") }, singleLine = true)
+                    TextButton({ change { engine.updateSettings { it.copy(maxAmount = amount.toLong()) } } },
+                        enabled = !busy && amount.toLongOrNull() != null && amount.toLongOrNull() != settings.maxAmount) {
+                        Text("Save limit")
+                    }
+                    for ((merchant, trusted) in state.trustedMerchants) {
+                        AutomationToggle(merchant, trusted, !busy) { change { engine.setMerchantTrust(merchant, it) } }
+                    }
                 }
                 if (voiceEnabled) AutomationToggle("Auto-save one high-confidence voice entry", settings.voiceAutoConfirm, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(voiceAutoConfirm = enabled) } }
@@ -219,14 +225,6 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
             addApp = false
             change { engine.setMonitoredApp(app.packageName, true, appName = app.label) }
         }
-    }
-    if (disclosure && capture != null) {
-        AlertDialog(
-            onDismissRequest = { disclosure = false }, title = { Text("Allow notification capture?") },
-            text = { Text("BudgetBuddy reads payment alerts from apps you select. Review drafts here before saving. Confirmed transactions can sync if you configured a database.") },
-            confirmButton = { TextButton({ disclosure = false; capture.openAccessSettings() }) { Text("Open Android settings") } },
-            dismissButton = { TextButton({ disclosure = false }) { Text("Cancel") } },
-        )
     }
 }
 
