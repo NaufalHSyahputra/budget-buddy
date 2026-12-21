@@ -80,7 +80,7 @@ class DashboardMetricsTest {
 
     @Test
     fun conditionalVisibilityRespectsDataAndPreferenceIndependently() {
-        val alwaysShown = setOf(DashboardWidget.MY_WALLETS, DashboardWidget.CATEGORY_BUDGETS)
+        val alwaysShown = setOf(DashboardWidget.MY_WALLETS, DashboardWidget.CATEGORY_BUDGETS, DashboardWidget.RECORDED_SPENDING)
         for (widget in DashboardWidget.entries) {
             val enabled = DashboardWidgetConfig(widget, true)
             assertEquals(widget in alwaysShown, DashboardMetrics.visible(enabled, 0, 0, 0, 0, false), widget.name)

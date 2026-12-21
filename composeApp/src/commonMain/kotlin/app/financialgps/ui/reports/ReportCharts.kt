@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import app.financialgps.domain.Cashflow
 import app.financialgps.domain.CashflowBucket
 import app.financialgps.domain.DateRange
+import app.financialgps.domain.formatIdr
 import app.financialgps.domain.plusDays
 import app.financialgps.resources.Res
 import app.financialgps.resources.ph_caret_left
@@ -75,17 +76,23 @@ internal fun CashflowStrip(totals: Cashflow, masked: Boolean) {
 }
 
 @Composable
-internal fun GroupedCashflowChart(buckets: List<CashflowBucket>, masked: Boolean) {
+internal fun GroupedCashflowChart(buckets: List<CashflowBucket>, masked: Boolean, spendingOnly: Boolean = false) {
     val colors = LocalAppColors.current
     val type = LocalAppTypography.current
+    if (masked) {
+        SingleLineText("Amounts are hidden", style = type.bodySm, color = colors.onSurfaceVariant)
+        return
+    }
     var selected by remember(buckets) { mutableIntStateOf(-1) }
-    val peak = buckets.maxOfOrNull { maxOf(it.totals.income, it.totals.expense) } ?: 0L
-    if (masked || peak == 0L) {
-        SingleLineText(if (masked) "Amounts are hidden" else "No income or spending in this period",
+    val peak = buckets.maxOfOrNull {
+        if (spendingOnly) it.totals.expense else maxOf(it.totals.income, it.totals.expense)
+    } ?: 0L
+    if (peak == 0L) {
+        SingleLineText(if (spendingOnly) "No spending recorded for this period" else "No income or spending in this period",
             style = type.bodySm, color = colors.onSurfaceVariant)
         return
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
+    if (!spendingOnly) Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
         ChartLegend("Income", colors.success)
         ChartLegend("Spending", colors.error)
     }
@@ -94,11 +101,12 @@ internal fun GroupedCashflowChart(buckets: List<CashflowBucket>, masked: Boolean
         Column {
             SingleLineText(bucket.range.displayLabel(), style = type.labelMd.tabularNumerals(),
                 modifier = Modifier.padding(bottom = AppSpacing.xs))
-            CashflowStrip(bucket.totals, masked = false)
+            if (spendingOnly) SingleLineText(bucket.totals.expense.formatIdr(), style = type.labelLg.tabularNumerals())
+            else CashflowStrip(bucket.totals, masked = false)
         }
     }
     val shown = buckets.size
-    Box(Modifier.fillMaxWidth().height(144.dp)) {
+    Box(Modifier.fillMaxWidth().height(if (spendingOnly) 104.dp else 144.dp)) {
         Canvas(Modifier.fillMaxSize()) {
             for (line in 0..3) {
                 val y = size.height * line / 3
@@ -111,12 +119,18 @@ internal fun GroupedCashflowChart(buckets: List<CashflowBucket>, masked: Boolean
                     Modifier.weight(1f).fillMaxSize().clip(AppShapes.sm)
                         .background(if (selected == index) colors.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
                         .selectable(selected == index, role = Role.Button) { selected = index }
-                        .semantics { contentDescription = bucket.range.displayLabel() },
+                        .semantics {
+                            contentDescription = if (spendingOnly) {
+                                "${bucket.range.displayLabel()}, ${bucket.totals.expense.formatIdr()} recorded spending"
+                            } else bucket.range.displayLabel()
+                        },
                 ) {
-                    val bar = minOf(size.width * 0.29f, 20.dp.toPx())
-                    val gap = minOf(size.width * 0.08f, 4.dp.toPx())
-                    val left = (size.width - 2 * bar - gap) / 2f
-                    listOf(bucket.totals.income to colors.success, bucket.totals.expense to colors.error)
+                    val bar = minOf(size.width * (if (spendingOnly) 0.60f else 0.29f), 20.dp.toPx())
+                    val gap = if (spendingOnly) 0f else minOf(size.width * 0.08f, 4.dp.toPx())
+                    val series = if (spendingOnly) listOf(bucket.totals.expense to colors.primary)
+                        else listOf(bucket.totals.income to colors.success, bucket.totals.expense to colors.error)
+                    val left = (size.width - series.size * bar - gap) / 2f
+                    series
                         .forEachIndexed { pairIndex, (amount, tint) ->
                             val height = (size.height * (amount.toDouble() / peak)).toFloat()
                             if (height > 0) drawRect(tint, Offset(left + pairIndex * (bar + gap), size.height - height), Size(bar, height))

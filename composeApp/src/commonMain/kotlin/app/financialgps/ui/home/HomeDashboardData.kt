@@ -61,11 +61,6 @@ internal class HomeDashboardData(data: FinanceScreenData) {
     val savingsRate = DashboardMetrics.savingsRate(data.cashflow)
 
     private val daysLeft = DateRange(data.today, data.cycle.endInclusive).dayCount
-    private val elapsed = DateRange(data.cycle.start, data.today).inTimeZone(data.zone)
-    private val expenses = snapshot.ledger.filter {
-        it.details.transactionAt in elapsed &&
-            ReportsAnalyticsEngine.includesBudgetExpense(it, data.categories[it.details.categoryId])
-    }
     val safeToSpendToday = data.safeToSpend?.amountPerDay
     val executive by lazy {
         val excluded = snapshot.accounts.filter { !it.isArchived && it.details.isExcluded && it.details.group != AccountGroup.CREDIT_CARD }
@@ -86,7 +81,10 @@ internal class HomeDashboardData(data: FinanceScreenData) {
         )
     }
     val mascotMood by lazy {
-        val today = expenses.filter { it.details.transactionAt.toLocalDateTime(data.zone).date == data.today }
+        val today = snapshot.ledger.asSequence().filter {
+            it.details.transactionAt.toLocalDateTime(data.zone).date == data.today &&
+                ReportsAnalyticsEngine.includesBudgetExpense(it, data.categories[it.details.categoryId])
+        }
         val todaySpending = today.fold(0L) { sum, entry -> addIdr(sum, entry.details.amount) }
         val current = safeToSpendToday ?: (balance.coerceAtLeast(0L) / daysLeft)
         val initial = current + (todaySpending / daysLeft).coerceAtMost(Long.MAX_VALUE - current)

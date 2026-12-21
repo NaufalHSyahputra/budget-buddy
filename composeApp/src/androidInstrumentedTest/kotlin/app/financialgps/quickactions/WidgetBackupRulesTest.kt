@@ -17,7 +17,9 @@ class WidgetBackupRulesTest {
         assertFalse(context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0)
         val glanceFile = PreferencesGlanceStateDefinition.getLocation(context, "appWidget-42")
         val glanceDirectory = glanceFile.parentFile!!.relativeTo(context.filesDir).invariantSeparatorsPath
-        val excluded = setOf("database" to ".", "sharedpref" to "quick-launcher.xml", "file" to glanceDirectory)
+        val excluded = setOf(
+            "database" to ".", "sharedpref" to "home-ui.xml", "sharedpref" to "quick-launcher.xml", "file" to glanceDirectory,
+        )
         context.resources.getXml(R.xml.data_extraction_rules).use { rules ->
             val policies = readExclusions(rules)
             assertEquals(mapOf("cloud-backup" to excluded, "device-transfer" to excluded), policies)

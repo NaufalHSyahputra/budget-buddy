@@ -28,11 +28,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.financialgps.domain.addIdr
 import app.financialgps.domain.Account
 import app.financialgps.domain.AccountCashflowEngine
 import app.financialgps.domain.DashboardDebtPosition
 import app.financialgps.domain.DashboardUpcoming
+import app.financialgps.domain.ReportWindow
 import app.financialgps.domain.DashboardWidget
 import app.financialgps.domain.DashboardWidget.*
 import app.financialgps.domain.UpcomingKind
@@ -50,7 +50,6 @@ import app.financialgps.ui.assets.assetIcon
 import app.financialgps.ui.assets.assetPreset
 import app.financialgps.ui.budgets.ProgressBar
 import app.financialgps.ui.budgets.percentLabel
-import app.financialgps.ui.components.FinanceBadge
 import app.financialgps.ui.components.CategoryBubble
 import app.financialgps.ui.components.FinanceIcon
 import app.financialgps.ui.components.HeaderButton
@@ -104,12 +103,17 @@ internal val DashboardWidget.iconColor get() = when (this) {
     SAVINGS_GOALS -> PresetColor.EMERALD
     NEEDS_REVIEW -> PresetColor.AMBER
     CATEGORY_BUDGETS -> PresetColor.MAUVE
+    RECORDED_SPENDING -> PresetColor.INDIGO
     BORROW_LEND -> PresetColor.TEAL
 }
 
 @Composable
-internal fun HomeWidget(widget: DashboardWidget, data: FinanceScreenData, masked: Boolean, actions: HomeWidgetActions) {
+internal fun HomeWidget(
+    widget: DashboardWidget, data: FinanceScreenData, masked: Boolean, actions: HomeWidgetActions,
+    onReports: ((ReportWindow) -> Unit)? = null,
+) {
     when (widget) {
+        RECORDED_SPENDING -> HomeRecordedSpending(data, masked, onReports)
         STAGING_INBOX -> app.financialgps.ui.automation.AutomationBanner(data.snapshot.pendingStagingCount, actions.automationInbox)
         MY_WALLETS -> MyWalletsWidget(data.dashboard, masked, actions)
         CREDIT_PAYLATER -> CreditPayLaterWidget(data, masked, actions)
@@ -188,18 +192,20 @@ private fun CreditPayLaterWidget(data: FinanceScreenData, masked: Boolean, actio
     WidgetHeader(CREDIT_PAYLATER, "View all", actions.wallets)
     Row(Modifier.fillMaxWidth().background(colors.surfaceContainerLow, AppShapes.standard).padding(AppSpacing.md),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-        DashboardAmount("Total Owed", credit.totalOwed, masked, Modifier.weight(0.85f), colors.onErrorContainer)
+        DashboardAmount("Total Owed", credit.totalOwed, masked, Modifier.weight(0.85f),
+            if (masked) colors.onSurface else colors.onErrorContainer)
         DashboardAmount("Cash left after bills", credit.cashAfterBills, masked, Modifier.weight(1.15f),
-            if (credit.cashAfterBills < 0) colors.onErrorContainer else colors.onSuccessContainer)
+            if (masked) colors.onSurface else if (credit.cashAfterBills < 0) colors.onErrorContainer else colors.onSuccessContainer)
     }
-    credit.accounts.sortedWith(compareByDescending<Account> { it.balance < 0 }.thenBy { it.sortOrder })
-        .take(3).forEach { account ->
+    val creditAccounts = if (masked) credit.accounts.sortedBy { it.sortOrder }
+        else credit.accounts.sortedWith(compareByDescending<Account> { it.balance < 0 }.thenBy { it.sortOrder })
+    creditAccounts.take(3).forEach { account ->
             val utilization = AccountCashflowEngine.creditUtilization(account)
             val due = dashboard.creditDue[account.id]?.firstOrNull()
             Column(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(AppShapes.sm)
-                    .clickable(role = Role.Button, onClickLabel = if (utilization.debt > 0) "Pay bill" else "View account") {
-                        if (utilization.debt > 0L) actions.pay(account.id, due?.amount ?: utilization.debt)
+                    .clickable(role = Role.Button, onClickLabel = if (!masked && utilization.debt > 0) "Pay bill" else "View account") {
+                        if (!masked && utilization.debt > 0L) actions.pay(account.id, due?.amount ?: utilization.debt)
                         else actions.walletDetail(account.id)
                     }.padding(vertical = AppSpacing.xs),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
@@ -207,7 +213,7 @@ private fun CreditPayLaterWidget(data: FinanceScreenData, masked: Boolean, actio
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                     SingleLineText(account.details.name, Modifier.weight(1f), style = typography.labelLg)
                     PrivacyAmountText(account.balance, masked, Modifier.weight(0.85f),
-                        color = if (account.balance < 0) colors.onErrorContainer else colors.onSurface, textAlign = TextAlign.End)
+                        color = if (!masked && account.balance < 0) colors.onErrorContainer else colors.onSurface, textAlign = TextAlign.End)
                     FinanceIcon(Res.drawable.ph_caret_right, 14.dp, colors.onSurfaceVariant)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
@@ -218,7 +224,7 @@ private fun CreditPayLaterWidget(data: FinanceScreenData, masked: Boolean, actio
                         else if (masked) "Credit limit •••" else "${percentLabel(utilization.debt, limit)} of ${limit.formatIdr()} used",
                         Modifier.weight(1f), style = typography.labelSm.tabularNumerals(), color = colors.onSurfaceVariant,
                     )
-                    due?.let { DuePill(it, data.today) }
+                    if (!masked) due?.let { DuePill(it, data.today) }
                 }
                 utilization.creditLimit?.takeUnless { masked }?.let { limit ->
                     ProgressBar(ratio(utilization.debt, limit), progressTint(utilization.debt, limit))
@@ -294,7 +300,8 @@ private fun SavingsGoalsWidget(dashboard: HomeDashboardData, masked: Boolean, ac
         DashboardAmount("Total saved", dashboard.totalSaved, masked, Modifier.weight(1f), colors.onSurface)
         WidgetAction("Add pocket", actions.newPocket)
     }
-    dashboard.pockets.take(3).forEach { pocket ->
+    val pockets = if (masked) dashboard.pockets.sortedBy { it.id } else dashboard.pockets
+    pockets.take(3).forEach { pocket ->
         Column(
             Modifier.fillMaxWidth().background(colors.surfaceContainerLow, AppShapes.standard).padding(horizontal = AppSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
@@ -342,54 +349,33 @@ private fun NeedsReviewWidget(dashboard: HomeDashboardData, masked: Boolean, onR
 
 @Composable
 internal fun CategoryBudgetsWidget(
-    dashboard: HomeDashboardData, masked: Boolean, actions: HomeWidgetActions,
-    budgets: List<BudgetSummary> = dashboard.budgets,
-) = DashboardCard {
+    dashboard: HomeDashboardData,
+    masked: Boolean,
+    actions: HomeWidgetActions,
+) {
+    val budgets = dashboard.budgets
+    if (budgets.isEmpty()) return
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
-    WidgetHeader(CATEGORY_BUDGETS, "Edit budgets", actions.budgets)
-    dashboard.safeToSpendToday?.let { daily ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (budgets.isNotEmpty() && !masked) {
-                val limit = budgets.fold(0L) { sum, item -> addIdr(sum, item.progress.effectiveLimit) }
-                val spent = budgets.fold(0L) { sum, item -> addIdr(sum, item.progress.spentAmount) }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
-                    SingleLineText("Category budgets", style = typography.labelSm, color = colors.onSurfaceVariant)
-                    ProgressBar(ratio(spent, limit), progressTint(spent, limit))
+    DashboardCard {
+        WorkspacePanelHeader("Active budgets", "Manage budgets", actions.budgets)
+        val shown = if (masked) budgets.sortedBy { it.stored.id } else budgets
+        shown.take(4).forEach { budget ->
+            val progress = budget.progress
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(AppShapes.sm)
+                .clickable(role = Role.Button) { actions.budget(budget.stored.id) }.padding(vertical = AppSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+            ) {
+                Text(budget.category.name.categoryDisplayName(), style = typography.labelLg)
+                if (!masked) {
+                    ProgressBar(ratio(progress.spentAmount, progress.effectiveLimit), progressTint(progress.spentAmount, progress.effectiveLimit))
+                    Text(
+                        if (progress.remainingAmount < 0) "${(-progress.remainingAmount).formatIdr()} over budget"
+                        else "${progress.remainingAmount.formatIdr()} left",
+                        style = typography.labelSm.tabularNumerals(),
+                        color = if (progress.remainingAmount < 0) colors.onErrorContainer else colors.onSurfaceVariant,
+                    )
                 }
-            }
-            FinanceBadge(if (masked) "Rp ••••••• / day" else "${daily.formatIdr()} / day")
-        }
-    }
-    if (budgets.isEmpty()) {
-        Text("Add a budget to track category spending.", style = LocalAppTypography.current.bodySm,
-            color = LocalAppColors.current.onSurfaceVariant)
-        SecondaryAction("Set Budget", actions.newBudget)
-    }
-    budgets.take(4).forEach { budget ->
-        val progress = budget.progress
-        val fraction = ratio(progress.spentAmount, progress.effectiveLimit)
-        Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(AppShapes.sm)
-            .clickable(role = Role.Button) { actions.budget(budget.stored.id) }.padding(vertical = AppSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                CategoryBubble(budget.category)
-                SingleLineText(budget.category.name.categoryDisplayName(), Modifier.weight(1f), style = typography.labelLg)
-                if (!masked) SingleLineText(percentLabel(progress.spentAmount, progress.effectiveLimit),
-                    Modifier.widthIn(max = 72.dp), style = typography.labelMd.tabularNumerals(), color = progressTint(progress.spentAmount, progress.effectiveLimit))
-            }
-            if (!masked) {
-                ProgressBar(fraction, progressTint(progress.spentAmount, progress.effectiveLimit))
-                SingleLineText("${progress.spentAmount.formatIdr()} / ${progress.effectiveLimit.formatIdr()}",
-                    style = typography.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
-                SingleLineText(
-                    if (progress.remainingAmount < 0) "${(-progress.remainingAmount).formatIdr()} over budget"
-                    else "${progress.remainingAmount.formatIdr()} left",
-                    style = typography.labelSm.tabularNumerals(),
-                    color = if (progress.remainingAmount < 0) colors.onErrorContainer else colors.onSurfaceVariant,
-                )
             }
         }
     }
@@ -407,7 +393,7 @@ private fun BorrowLendWidget(data: FinanceScreenData, masked: Boolean, actions: 
         DebtAmount("Owed to You", dashboard.owedToYou, masked, Modifier.weight(1f), colors.onSuccessContainer)
         DebtAmount("You Owe", dashboard.youOwe, masked, Modifier.weight(1f), colors.onErrorContainer)
     }
-    dashboard.priorityDebt?.let { debt ->
+    if (!masked) dashboard.priorityDebt?.let { debt ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
             Column(Modifier.weight(1f)) {
                 SingleLineText(debt.counterparty, style = typography.labelLg)

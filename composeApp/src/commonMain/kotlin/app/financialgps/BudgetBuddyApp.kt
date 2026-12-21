@@ -32,6 +32,7 @@ import app.financialgps.quickactions.observe
 import app.financialgps.receipts.ReceiptPlatform
 import app.financialgps.ui.navigation.MainShell
 import app.financialgps.ui.onboarding.OnboardingFlow
+import app.financialgps.ui.home.HomeReturnDismissal
 import app.financialgps.ui.theme.AppColors
 import app.financialgps.ui.theme.BudgetBuddyTheme
 import app.financialgps.ui.theme.LocalAppColors
@@ -44,6 +45,7 @@ internal fun BudgetBuddyApp(
     launchInbox: AppLaunchInbox? = null,
     receiptPlatform: ReceiptPlatform = ReceiptPlatform.None,
     shortcutSync: ShortcutSyncService = ShortcutSyncService.None,
+    homeReturnDismissal: HomeReturnDismissal? = null,
 ) {
     LaunchedEffect(store, reminders) { reminders.run(store) }
     LaunchedEffect(store, shortcutSync) { shortcutSync.observe(store) }
@@ -85,7 +87,7 @@ internal fun BudgetBuddyApp(
             Surface(Modifier.fillMaxSize(), color = colors.surface, contentColor = colors.onSurface) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                     if (showHome) {
-                        MainShell(store, settings, reminders, launchInbox, receiptPlatform, goldPrices)
+                        MainShell(store, settings, reminders, launchInbox, receiptPlatform, goldPrices, homeReturnDismissal)
                     } else {
                         Box(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
                             OnboardingFlow(store, draftTheme, { draftTheme = it }, draftAccent, { draftAccent = it },

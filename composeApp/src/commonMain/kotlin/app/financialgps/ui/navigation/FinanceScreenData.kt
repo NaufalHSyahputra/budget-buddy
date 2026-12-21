@@ -35,7 +35,9 @@ internal class FinanceScreenData(
     private val activeAccountIds = activeAccounts.mapTo(mutableSetOf(), Account::id)
     val accounts = snapshot.accounts.associateBy(Account::id)
     val categories = snapshot.categories.associateBy(Category::id)
-    val cycle = PaydayCycleEngine.cycleFor(today, settings.paydayRule)
+    val paydayRule = settings.paydayRule
+    val cycle = PaydayCycleEngine.cycleFor(today, paydayRule)
+    val nextCycle = cycle.endInclusive.plusDays(1)
     val liquidBalance = AccountCashflowEngine.totalLiquidBalance(snapshot.accounts)
     val cashflow = AccountCashflowEngine.cycleCashflow(cycle, zone, snapshot.ledger, snapshot.categories)
     val regularCreditLedger = snapshot.ledger.regularCreditLedger(snapshot.recurringSeries)
@@ -54,7 +56,7 @@ internal class FinanceScreenData(
     val addedBudgets by lazy { snapshot.addedBudgets.map { AddedBudgetProgress(it, it.entries(snapshot.ledger, zone)) } }
 
     val safeToSpend by lazy {
-        SafeToSpendCalculator.calculate(today, cycle.endInclusive.plusDays(1), budgets.map { it.progress },
+        SafeToSpendCalculator.calculate(today, nextCycle, budgets.map { it.progress },
             snapshot.recurringSeries.filter { it.walletId in activeAccountIds }, snapshot.recurringOccurrences)
     }
 

@@ -1,6 +1,9 @@
 package app.financialgps.automation
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,7 +22,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -43,35 +45,65 @@ internal object AndroidFinanceStore {
     }
 }
 
+private val notificationCaptureSession = NotificationCaptureSession()
+
+private fun Context.hasCaptureListenerAccess(): Boolean =
+    getSystemService(NotificationManager::class.java)
+        ?.isNotificationListenerAccessGranted(ComponentName(this, FinancialNotificationListener::class.java)) == true
+
 class FinancialNotificationListener : NotificationListenerService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        notificationCaptureSession.connected()
+    }
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
         val pkg = notification.packageName
         if (pkg == packageName) return
         scope.launch {
+            var event: Any? = null
             try {
-                if (packageName !in NotificationManagerCompat.getEnabledListenerPackages(this@FinancialNotificationListener)) return@launch
-                val store = AndroidFinanceStore.open(applicationContext)
-                if (!store.featureFlags.isEnabled(FeatureFlag.NOTIFICATIONS)) return@launch
-                val automation = store.automation
-                if (!automation.isMonitoring(pkg)) return@launch
-                val extras = notification.notification.extras
-                val text = listOfNotNull(
-                    extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString(),
-                    (extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)
-                        ?: extras.getCharSequence(android.app.Notification.EXTRA_TEXT))?.toString(),
-                ).distinct().joinToString("\n").take(1_000)
-                if (text.isBlank()) return@launch
-                automation.ingestWithAi(AutomationSource.NOTIFICATION,
-                    ProgrammableTransactionPayload(rawText = text, source = pkg,
-                        transactionDate = kotlin.time.Instant.fromEpochMilliseconds(notification.postTime).toString(),
-                        notificationKey = notification.key),
-                    androidNativeModels(applicationContext).slm, kotlinx.datetime.TimeZone.currentSystemDefault(),
-                    onIssue = { Log.w("BudgetBuddyCapture", it.name) })
+                val store = withContext(Dispatchers.IO) {
+                    if (!hasCaptureListenerAccess()) return@withContext null
+                    AndroidFinanceStore.open(applicationContext).takeIf {
+                        it.featureFlags.isEnabled(FeatureFlag.NOTIFICATIONS) && it.automation.isMonitoring(pkg)
+                    }
+                } ?: return@launch
+                // A group summary can arrive after its child and overwrite the child's status.
+                // Keep the existing ingestion path for summaries that carry transaction details.
+                if (notification.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) {
+                    event = notificationCaptureSession.beginEvent()
+                }
+                val draft = withContext(Dispatchers.IO) {
+                    if (!hasCaptureListenerAccess() || !store.featureFlags.isEnabled(FeatureFlag.NOTIFICATIONS) ||
+                        !store.automation.isMonitoring(pkg)) return@withContext null
+                    val extras = notification.notification.extras
+                    val text = listOfNotNull(
+                        extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+                        (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString(),
+                    ).distinct().joinToString("\n").take(1_000)
+                    if (text.isBlank()) return@withContext null
+                    store.automation.ingestWithAi(
+                        AutomationSource.NOTIFICATION,
+                        ProgrammableTransactionPayload(rawText = text, source = pkg,
+                            transactionDate = kotlin.time.Instant.fromEpochMilliseconds(notification.postTime).toString(),
+                            notificationKey = notification.key),
+                        androidNativeModels(applicationContext).slm, kotlinx.datetime.TimeZone.currentSystemDefault(),
+                        onIssue = { Log.w("BudgetBuddyCapture", it.name) },
+                    )
+                }
+                event?.let {
+                    val outcome = if (draft?.status == StagingStatus.PENDING) NotificationEventOutcome.DRAFT_STAGED
+                        else NotificationEventOutcome.NO_NEW_DRAFT
+                    notificationCaptureSession.completeEvent(it, outcome)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                event?.let { notificationCaptureSession.completeEvent(it, NotificationEventOutcome.FAILED) }
                 Log.w("BudgetBuddyCapture", "INGESTION_FAILED")
             }
         }
@@ -79,11 +111,13 @@ class FinancialNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         scope.coroutineContext.cancelChildren()
+        notificationCaptureSession.disconnected()
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
         scope.cancel()
+        notificationCaptureSession.disconnected()
         super.onDestroy()
     }
 }
@@ -121,7 +155,8 @@ internal fun rememberAndroidAutomation(context: ComponentActivity): AutomationPl
     val capture = remember(context, refresh) { lazy {
         val power = context.getSystemService(PowerManager::class.java)
         val controls = NotificationCaptureControls(
-            hasAccess = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context),
+            hasAccess = context::hasCaptureListenerAccess,
+            status = notificationCaptureSession.status,
             batteryRestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == false || power?.isPowerSaveMode == true,
             installedLaunchableApps = { withContext(Dispatchers.IO) { context.packageManager
                 .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)

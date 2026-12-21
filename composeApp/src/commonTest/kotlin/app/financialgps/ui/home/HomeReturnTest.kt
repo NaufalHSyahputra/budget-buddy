@@ -35,6 +35,7 @@ class HomeReturnTest {
         val afterGap = data(LocalDate(2026, 12, 12))
         assertEquals(lastRecorded, afterGap.returnPromptDate(null))
         assertNull(afterGap.returnPromptDate(lastRecorded))
+        assertNull(data(LocalDate(2026, 12, 12), snapshot.copy(pendingStagingCount = 1)).returnPromptDate(null))
         assertEquals(listOf(payment), afterGap.snapshot.ledger)
         assertNull(data(LocalDate(2026, 12, 12), snapshot.copy(ledger = emptyList(), pendingStagingCount = 1)).returnPromptDate(null))
         assertNull(data(LocalDate(2026, 12, 12), snapshot.copy(accounts = listOf(wallet.copy(isArchived = true)))).returnPromptDate(null))

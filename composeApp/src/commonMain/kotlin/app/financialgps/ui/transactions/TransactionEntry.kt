@@ -1,8 +1,6 @@
 package app.financialgps.ui.transactions
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -19,7 +17,6 @@ import app.financialgps.domain.MissingCategorySuggestion
 import app.financialgps.domain.TemplateDetails
 import app.financialgps.domain.TransactionDetails
 import app.financialgps.domain.TransactionType
-import app.financialgps.domain.formatIdr
 import app.financialgps.quickactions.AppLaunchEvent
 import app.financialgps.receipts.ReceiptLoadingSheet
 import app.financialgps.receipts.ReceiptPlatform
@@ -109,19 +106,10 @@ internal data class TransactionEntrySubmission(
     val preserveLegacyMetadata: Boolean = false,
 )
 
-internal data class EntrySaveFeedback(val minimumRevision: Long, val walletId: Long) {
-    fun onSnapshot(revision: Long, balance: Long?): EntrySavedSnackbar? =
-        if (revision < minimumRevision) null else EntrySavedSnackbar(balance)
-}
+internal const val TransactionSavedMessage = "Transaction saved"
 
-internal data class EntrySavedSnackbar(private val balance: Long?) : SnackbarVisuals {
-    override val message = "Transaction saved"
-    override val actionLabel: String? = null
-    override val withDismissAction = false
-    override val duration = SnackbarDuration.Short
-
-    fun displayMessage(masked: Boolean): String = if (masked || balance == null) message
-        else "$message · Wallet balance ${balance.formatIdr()}"
+internal data class EntrySaveFeedback(val minimumRevision: Long) {
+    fun onSnapshot(revision: Long): String? = TransactionSavedMessage.takeIf { revision >= minimumRevision }
 }
 
 internal fun FinanceScreenData.recentEntry(

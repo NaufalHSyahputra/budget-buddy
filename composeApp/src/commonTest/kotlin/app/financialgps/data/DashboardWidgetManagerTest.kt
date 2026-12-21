@@ -11,15 +11,20 @@ import kotlin.test.assertTrue
 
 class DashboardWidgetManagerTest {
     @Test
+    fun freshHomeStartsWithReviewSpendingAndBudgets() {
+        val enabled = DashboardWidgetManager(PreferencesRepository()).preferences.value.widgets.filter { it.isEnabled }
+        assertEquals(listOf("dash_widget_staging_inbox", "dash_widget_recorded_spending", "dash_widget_category_budgets"),
+            enabled.map { it.widget.key })
+    }
+
+    @Test
     fun releaseAndDefaultsAreStable() {
-        assertEquals("2.1.3", AppInfo.VERSION_NAME)
-        assertEquals(22, AppInfo.VERSION_CODE)
+        assertEquals("2.1.4", AppInfo.VERSION_NAME)
+        assertEquals(23, AppInfo.VERSION_CODE)
         val manager = DashboardWidgetManager(PreferencesRepository())
-        assertEquals(listOf(STAGING_INBOX, MY_WALLETS, CREDIT_PAYLATER, UPCOMING_BILLS_MATURITIES, SAVINGS_GOALS,
-            NEEDS_REVIEW, CATEGORY_BUDGETS, BORROW_LEND), manager.widgets.value.map { it.widget })
-        assertEquals((0..7).toList(), manager.widgets.value.map { it.sortOrder })
-        assertEquals(listOf(true, true, true, true, true, true, false, false), manager.widgets.value.map { it.isEnabled })
-        assertTrue(manager.showHeroSavingsRate.value)
+        assertEquals(DashboardWidget.entries.toSet(), manager.preferences.value.widgets.map { it.widget }.toSet())
+        assertEquals((0..8).toList(), manager.preferences.value.widgets.map { it.sortOrder })
+        assertFalse(manager.preferences.value.showHeroSavingsRate)
     }
 
     @Test
@@ -31,21 +36,21 @@ class DashboardWidgetManagerTest {
         assertEquals(0, repository.saves)
         manager.toggleWidget(MY_WALLETS, false)
         manager.toggleWidget(BORROW_LEND, true)
-        manager.toggleHeroSavingsRate(false)
+        manager.toggleHeroSavingsRate(true)
         manager.moveWidgetDown(MY_WALLETS)
         manager.moveWidgetUp(BORROW_LEND)
         val restarted = DashboardWidgetManager(repository)
-        val order = listOf(STAGING_INBOX, CREDIT_PAYLATER, MY_WALLETS, UPCOMING_BILLS_MATURITIES, SAVINGS_GOALS,
-            NEEDS_REVIEW, BORROW_LEND, CATEGORY_BUDGETS)
-        assertEquals(order, restarted.widgets.value.map { it.widget })
-        assertEquals((0..7).toList(), restarted.widgets.value.map { it.sortOrder })
-        assertFalse(restarted.widgets.value.first { it.widget == MY_WALLETS }.isEnabled)
-        assertTrue(restarted.widgets.value.first { it.widget == BORROW_LEND }.isEnabled)
-        assertFalse(restarted.showHeroSavingsRate.value)
+        val order = listOf(STAGING_INBOX, RECORDED_SPENDING, CATEGORY_BUDGETS, CREDIT_PAYLATER, MY_WALLETS,
+            UPCOMING_BILLS_MATURITIES, SAVINGS_GOALS, BORROW_LEND, NEEDS_REVIEW)
+        assertEquals(order, restarted.preferences.value.widgets.map { it.widget })
+        assertEquals((0..8).toList(), restarted.preferences.value.widgets.map { it.sortOrder })
+        assertFalse(restarted.preferences.value.widgets.first { it.widget == MY_WALLETS }.isEnabled)
+        assertTrue(restarted.preferences.value.widgets.first { it.widget == BORROW_LEND }.isEnabled)
+        assertTrue(restarted.preferences.value.showHeroSavingsRate)
         restarted.resetToDefaults()
-        assertEquals(DashboardWidget.entries, restarted.widgets.value.map { it.widget })
+        assertEquals(DashboardPreferences().widgets, restarted.preferences.value.widgets)
         assertEquals(DashboardPreferences(), repository.load())
-        assertTrue(restarted.showHeroSavingsRate.value)
+        assertFalse(restarted.preferences.value.showHeroSavingsRate)
     }
 
     private class PreferencesRepository : DashboardWidgetRepository {

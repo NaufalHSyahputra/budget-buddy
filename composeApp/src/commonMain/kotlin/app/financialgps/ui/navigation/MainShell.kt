@@ -153,6 +153,7 @@ import app.financialgps.ui.components.PastelIconBubble
 import app.financialgps.ui.components.SecondaryAction
 import app.financialgps.ui.components.SelectionRow
 import app.financialgps.ui.home.HomeLanding
+import app.financialgps.ui.home.HomeReturnDismissal
 import app.financialgps.ui.home.HomeWorkspaceActions
 import app.financialgps.ui.home.HomeWidgetActions
 import app.financialgps.ui.home.CustomizeHomeSheet
@@ -160,6 +161,7 @@ import app.financialgps.domain.UpcomingKind
 import app.financialgps.ui.transactions.ReportLedgerFilter
 import app.financialgps.ui.onboarding.SetupError
 import app.financialgps.ui.reports.ReportsScreen
+import app.financialgps.domain.ReportWindow
 import app.financialgps.ui.reports.ReportsSelection
 import app.financialgps.ui.settings.MoreDestination
 import app.financialgps.ui.settings.MoreHub
@@ -177,7 +179,7 @@ import app.financialgps.ui.theme.LocalAppColors
 import app.financialgps.ui.theme.PresetColor
 import app.financialgps.ui.transactions.EntryRequest
 import app.financialgps.ui.transactions.EntrySaveFeedback
-import app.financialgps.ui.transactions.EntrySavedSnackbar
+import app.financialgps.ui.transactions.TransactionSavedMessage
 import app.financialgps.ui.transactions.canUseTemplate
 import app.financialgps.ui.transactions.TransactionEntryDialogs
 import app.financialgps.ui.transactions.TransactionEntryState
@@ -219,7 +221,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 private sealed interface Page {
@@ -303,13 +304,14 @@ internal fun MainShell(
     store: FinanceStore, settings: AppSettings, reminders: ReminderPlatform,
     launchInbox: AppLaunchInbox?, receiptPlatform: ReceiptPlatform,
     goldPrices: GoldPriceSyncService,
+    homeReturnDismissal: HomeReturnDismissal?,
 ) {
     val platformTextFocus = LocalReceiptTextInputFocus.current
     val textFocus = remember(platformTextFocus) { platformTextFocus ?: ReceiptTextInputFocus() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val window = AppWindowSizeClass.forWidth(maxWidth.value)
         CompositionLocalProvider(LocalAppWindowSizeClass provides window, LocalReceiptTextInputFocus provides textFocus) {
-            MainShellContent(store, settings, reminders, launchInbox, receiptPlatform, goldPrices)
+            MainShellContent(store, settings, reminders, launchInbox, receiptPlatform, goldPrices, homeReturnDismissal)
         }
     }
 }
@@ -320,6 +322,7 @@ private fun MainShellContent(
     store: FinanceStore, settings: AppSettings, reminders: ReminderPlatform,
     launchInbox: AppLaunchInbox?, platformReceipts: ReceiptPlatform,
     goldPrices: GoldPriceSyncService,
+    homeReturnDismissal: HomeReturnDismissal?,
 ) {
     val size = LocalAppWindowSizeClass.current
     val wide = size.isWide
@@ -337,7 +340,6 @@ private fun MainShellContent(
         }
     }
     val dismissedReminders = remember(today) { mutableStateListOf<String>() }
-    var dismissedReturnFor by remember(store) { mutableStateOf<LocalDate?>(null) }
     val result by produceState<Result<Pair<Long, FinanceScreenData>>?>(null, store, revision, settings.paydayRule, today, zone) {
         value = withContext(storageDispatcher) {
             try {
@@ -367,8 +369,9 @@ private fun MainShellContent(
     val automationState = if (observingAutomation) rememberAutomationInboxState(store.automation).value else null
     var masked by remember(settings.defaultPrivacyMask) { mutableStateOf(settings.defaultPrivacyMask) }
     var entrySaveFeedback by remember(store) { mutableStateOf<EntrySaveFeedback?>(null) }
-    val widgetConfigs by store.dashboardWidgets.widgets.collectAsState()
-    val showHeroSavingsRate by store.dashboardWidgets.showHeroSavingsRate.collectAsState()
+    val dashboardPreferences by store.dashboardWidgets.preferences.collectAsState()
+    val widgetConfigs = dashboardPreferences.widgets
+    val showHeroSavingsRate = dashboardPreferences.showHeroSavingsRate
     var customizingHome by remember { mutableStateOf(false) }
     var paletteOpen by remember { mutableStateOf(false) }
     var selectedDebt by remember { mutableStateOf<String?>(null) }
@@ -410,9 +413,8 @@ private fun MainShellContent(
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(entrySaveFeedback, result) {
         val pendingFeedback = entrySaveFeedback ?: return@LaunchedEffect
-        val feedback = snapshot?.let { (snapshotRevision, screen) ->
-            pendingFeedback.onSnapshot(snapshotRevision, screen.accounts[pendingFeedback.walletId]?.balance)
-        } ?: EntrySavedSnackbar(null).takeIf { result?.isFailure == true }
+        val feedback = snapshot?.let { (snapshotRevision, _) -> pendingFeedback.onSnapshot(snapshotRevision) }
+            ?: TransactionSavedMessage.takeIf { result?.isFailure == true }
         if (feedback != null) {
             entrySaveFeedback = null
             scope.launch { snackbar.showSnackbar(feedback) }
@@ -1279,6 +1281,7 @@ private fun MainShellContent(
                             if (data == null) {
                                 ScreenHeader(tab.label)
                                 if (result?.isFailure == true) SetupError("Couldn't load your data.")
+                                else if (page == null && tab == MainTab.HOME) Text("Loading your ledger")
                             } else when (page) {
                                 Page.Intelligence, Page.Timeline, Page.Merchants -> IntelligenceScreen(store, today, zone, masked,
                                     initialSection = when (page) {
@@ -1310,9 +1313,8 @@ private fun MainShellContent(
                                             onConfirm = { draft -> changeWithResult("Couldn’t confirm the draft. Check its details and try again.", {
                                                 store.automation.confirm(draft.id, zone)
                                             }) { posted ->
-                                                val wallet = draft.ledgerDetails()?.toAccountId ?: draft.wallet
-                                                if (posted && wallet != null) entrySaveFeedback = EntrySaveFeedback(store.revision.value, wallet)
-                                                else scope.launch { snackbar.showSnackbar(if (posted) "Draft confirmed" else "Check the current draft in the Inbox") }
+                                                if (posted) entrySaveFeedback = EntrySaveFeedback(store.revision.value)
+                                                else scope.launch { snackbar.showSnackbar("Check the current draft in the Inbox") }
                                             } },
                                             onEdit = ::reviewStaging,
                                             onDismiss = { draft -> change("Couldn’t dismiss the draft", { store.automation.dismiss(draft.id) }) },
@@ -1569,7 +1571,9 @@ private fun MainShellContent(
                                                 }
                                             },
                                             showSavingsRate = showHeroSavingsRate,
-                                            celebrating = celebrating,
+                                            hasSavedLayout = dashboardPreferences.hasSavedLayout,
+                                            refreshing = snapshot?.first != revision || data.today != today ||
+                                                data.paydayRule != settings.paydayRule || data.zone != zone,
                                             workspace = if (wide) HomeWorkspaceActions(
                                                 newTransaction = { showEntry(EntryRequest()) },
                                                 transfer = { showEntry(EntryRequest(TransactionType.TRANSFER)) },
@@ -1584,8 +1588,8 @@ private fun MainShellContent(
                                             onScan = { showEntry(EntryRequest(openScanner = true)) }.takeIf { available && receiptPlatform.supported },
                                             simpleFinance = simpleFinance,
                                             syncStatus = cloudLabel?.takeUnless { it == "Not configured" }.takeIf { simpleFinance },
-                                            onReports = {
-                                                reportSelection = ReportsSelection()
+                                            onReports = { window: ReportWindow ->
+                                                reportSelection = ReportsSelection(window = window)
                                                 select(MainTab.REPORTS)
                                             }.takeIf { enabled(FeatureFlag.REPORTS) },
                                             onTemplate = { showEntry(EntryRequest(template = it)) },
@@ -1627,8 +1631,7 @@ private fun MainShellContent(
                                             eveningReminder = settings.dailyReminder.takeIf { reminders.fallbackBanner },
                                             onLog = { showEntry(EntryRequest()) },
                                             dismissedReminders = dismissedReminders,
-                                            dismissedReturnFor = dismissedReturnFor,
-                                            onDismissReturn = { dismissedReturnFor = it },
+                                            returnDismissal = homeReturnDismissal,
                                         )
                                     }
                                     MainTab.TRANSACTIONS -> {
@@ -1739,8 +1742,7 @@ private fun MainShellContent(
                         SingleLineText(label, style = LocalAppTypography.current.labelMd)
                     } }
                 }) {
-                    val message = (data.visuals as? EntrySavedSnackbar)?.displayMessage(masked) ?: data.visuals.message
-                    Text(message, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -2034,7 +2036,7 @@ private fun MainShellContent(
                 }) { milestone ->
                     if (!submission.keepOpen) transactionEntry.close()
                     done()
-                    entrySaveFeedback = EntrySaveFeedback(store.revision.value, details.toAccountId ?: details.accountId)
+                    entrySaveFeedback = EntrySaveFeedback(store.revision.value)
                     request.onSaved?.invoke()
                     offerRuleForSimilar(request.entry, details)
                     if (milestone) celebrate()

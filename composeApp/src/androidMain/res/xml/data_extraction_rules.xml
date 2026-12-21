@@ -1,11 +1,13 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="home-ui.xml" />
         <exclude domain="sharedpref" path="quick-launcher.xml" />
         <exclude domain="file" path="datastore/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="home-ui.xml" />
         <exclude domain="sharedpref" path="quick-launcher.xml" />
         <exclude domain="file" path="datastore/" />
     </device-transfer>

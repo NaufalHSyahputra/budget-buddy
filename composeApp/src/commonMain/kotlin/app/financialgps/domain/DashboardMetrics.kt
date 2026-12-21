@@ -103,7 +103,7 @@ internal object DashboardMetrics {
         DashboardWidget.SAVINGS_GOALS -> pocketCount > 0
         DashboardWidget.NEEDS_REVIEW -> reviewCount > 0
         DashboardWidget.BORROW_LEND -> openDebt
-        DashboardWidget.MY_WALLETS, DashboardWidget.CATEGORY_BUDGETS -> true
+        DashboardWidget.MY_WALLETS, DashboardWidget.CATEGORY_BUDGETS, DashboardWidget.RECORDED_SPENDING -> true
     }
 }
 

@@ -28,7 +28,10 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
 ) {
     val platform = LocalAutomationPlatform.current
     fun enabled(flag: FeatureFlag) = features[flag] == true
-    val capture = if (enabled(FeatureFlag.NOTIFICATIONS)) platform.notificationCapture else null
+    val capture = platform.notificationCapture
+    val captureEnabled = enabled(FeatureFlag.NOTIFICATIONS)
+    val captureStatus = capture?.status?.collectAsState()?.value
+    val hasAccess = remember(capture, captureStatus?.listener) { capture?.hasAccess?.invoke() == true }
     val settings = state.settings
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION")
@@ -122,17 +125,23 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
         }
         FinanceCard {
             Text(if (capture != null) "Payment notifications" else "Draft review", style = LocalAppTypography.current.titleMd)
-            if (capture != null) {
+            if (capture != null && captureStatus != null) {
+                NotificationCaptureDiagnostics(
+                    captureStatus, hasAccess, captureEnabled, settings.enabled && settings.captureNotifications,
+                    state.monitoredApps.size,
+                )
+            }
+            if (capture != null && captureEnabled) {
                 Text("Capture from apps you select. Review drafts before they enter your ledger.",
                     style = LocalAppTypography.current.bodySm)
                 AutomationToggle("Capture payment drafts", settings.captureNotifications, !busy) { enabled ->
                     change { engine.updateSettings { it.copy(captureNotifications = enabled) } }
                 }
-                if (!capture.hasAccess) TextButton({ disclosure = true }) { Text("Grant notification access") }
+                if (!hasAccess) TextButton({ disclosure = true }) { Text("Grant notification access") }
                 if (capture.batteryRestricted) TextButton(capture.openBatterySettings) { Text("Check battery restrictions") }
             }
             TextButton(openInbox) { Text("Draft Inbox · ${state.drafts.size} pending") }
-            if (capture != null) {
+            if (capture != null && captureEnabled) {
                 Text("Monitored apps", style = LocalAppTypography.current.titleMd)
                 val installed = installedApps.associateBy(InstalledAppInfo::packageName)
                 for ((packageName, app) in state.monitoredApps) {
@@ -219,6 +228,44 @@ internal fun AutomationSettingsPane(state: AutomationInboxState, engine: Automat
             dismissButton = { TextButton({ disclosure = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun NotificationCaptureDiagnostics(
+    status: NotificationCaptureStatus,
+    hasAccess: Boolean,
+    featureEnabled: Boolean,
+    captureEnabled: Boolean,
+    appCount: Int,
+) {
+    val style = LocalAppTypography.current.bodySm
+    Text(if (hasAccess) "Notification access granted" else "Notification access not granted", style = style)
+    Text(when {
+        !hasAccess -> "Listener unavailable without access"
+        status.listener == NotificationListenerState.CONNECTED -> "Listener connected"
+        status.listener == NotificationListenerState.DISCONNECTED -> "Listener disconnected"
+        else -> "Listener connection unknown"
+    }, style = style)
+    Text(when (appCount) {
+        0 -> "No apps selected"
+        1 -> "1 app selected"
+        else -> "$appCount apps selected"
+    }, style = style)
+    Text(when {
+        !featureEnabled -> "Notification automation is off in Features"
+        !captureEnabled -> "Capture is off"
+        !hasAccess -> "Capture unavailable without notification access"
+        appCount == 0 -> "Select a payment app to capture"
+        status.listener != NotificationListenerState.CONNECTED -> "Waiting for a listener connection"
+        else -> when (status.lastEvent) {
+            null -> "No eligible event observed in this connection"
+            NotificationEventOutcome.OBSERVED -> "Last event: observed, checking for a draft"
+            NotificationEventOutcome.DRAFT_STAGED -> "Last event: draft staged for review"
+            NotificationEventOutcome.NO_NEW_DRAFT -> "Last event: ignored or no new draft"
+            NotificationEventOutcome.FAILED -> "Last event: capture failed"
+        }
+    }, style = style)
+    Text("Event status covers individual notifications and resets on listener reconnect or app restart", style = style)
 }
 
 @Composable

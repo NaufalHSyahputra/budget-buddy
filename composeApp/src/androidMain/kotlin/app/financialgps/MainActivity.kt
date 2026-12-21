@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.Color.TRANSPARENT
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -23,6 +24,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -46,8 +48,10 @@ import app.financialgps.automation.rememberAndroidAutomation
 import android.nfc.NfcAdapter
 import app.financialgps.ui.components.BudgetBuddySplashScreen
 import app.financialgps.ui.components.SPLASH_FADE_MILLIS
+import app.financialgps.ui.home.HomeReturnDismissal
 import app.financialgps.ui.theme.AppColors
 import app.financialgps.ui.theme.MochaColors
+import kotlinx.datetime.LocalDate
 
 class MainActivity : ComponentActivity() {
     private val quickLaunch by viewModels<QuickLaunchState>()
@@ -144,11 +148,29 @@ class MainActivity : ComponentActivity() {
                             store, onResolvedThemeChanged = ::applyTheme, reminders = rememberReminderPlatform(),
                             launchInbox = quickLaunch.inbox, receiptPlatform = rememberReceiptPlatform(quickLaunch.inbox),
                             shortcutSync = rememberShortcutSyncService(),
+                            homeReturnDismissal = rememberHomeReturnDismissal(),
                         )
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun rememberHomeReturnDismissal(): HomeReturnDismissal? {
+        val dismissal by produceState<HomeReturnDismissal?>(null) {
+            val (prefs, savedDate) = withContext(Dispatchers.IO) {
+                val prefs = getSharedPreferences("home-ui", MODE_PRIVATE)
+                val date = prefs.getString("dismissed_return_for", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                prefs to date
+            }
+            fun dismiss(date: LocalDate) {
+                prefs.edit { putString("dismissed_return_for", date.toString()) }
+                value = HomeReturnDismissal(date, ::dismiss)
+            }
+            value = HomeReturnDismissal(savedDate, ::dismiss)
+        }
+        return dismissal
     }
 
     private fun applyTheme(colors: AppColors) {

@@ -16,6 +16,7 @@ internal enum class DashboardWidget(
     NEEDS_REVIEW("dash_widget_needs_review", "Needs Category Review", "Transactions in Others or without a category", "ph-tag", true, 5),
     CATEGORY_BUDGETS("dash_widget_category_budgets", "Category Budgets", "Spending against your monthly limits", "ph-chart-pie-slice", false, 6),
     BORROW_LEND("dash_widget_borrow_lend", "Borrow & Lend", "Money owed to you and money you owe", "ph-hand-coins", false, 7),
+    RECORDED_SPENDING("dash_widget_recorded_spending", "Recorded spending", "Spending in the current cycle through today", "ph-chart-pie-slice", false, 8),
 }
 
 internal data class DashboardWidgetConfig(
@@ -25,6 +26,14 @@ internal data class DashboardWidgetConfig(
 )
 
 internal data class DashboardPreferences(
-    val widgets: List<DashboardWidgetConfig> = DashboardWidget.entries.map(::DashboardWidgetConfig),
-    val showHeroSavingsRate: Boolean = true,
+    val widgets: List<DashboardWidgetConfig> = freshDashboardWidgets(),
+    val showHeroSavingsRate: Boolean = false,
+    val hasSavedLayout: Boolean = false,
 )
+
+private fun freshDashboardWidgets(): List<DashboardWidgetConfig> {
+    val primary = listOf(DashboardWidget.STAGING_INBOX, DashboardWidget.RECORDED_SPENDING, DashboardWidget.CATEGORY_BUDGETS)
+    return (primary + DashboardWidget.entries.filterNot { it in primary }).mapIndexed { index, widget ->
+        DashboardWidgetConfig(widget, isEnabled = widget in primary, sortOrder = index)
+    }
+}

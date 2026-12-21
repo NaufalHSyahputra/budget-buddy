@@ -11,11 +11,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.financialgps.domain.*
 import app.financialgps.resources.*
-import app.financialgps.ui.budgets.ProgressBar
 import app.financialgps.ui.components.*
 import app.financialgps.ui.navigation.AppWindowSizeClass
 import app.financialgps.ui.navigation.FinanceScreenData
@@ -29,7 +29,7 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 
 internal val homeWorkspacePanels = setOf(
-    DashboardWidget.MY_WALLETS, DashboardWidget.UPCOMING_BILLS_MATURITIES, DashboardWidget.CATEGORY_BUDGETS,
+    DashboardWidget.MY_WALLETS, DashboardWidget.UPCOMING_BILLS_MATURITIES,
 )
 
 internal data class HomeWorkspaceActions(
@@ -41,100 +41,36 @@ internal data class HomeWorkspaceActions(
 )
 
 @Composable
-internal fun ExecutiveStrip(
-    data: FinanceScreenData, masked: Boolean, onMaskedChange: (Boolean) -> Unit,
-    showSavingsRate: Boolean, celebrating: Boolean, onReports: (() -> Unit)?, actions: HomeWorkspaceActions,
-) {
-    val kpis = data.dashboard.executive
-    val colors = LocalAppColors.current
-    val type = LocalAppTypography.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FinanceCard(Modifier.weight(1f).heightIn(min = 252.dp), padding = 12.dp, spacing = 8.dp) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                MascotCompanionBadge(data.homeMascotMood(masked, celebrating), 32.dp)
-                PrivacyToggle(masked, onMaskedChange)
-            }
-            Text("Daily Safe-to-Spend", style = type.labelMd, color = colors.onSurfaceVariant, maxLines = 2)
-            kpis.safeToSpend?.let {
-                PrivacyAmountText(it, masked, Modifier.fillMaxWidth(), style = type.headlineMd, hero = true)
-            }
-            ProgressBar(kpis.cycleProgress, colors.primary)
-            val days = kpis.daysLeft
-            SingleLineText(if (days == 1) "Last day of this cycle" else "$days days left in this cycle",
-                style = type.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
-            val budget = kpis.remainingBudget
-            if (budget == null) {
-                SingleLineText("No cycle budget set", style = type.labelSm, color = colors.onSurfaceVariant)
-            } else {
-                SingleLineText("Cycle budget remaining", style = type.labelSm, color = colors.onSurfaceVariant)
-                PrivacyAmountText(budget, masked, Modifier.fillMaxWidth(), style = type.labelLg)
-            }
-            if (kpis.committedBills > 0) {
-                SingleLineText("Committed bills", style = type.labelSm, color = colors.onSurfaceVariant)
-                PrivacyAmountText(kpis.committedBills, masked, Modifier.fillMaxWidth(), style = type.labelMd)
-            }
-        }
-        FinanceCard(Modifier.weight(1f).heightIn(min = 252.dp), padding = 12.dp, spacing = 8.dp) {
-            Text("Cycle Cashflow", style = type.titleMd, maxLines = 2)
-            CycleFigure("Total income", kpis.flow.income, masked)
-            CycleFigure("Total spending", kpis.flow.expense, masked)
-            val tint = if (kpis.flow.net < 0L) colors.onErrorContainer else colors.onSuccessContainer
-            CycleFigure("Net cashflow", kpis.flow.net, masked, tint = tint)
-            if (!masked) {
-                val share = kpis.spendingShare
-                ProgressBar(share ?: 0f, colors.onErrorContainer, if (share == null) colors.surfaceContainerHigh else colors.success)
-            }
-            if (showSavingsRate && !masked) data.dashboard.savingsRate?.let {
-                SingleLineText("$it% savings rate", style = type.labelSm.tabularNumerals(), color = colors.onSurfaceVariant)
-            }
-            onReports?.let { WorkspaceLink("View cashflow report", it) }
-        }
-        FinanceCard(Modifier.weight(1f).heightIn(min = 252.dp), padding = 12.dp, spacing = 8.dp) {
-            Text("Net Available Balance", style = type.titleMd, maxLines = 2)
-            PrivacyAmountText(kpis.includedBalance, masked, Modifier.fillMaxWidth(), style = type.headlineMd, hero = true)
-            CycleFigure("Excluded wallets (${kpis.excludedCount})", kpis.excludedBalance, masked)
-            val assetBook = data.snapshot.assetBook
-            val holdings = addIdr(assetBook.total(AssetGroup.SAVINGS), assetBook.total(AssetGroup.INVESTMENT))
-            val liabilities = addIdr(data.dashboard.credit.totalOwed, data.dashboard.youOwe.amount)
-            if (holdings > 0L) CycleFigure("Savings & investments", holdings, masked)
-            if (liabilities > 0L) CycleFigure("Liabilities", liabilities, masked)
-            WorkspaceLink("New Transaction", actions.newTransaction, "N", enabled = !actions.busy)
-            WorkspaceLink("Transfer", actions.transfer, icon = Res.drawable.ph_arrows_left_right,
-                enabled = !actions.busy && data.accounts.size > 1)
-        }
-    }
-}
-
-@Composable
-private fun CycleFigure(label: String, value: Long, masked: Boolean, tint: androidx.compose.ui.graphics.Color = LocalAppColors.current.onSurface) {
-    val typography = LocalAppTypography.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SingleLineText(label, style = typography.labelSm, color = LocalAppColors.current.onSurfaceVariant)
-        PrivacyAmountText(value, masked, Modifier.fillMaxWidth(), style = typography.labelLg, color = tint)
+internal fun HomeWorkspaceEntryActions(data: FinanceScreenData, actions: HomeWorkspaceActions) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
+        WorkspaceLink("New transaction", actions.newTransaction, "N", enabled = !actions.busy)
+        WorkspaceLink("Transfer", actions.transfer, icon = Res.drawable.ph_arrows_left_right,
+            enabled = !actions.busy && data.activeAccounts.size > 1)
     }
 }
 
 @Composable
 internal fun HomeWorkspacePanels(
     data: FinanceScreenData, masked: Boolean, actions: HomeWidgetActions, workspace: HomeWorkspaceActions,
-    showSavingsGoals: Boolean, onTransactions: () -> Unit, onEntry: (LedgerEntry) -> Unit,
+    onTransactions: () -> Unit, onEntry: (LedgerEntry) -> Unit,
+    primary: @Composable () -> Unit, planning: @Composable () -> Unit,
 ) {
     val left: @Composable ColumnScope.() -> Unit = {
-        WalletGrid(data, masked, actions.walletDetail, actions.wallets)
+        primary()
         RecentTransactions(data, masked, onTransactions, onEntry)
     }
     val right: @Composable ColumnScope.() -> Unit = {
+        WalletGrid(data, masked, actions.walletDetail, actions.wallets)
         UpcomingPanel(data, masked, actions.upcoming, workspace)
-        CategoryBudgetsWidget(data.dashboard, masked, actions, budgets = data.dashboard.activeBudgets)
-        if (showSavingsGoals) HomeWidget(DashboardWidget.SAVINGS_GOALS, data, masked, actions)
+        planning()
     }
-    if (LocalAppWindowSizeClass.current == AppWindowSizeClass.Expanded) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(0.65f), verticalArrangement = Arrangement.spacedBy(12.dp), content = left)
-            Column(Modifier.weight(0.35f), verticalArrangement = Arrangement.spacedBy(12.dp), content = right)
+    if (LocalAppWindowSizeClass.current == AppWindowSizeClass.Expanded && LocalDensity.current.fontScale <= 1.3f) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
+            Column(Modifier.weight(0.65f), verticalArrangement = Arrangement.spacedBy(AppSpacing.md), content = left)
+            Column(Modifier.weight(0.35f), verticalArrangement = Arrangement.spacedBy(AppSpacing.md), content = right)
         }
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = left)
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.md), content = left)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = right)
     }
 }
@@ -144,17 +80,27 @@ private fun WalletGrid(data: FinanceScreenData, masked: Boolean, onWallet: (Long
     FinanceCard(Modifier.fillMaxWidth(), padding = 12.dp, spacing = 8.dp) {
         WorkspacePanelHeader("My Wallets", "Manage wallets", onAll)
         BoxWithConstraints {
-            val columns = if (maxWidth >= 640.dp) 4 else 3
+            val columns = when {
+                maxWidth >= 640.dp -> 4
+                maxWidth >= 480.dp -> 3
+                maxWidth >= 288.dp -> 2
+                else -> 1
+            }
             val accounts = data.dashboard.wallets
             if (accounts.isEmpty()) {
                 SingleLineText("No included cash, bank, or e-wallet accounts", style = LocalAppTypography.current.bodySm)
             } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.take(columns).forEach { wallet ->
-                        val details = wallet.details
-                        TactileWalletCard(details.name, details.iconKey, details.resolvedCardStyle,
-                            wallet.balance, modifier = Modifier.weight(1f), compact = true, gridItem = true, masked = masked,
-                            onClick = { onWallet(wallet.id) })
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                    accounts.take(maxOf(3, columns)).chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                            row.forEach { wallet ->
+                                val details = wallet.details
+                                TactileWalletCard(details.name, details.iconKey, details.resolvedCardStyle,
+                                    wallet.balance, modifier = Modifier.weight(1f), compact = true, gridItem = true, masked = masked,
+                                    onClick = { onWallet(wallet.id) })
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }

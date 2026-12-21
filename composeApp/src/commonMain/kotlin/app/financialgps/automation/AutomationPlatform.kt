@@ -44,7 +44,8 @@ internal class MicrophonePermissionDenied : IllegalStateException("Microphone pe
 internal data class InstalledAppInfo(val packageName: String, val label: String, val isSuggestedFinanceApp: Boolean)
 
 internal data class NotificationCaptureControls(
-    val hasAccess: Boolean,
+    val hasAccess: () -> Boolean,
+    val status: StateFlow<NotificationCaptureStatus>,
     val batteryRestricted: Boolean,
     val installedLaunchableApps: suspend () -> List<InstalledAppInfo>,
     val openAccessSettings: () -> Unit,

@@ -82,7 +82,7 @@ internal fun CustomizeHomeSheet(
         HorizontalDivider(color = colors.outline)
         if (LocalAppWindowSizeClass.current.isWide) {
             androidx.compose.material3.Text(
-                "Wallets, upcoming items, and budgets have fixed panels on wide screens. Their switches apply to the compact layout.",
+                "Wallets and upcoming items have fixed panels on wide screens. Their switches apply to the compact layout.",
                 Modifier.padding(vertical = AppSpacing.sm),
                 style = typography.bodySm, color = colors.onSurfaceVariant,
             )

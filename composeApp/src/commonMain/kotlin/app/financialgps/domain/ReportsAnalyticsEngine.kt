@@ -6,6 +6,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 internal data class CashflowBucket(val range: DateRange, val totals: Cashflow)
+internal data class RecordedCashflow(val summary: Cashflow, val buckets: List<CashflowBucket>, val lastDaySpending: Long)
 internal data class ReportCategory(val category: Category?, val ids: Set<Long>, val total: Long, val share: Long)
 internal data class CategoryComparison(val category: Category, val previous: Long, val current: Long) {
     val delta: Long get() = subtractIdr(current, previous)
@@ -36,6 +37,14 @@ internal object ReportsAnalyticsEngine {
     fun includesBudgetExpense(entry: LedgerEntry, category: Category?): Boolean =
         entry.details.type == TransactionType.EXPENSE && !entry.details.excludeFromBudget && !entry.excludedFromCategoryBudgets && includes(entry, category)
 
+    fun recordedCashflow(
+        period: ReportPeriod,
+        zone: TimeZone,
+        ledger: List<LedgerEntry>,
+        categories: Map<Long, Category>,
+        wallet: Long? = null,
+    ): RecordedCashflow = summarize(period, eligibleEntries(ledger, categories, zone, wallet).filter { it.date in period.range }.toList())
+
     fun analyze(
         period: ReportPeriod,
         zone: TimeZone,
@@ -44,19 +53,19 @@ internal object ReportsAnalyticsEngine {
         wallet: Long? = null,
     ): ReportCashflow {
         val byId = categories.associateBy(Category::id)
-        val eligible = eligibleEntries(ledger, byId, zone, wallet)
+        val eligible = eligibleEntries(ledger, byId, zone, wallet).toList()
         val selected = eligible.filter { it.date in period.range }
         val previous = eligible.filter { it.date in period.previous }
-        val summary = totals(selected)
+        val recorded = summarize(period, selected)
         val spending = categoryTotals(selected, TransactionType.EXPENSE)
         val income = categoryTotals(selected, TransactionType.INCOME)
         val past = categoryTotals(previous, TransactionType.EXPENSE)
         val comparisons = compare(byId.values, spending, past)
         return ReportCashflow(
-            summary,
-            period.buckets.map { bucket -> CashflowBucket(bucket, totals(selected.filter { it.date in bucket })) },
-            rank(spending, byId, summary.expense),
-            rank(income, byId, summary.income),
+            recorded.summary,
+            recorded.buckets,
+            rank(spending, byId, recorded.summary.expense),
+            rank(income, byId, recorded.summary.income),
             comparisons,
             insights(selected, period.range, byId, comparisons).take(3),
             selected.size,
@@ -66,7 +75,7 @@ internal object ReportsAnalyticsEngine {
     fun compareSpending(
         period: ReportPeriod, zone: TimeZone, ledger: List<LedgerEntry>, categories: List<Category>, wallet: Long?,
     ): List<CategoryComparison> {
-        val eligible = eligibleEntries(ledger, categories.associateBy(Category::id), zone, wallet)
+        val eligible = eligibleEntries(ledger, categories.associateBy(Category::id), zone, wallet).toList()
         val current = categoryTotals(eligible.filter { it.date in period.range }, TransactionType.EXPENSE)
         val previous = categoryTotals(eligible.filter { it.date in period.previous }, TransactionType.EXPENSE)
         return compare(categories, current, previous)
@@ -75,7 +84,14 @@ internal object ReportsAnalyticsEngine {
     private fun eligibleEntries(ledger: List<LedgerEntry>, categories: Map<Long, Category>, zone: TimeZone, wallet: Long?) =
         ledger.asSequence().filter {
             (wallet == null || it.details.accountId == wallet) && includes(it, categories[it.details.categoryId])
-        }.map { DatedEntry(it, it.details.transactionAt.toLocalDateTime(zone).date) }.toList()
+        }.map { DatedEntry(it, it.details.transactionAt.toLocalDateTime(zone).date) }
+
+    private fun summarize(period: ReportPeriod, selected: List<DatedEntry>): RecordedCashflow =
+        RecordedCashflow(
+            totals(selected),
+            period.buckets.map { bucket -> CashflowBucket(bucket, totals(selected.filter { it.date in bucket })) },
+            totals(selected.filter { it.date == period.range.endInclusive }).expense,
+        )
 
     private fun compare(categories: Collection<Category>, current: Map<Long, Long>, previous: Map<Long, Long>) =
         categories.filter { it.type == CategoryType.EXPENSE && (!it.isSystem || it.id in current || it.id in previous) }
