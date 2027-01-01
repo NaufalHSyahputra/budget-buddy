@@ -261,6 +261,8 @@ private data class BillPaymentRequest(val accountId: Long, val amount: Long)
 
 private data class OccurrenceRequest(val id: String, val payProjected: Boolean = false)
 
+private data class CardScanRequest(val walletId: Long?)
+
 private fun Page?.isEditor() = this is Page.EditWallet || this is Page.EditCategory || this is Page.EditTemplate ||
     this is Page.EditBudget || this is Page.NewBudget
 
@@ -410,6 +412,11 @@ private fun MainShellContent(
     var recurringView by remember { mutableStateOf(RecurringView.ALL) }
     var recurringOccurrence by remember { mutableStateOf<OccurrenceRequest?>(null) }
     var recurringRefresh by remember { mutableIntStateOf(0) }
+    val cardScanner = app.financialgps.cards.LocalCardScanner.current.takeIf { enabled(FeatureFlag.SMART_CARD_SCAN) }
+    var scanRequest by remember(page, tab, cardScanner) { mutableStateOf<CardScanRequest?>(null) }
+    val openCardScan: ((Long?) -> Unit)? = cardScanner?.let {
+        { walletId -> scanRequest = CardScanRequest(walletId) }
+    }
     var adjustWallet by remember { mutableStateOf<Long?>(null) }
     var categoryType by remember { mutableStateOf(CategoryType.EXPENSE) }
     var deletion by remember { mutableStateOf<MasterDataDeletion?>(null) }
@@ -678,7 +685,7 @@ private fun MainShellContent(
         choosingBudgetType || loadingReceipt != null || ruleEditor != null || assetSheet != null || customizingHome ||
         recurringEditor != null || recurringOccurrence != null || eventBudgetEditor != null ||
         installmentEditor != null || installmentPayment != null || installmentDeletion != null || page.isEditor()
-    val modalIsOpen = sheetIsOpen || paletteOpen || automationOverlay != null
+    val modalIsOpen = sheetIsOpen || paletteOpen || automationOverlay != null || scanRequest != null
     LaunchedEffect(pending, data != null, saving, settingsBusy, modalIsOpen) {
         val delivery = pending ?: return@LaunchedEffect
         val screen = data ?: return@LaunchedEffect
@@ -1486,6 +1493,8 @@ private fun MainShellContent(
                                         onDefaultWallet = { id ->
                                             change("Couldn't save default wallet.", { store.setDefaultTransactionWallet(id) })
                                         },
+                                        onCardScan = openCardScan,
+                                        cardReviewStore = store.takeIf { enabled(FeatureFlag.SMART_CARD_REVIEW) },
                                         onCopyResult = { copied ->
                                             scope.launch {
                                                 snackbar.currentSnackbarData?.dismiss()
@@ -1806,6 +1815,15 @@ private fun MainShellContent(
                 }) {
                     Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
+
+        if (cardScanner != null && data != null) scanRequest?.let { request ->
+            val wallet = data.accounts[request.walletId]
+            if (request.walletId == null || wallet?.isArchived == false) {
+                app.financialgps.ui.cards.CardScanDialog(cardScanner, wallet?.details?.name) { scanRequest = null }
+            } else {
+                LaunchedEffect(request) { scanRequest = null }
             }
         }
 

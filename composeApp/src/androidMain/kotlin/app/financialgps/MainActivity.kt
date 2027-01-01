@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import app.financialgps.sync.LocalSyncPlatform
 import app.financialgps.sync.rememberAndroidSyncPlatform
 import kotlinx.coroutines.channels.Channel
@@ -40,6 +41,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
+import app.financialgps.cards.AndroidCardScanner
+import app.financialgps.cards.LocalCardScanner
 import app.financialgps.data.FinanceStore
 import app.financialgps.domain.FeatureFlag
 import app.financialgps.automation.AndroidFinanceStore
@@ -141,6 +144,7 @@ class MainActivity : ComponentActivity() {
                     BudgetBuddySplashScreen(dark, openingFailed = startup?.isFailure == true)
                 } else {
                     CompositionLocalProvider(
+                        LocalCardScanner provides remember { AndroidCardScanner(this) },
                         LocalSyncPlatform provides rememberAndroidSyncPlatform(this, pairing),
                         LocalAutomationPlatform provides rememberAndroidAutomation(this),
                     ) {

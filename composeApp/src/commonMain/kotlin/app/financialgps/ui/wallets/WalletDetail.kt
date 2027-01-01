@@ -83,20 +83,31 @@ internal fun WalletDetail(
     if (account == null) return
 
     WalletSummary(data, account, onTransfer, onPay, onAdjust, masked, onInstallment)
-    WalletPreferenceActions(data, account, actions, busy)
+    WalletPreferenceActions(data, account, actions, masked, busy)
     SingleLineText("Transactions in ${account.details.name}", style = typography.titleMd)
     GroupedLedger(data.walletLedger(accountId), data, onEntry, walletId = accountId, masked = masked)
 }
 
 @Composable
-internal fun WalletPreferenceActions(data: FinanceScreenData, account: Account, actions: WalletActions, busy: Boolean) {
+internal fun WalletPreferenceActions(
+    data: FinanceScreenData, account: Account, actions: WalletActions, masked: Boolean, busy: Boolean,
+) {
     if (account.isArchived) return
     val preferences = data.snapshot.walletPreferences
     val favorite = account.id in preferences.favorites
     val default = account.id == preferences.defaultWallet
+    if (account.details.group == AccountGroup.E_WALLET && actions.cardReviewStore != null) {
+        FinanceCard(Modifier.fillMaxWidth(), spacing = AppSpacing.sm) {
+            app.financialgps.ui.cards.CardBalanceReview(actions.cardReviewStore, account, masked, busy)
+        }
+    }
     FinanceCard(Modifier.fillMaxWidth()) {
         app.financialgps.ui.components.SecondaryAction("Add Transaction", { actions.onAddTransaction(account.id) },
             Modifier.fillMaxWidth(), enabled = !busy)
+        if (account.details.group == AccountGroup.E_WALLET) actions.onCardScan?.let { scan ->
+            app.financialgps.ui.components.SecondaryAction("Scan a card", { scan(account.id) },
+                Modifier.fillMaxWidth(), enabled = !busy)
+        }
         app.financialgps.ui.assets.AssetSwitch("Favorite on Home", favorite, !busy) {
             actions.onFavorite(account.id, it)
         }

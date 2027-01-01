@@ -62,6 +62,9 @@ internal fun OptionalFeaturesScreen(
     val manager = store.featureFlags
     val flags by manager.flagsState.collectAsState()
     val platform = app.financialgps.automation.LocalAutomationPlatform.current
+    val cardScanner = app.financialgps.cards.LocalCardScanner.current
+    val nfcAvailability = remember(cardScanner, flags[FeatureFlag.SMART_CARD_SCAN]) { cardScanner?.availability() }
+    val nfcSupported = cardScanner != null && nfcAvailability != app.financialgps.cards.CardScanOutcome.NoHardware
     val capture = if (flags[FeatureFlag.NOTIFICATIONS] == true) platform.notificationCapture else null
     val listener = capture?.status?.collectAsState()?.value?.listener
     val revision by store.revision.collectAsState()
@@ -112,11 +115,13 @@ internal fun OptionalFeaturesScreen(
         FeatureFlag.entries.forEach { flag ->
             val supported = manager.supports(flag) && when (flag) {
                 FeatureFlag.NOTIFICATIONS -> capture != null || flags[flag] == false
+                FeatureFlag.SMART_CARD_SCAN -> nfcSupported
                 else -> true
             }
             val setupComplete = when (flag) {
                 FeatureFlag.NOTIFICATIONS -> listener == app.financialgps.automation.NotificationListenerState.CONNECTED &&
                     capture?.hasAccess?.invoke() == true && hasCaptureSources
+                FeatureFlag.SMART_CARD_SCAN -> nfcAvailability == null
                 FeatureFlag.QWEN -> packs[app.financialgps.automation.ModelPack.QWEN] == app.financialgps.automation.ModelPackStatus.INSTALLED
                 FeatureFlag.WHISPER -> packs[app.financialgps.automation.ModelPack.WHISPER] == app.financialgps.automation.ModelPackStatus.INSTALLED
                 else -> true
@@ -145,7 +150,8 @@ internal fun OptionalFeaturesScreen(
                             manager.setEnabled(flag, enabled)
                         }
                     }
-                }, enabled = !pending && manager.supports(flag), modifier = Modifier.semantics { contentDescription = flag.title },
+                }, enabled = !pending && manager.supports(flag) &&
+                    (flag != FeatureFlag.SMART_CARD_SCAN || supported || flags.getValue(flag)), modifier = Modifier.semantics { contentDescription = flag.title },
                     colors = SwitchDefaults.colors(checkedTrackColor = colors.primary))
             }
         }
@@ -156,12 +162,14 @@ internal fun OptionalFeaturesScreen(
             FeatureFlag.SYNC -> "Set up and resume your Turso database in Cloud Sync."
             FeatureFlag.QWEN, FeatureFlag.WHISPER -> "Requires a supported native runtime and a model pack."
             FeatureFlag.SAFE_TO_SPEND -> "Available Cash works independently. Budget-based mode requires compatible budgets."
+            FeatureFlag.SMART_CARD_SCAN -> "Requires Android NFC. Current builds can detect a tag and show its support status."
             else -> null
         }
         AlertDialog(onDismissRequest = { info = null }, title = { Text(flag.title) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                 Text(flag.description)
-                Text(if (manager.supports(flag)) "Supported on this device" else "Unavailable on this device")
+                val supported = manager.supports(flag) && (flag != FeatureFlag.SMART_CARD_SCAN || nfcSupported)
+                Text(if (supported) "Supported on this device" else "Unavailable on this device")
                 setup?.let { Text(it) }
                 Text("Turning this off hides its tools on this device. Saved data stays in your ledger.")
             }

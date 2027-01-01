@@ -11,8 +11,8 @@ class SafeToSpendCalculatorTest {
 
     @Test
     fun releaseMetadataAndDailyAllowanceUseExactIntegerDivision() {
-        assertEquals("2.1.5", AppInfo.VERSION_NAME)
-        assertEquals(24, AppInfo.VERSION_CODE)
+        assertEquals("2.1.6", AppInfo.VERSION_NAME)
+        assertEquals(25, AppInfo.VERSION_CODE)
         val result = assertIs<SpendingEstimate.Daily>(SafeToSpendCalculator.estimate(
             today, period, SafeToSpendMethod.BUDGET_BASED, listOf(200_000L), SpendingCommitments(120_003L), 200_000L))
         assertEquals(15_999L, result.amountPerDay)

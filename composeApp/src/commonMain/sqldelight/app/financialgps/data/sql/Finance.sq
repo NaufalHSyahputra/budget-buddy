@@ -1440,3 +1440,17 @@ INSERT OR IGNORE INTO financial_preferences (id, preference_value) VALUES (?, ?)
 updateFinancialPreference:
 UPDATE financial_preferences SET preference_value = ?, deleted_at_epoch = NULL
 WHERE id = ? AND (preference_value != ? OR deleted_at_epoch IS NOT NULL);
+
+CREATE TABLE card_balance_observations (
+    wallet_id INTEGER NOT NULL PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    observed_at_epoch INTEGER NOT NULL CHECK (observed_at_epoch >= 0),
+    observed_zone TEXT NOT NULL,
+    balance_idr INTEGER NOT NULL CHECK (balance_idr >= 0)
+);
+
+cardBalanceObservation:
+SELECT * FROM card_balance_observations WHERE wallet_id = ?;
+
+putCardBalanceObservation:
+INSERT OR REPLACE INTO card_balance_observations(wallet_id, observed_at_epoch, observed_zone, balance_idr)
+VALUES (?, ?, ?, ?);
