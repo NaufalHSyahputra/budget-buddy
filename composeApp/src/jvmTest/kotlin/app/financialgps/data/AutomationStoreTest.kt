@@ -881,13 +881,12 @@ class AutomationStoreTest {
             database.execSQL("DELETE FROM asset_ledger_entries WHERE asset_id = '$id' AND kind = 'OPEN'")
             database.execSQL("UPDATE app_settings SET automation_uri_token = '$legacyKey'")
             database.removeLedgerHardeningSchema()
-            database.removeIntelligenceSchema()
-            database.execSQL("DROP TABLE financial_preferences")
+            database.removePostV20Schema()
             database.execSQL("PRAGMA user_version = 14")
         }
         val upgraded = FinanceStore(store.path.toString(), clock)
         FinanceSchema.open(upgraded.path.toString()).use { database ->
-            assertEquals(18L, database.longValue("PRAGMA user_version"))
+            assertEquals(19L, database.longValue("PRAGMA user_version"))
             assertEquals(17_000L, database.longValue("SELECT principal_base_idr FROM savings_investment_accounts WHERE id = '$id'"))
             assertEquals(0L, database.longValue("SELECT count(automation_uri_token) FROM app_settings"))
             FinanceSchema.validateBackup(database)
@@ -949,8 +948,7 @@ class AutomationStoreTest {
         store.automation.setMonitoredApp("id.co.bri.brimo", true, wallet)
         FinanceSchema.open(store.path.toString()).use { database ->
             database.removeAssistantSchema()
-            database.removeIntelligenceSchema()
-            database.execSQL("DROP TABLE financial_preferences")
+            database.removePostV20Schema()
             database.execSQL("PRAGMA user_version = 15")
         }
         val migrated = FinanceStore(store.path.toString(), clock)

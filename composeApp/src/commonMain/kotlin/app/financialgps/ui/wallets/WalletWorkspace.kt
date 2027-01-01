@@ -77,6 +77,9 @@ internal fun ColumnScope.WalletWorkspace(
     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.38f).fillMaxHeight().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!focusCredit) actions.onCardScan?.let { scan ->
+                SecondaryAction("Scan cards", { scan(null) }, enabled = !busy)
+            }
             CashBalanceSummary(accounts, masked)
             WalletAccountSections(data, selected, focusCredit && orderedWallets(accounts, creditOnly = true).isEmpty(),
                 masked, busy, denseCards, onOrder, onAdd, onAddCredit, { requested = it }, { requested = it }, actions)
@@ -95,7 +98,7 @@ internal fun ColumnScope.WalletWorkspace(
                     WorkspaceLink("Edit wallet", { actions.edit(wallet.id) }, "E", enabled = !busy)
                 }
                 WalletSummary(data, wallet, actions.transfer, actions.pay, actions.adjust, masked, actions.installment)
-                WalletPreferenceActions(data, wallet, actions, busy)
+                WalletPreferenceActions(data, wallet, actions, masked, busy)
                 WalletActivity(data, wallet, masked, searchFocus, onEntry)
             }
         }

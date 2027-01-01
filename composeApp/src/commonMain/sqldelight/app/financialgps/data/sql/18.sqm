@@ -1,0 +1,6 @@
+CREATE TABLE card_balance_observations (
+    wallet_id INTEGER NOT NULL PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    observed_at_epoch INTEGER NOT NULL CHECK (observed_at_epoch >= 0),
+    observed_zone TEXT NOT NULL,
+    balance_idr INTEGER NOT NULL CHECK (balance_idr >= 0)
+);

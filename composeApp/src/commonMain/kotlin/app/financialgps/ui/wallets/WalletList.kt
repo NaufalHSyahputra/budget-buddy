@@ -77,6 +77,8 @@ internal data class WalletActions(
     val onFavorite: (Long, Boolean) -> Unit = { _, _ -> },
     val onSpendingEligibility: (Long, Boolean) -> Unit = { _, _ -> },
     val onDefaultWallet: (Long?) -> Unit = {},
+    val onCardScan: ((Long?) -> Unit)? = null,
+    val cardReviewStore: app.financialgps.data.FinanceStore? = null,
 
 )
 
@@ -98,6 +100,9 @@ internal fun WalletsScreen(
     ScreenHeader("Wallets", onBack) {
         SecondaryAction("Add Account", onAdd, Modifier.heightIn(min = 48.dp),
             icon = Res.drawable.ph_plus, tonal = true, enabled = !busy)
+    }
+    if (!focusCredit) actions.onCardScan?.let { scan ->
+        SecondaryAction("Scan cards", { scan(null) }, enabled = !busy)
     }
     CashBalanceSummary(data.snapshot.accounts, masked)
     WalletAccountSections(data, focusWalletId, focusCredit, masked, busy, dense = false, onOrder,

@@ -31,6 +31,8 @@ For v2.0.0, start with the [automation overview](specs/releases/automation_v2_0_
 
 ## Release specs
 
+The [v2.1.6 Smart Card specification](specs/releases/v2.1.6/README.md), [implementation report](reviews/v2.1.6-implementation.md) and [release draft](releases/v2.1.6-release-materials.md) describe the local development candidate and its open gates.
+
 | Release | Specification | Schema migrations |
 | --- | --- | --- |
 | v2.1.0 | [Financial Intelligence](specs/releases/v2_1_feature_specification_document.md) | `16.sqm` |
@@ -80,3 +82,4 @@ For the v2.1.1 candidate, see the [verification report](releases/post-v2.1-harde
 | [`14.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/14.sqm) | 14 → 15 | v2.0.0. Preserves asset opening principal, adds cost-basis deltas and statement fingerprints, and clears legacy automation keys from SQLite. |
 | [`15.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/15.sqm) | 15 → 16 | v2.0.0. Stores display names for monitored apps and a device-local notification capture switch. |
 | [`16.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/16.sqm) | 16 → 17 | v2.1.0. Adds local intelligence preferences, decisions, merchant aliases, action usage, and briefing delivery state. |
+| [`18.sqm`](../composeApp/src/commonMain/sqldelight/app/financialgps/data/sql/18.sqm) | 18 → 19 | v2.1.6 development candidate. Retains one manually observed card balance per wallet locally. |

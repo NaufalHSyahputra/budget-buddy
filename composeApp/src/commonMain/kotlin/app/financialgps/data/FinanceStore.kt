@@ -235,6 +235,10 @@ class FinanceStore internal constructor(
         Unit
     }
 
+    internal fun recordCardBalanceObservation(
+        walletId: Long, balance: Long, observedAt: Instant, zone: TimeZone = TimeZone.currentSystemDefault(),
+    ): Boolean = write { recordCardBalanceObservation(walletId, balance, observedAt, zone, clock.now(), featurePlatform) }
+
     fun adjustBalance(accountId: Long, target: Long, note: String? = null, at: Instant = clock.now()): Long? = write {
         val account = requireAccount(accountId)
         val delta = subtractIdr(target, account.balance)

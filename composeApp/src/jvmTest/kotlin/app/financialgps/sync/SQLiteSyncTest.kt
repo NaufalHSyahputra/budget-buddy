@@ -1,5 +1,6 @@
 package app.financialgps.sync
 
+import app.financialgps.data.cardBalanceObservation
 import app.financialgps.data.FinanceSchema
 import app.financialgps.data.FinanceStore
 import app.financialgps.data.FileDatabasePortabilityService
@@ -7,7 +8,7 @@ import app.financialgps.data.IntelligenceAction
 import app.financialgps.data.OpeningWallet
 import app.financialgps.data.SQLiteConnection
 import app.financialgps.data.longValue
-import app.financialgps.data.removeIntelligenceSchema
+import app.financialgps.data.removePostV20Schema
 import app.financialgps.data.removeSyncSchema
 import app.financialgps.data.setWalletFavorite
 import app.financialgps.data.setWalletSpendingEligibility
@@ -75,6 +76,44 @@ class SQLiteSyncTest {
                 FinanceStore(linked.path.toString(), clock).settings.value.paydayRule)
             assertTrue(remote.all("financial_preferences").single().text("preference_value")!!
                 .startsWith(SyncFieldCipher.prefix))
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun encryptedLedgerSyncAndReplayPreserveLocalCardObservations() = runBlocking {
+        val folder = Files.createTempDirectory("budgetbuddy-card-sync").toFile()
+        try {
+            val clock = TestClock(1_800_000_000_000)
+            val left = FinanceStore(folder.resolve("left.db").path, clock)
+            val right = FinanceStore(folder.resolve("right.db").path, clock)
+            val remote = MockHrana()
+            val a = engine(left, remote, clock)
+            val b = engine(right, remote, clock)
+            val wallet = left.createAccount(OpeningWallet(AccountDetails("Synthetic card", AccountGroup.E_WALLET), 100_000))
+            left.featureFlags.setEnabled(FeatureFlag.SMART_CARD_REVIEW, true)
+            assertTrue(left.recordCardBalanceObservation(wallet, 125_000L, clock.now(), TimeZone.UTC))
+
+            val input = SyncSettingsInput("libsql://example.turso.io", "demo-token", true, "fixture passphrase")
+            assertTrue(a.connect(input))
+            assertSynced(a)
+            assertTrue(b.connect(input))
+            assertSynced(b)
+            val linkedWallet = right.listAccounts().single()
+            assertEquals(100_000L, linkedWallet.balance)
+            assertFalse(right.featureFlags.isEnabled(FeatureFlag.SMART_CARD_REVIEW))
+            assertFalse(right.featureFlags.isEnabled(FeatureFlag.SMART_CARD_SCAN))
+            assertFalse(right.featureFlags.isEnabled(FeatureFlag.INBOX))
+
+            right.featureFlags.setEnabled(FeatureFlag.SMART_CARD_REVIEW, true)
+            assertNull(right.cardBalanceObservation(linkedWallet.id))
+            assertTrue(right.recordCardBalanceObservation(linkedWallet.id, 70_000L, clock.now(), TimeZone.UTC))
+            for (sync in listOf(b, a, a, b)) assertSynced(sync)
+            assertEquals(125_000L, left.cardBalanceObservation(wallet)?.balance)
+            assertEquals(70_000L, right.cardBalanceObservation(linkedWallet.id)?.balance)
+            assertEquals(100_000L, left.listAccounts().single().balance)
+            assertEquals(100_000L, right.listAccounts().single().balance)
         } finally {
             folder.deleteRecursively()
         }
@@ -309,8 +348,7 @@ class SQLiteSyncTest {
             val account = original.createAccount(OpeningWallet(AccountDetails("Cash", AccountGroup.CASH), 55_000L))
             FinanceSchema.open(path).use { db ->
                 db.removeSyncSchema()
-                db.removeIntelligenceSchema()
-                db.execute("DROP TABLE financial_preferences")
+                db.removePostV20Schema()
                 db.execute("PRAGMA user_version = 10")
             }
             val upgraded = FinanceStore(path)
@@ -318,7 +356,7 @@ class SQLiteSyncTest {
             assertNotNull(upgraded.syncChanges("").singleOrNull { it.table.local == "accounts" })
             assertEquals(1, upgraded.syncChanges("").count { it.table.local == "transactions" })
             FinanceSchema.open(path).use { db ->
-                assertEquals(18L, db.longValue("PRAGMA user_version"))
+                assertEquals(19L, db.longValue("PRAGMA user_version"))
                 FinanceSchema.validateBackup(db)
             }
         } finally {

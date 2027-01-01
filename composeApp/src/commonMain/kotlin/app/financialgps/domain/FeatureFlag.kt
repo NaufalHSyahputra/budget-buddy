@@ -38,6 +38,18 @@ enum class FeatureFlag(
     AUTO_CATEGORIZE("feature_auto_categorize_enabled", true, "Auto-categorize", "Apply and manage transaction rules and suggestions."),
     STATEMENT_IMPORT("feature_statement_import_enabled", false, "Bank statement import", "Review entries from bank statements.", true),
 
+    SMART_CARD_SCAN(
+        "feature_smart_card_scan_enabled", false, "Smart Card scanning",
+        "Open a foreground NFC scan from Wallets. Card profiles need a verified read-only adapter.",
+        legacyEnabled = false,
+    ),
+
+    SMART_CARD_REVIEW(
+        "feature_smart_card_review_enabled", false, "Card balance review",
+        "Compare an observed card balance with its wallet. Review can run without NFC.",
+        legacyEnabled = false,
+    ),
+
     ;
 
     internal fun recommended(platform: FeaturePlatform): Boolean =
@@ -64,10 +76,10 @@ internal enum class FeaturePlatform {
     ANDROID, DESKTOP, WEB, IOS;
 
     fun supports(flag: FeatureFlag): Boolean = when (flag) {
-        FeatureFlag.WIDGETS, FeatureFlag.NOTIFICATIONS -> this == ANDROID
+        FeatureFlag.WIDGETS, FeatureFlag.NOTIFICATIONS, FeatureFlag.SMART_CARD_SCAN -> this == ANDROID
         FeatureFlag.QWEN, FeatureFlag.WHISPER -> this == ANDROID || this == DESKTOP
         FeatureFlag.OCR, FeatureFlag.SYNC, FeatureFlag.VOICE, FeatureFlag.URI_AUTOMATION,
-        FeatureFlag.STATEMENT_IMPORT -> this != IOS
+        FeatureFlag.STATEMENT_IMPORT, FeatureFlag.SMART_CARD_REVIEW -> this != IOS
         else -> true
     }
 }
